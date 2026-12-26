@@ -138,6 +138,8 @@ if ($LASTEXITCODE) { throw 'Documentation failed' }
 
 ## 从 CI 日志追查失败
 
+[文档检查](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/.github/workflows/docs.yml)在拉取请求和推送到 `main` 时独立运行。只改 Markdown 或只删除被引用的源码、图片，也会触发检查。打开“链接与站点导航”作业，按日志中的文件名和行号找到失效引用。移动页面后同步修改导航和指向旧位置的链接，保留仍在使用的锚点。如果提示缺少站点配置、导航或默认布局，先恢复对应文件，再在仓库根目录运行 `python scripts/check-docs.py`，确认报告为 0 错。
+
 [构建工作流](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/.github/workflows/build.yml) 在 Linux 检查三语资源和清单，在 Windows 核对矩阵、源码索引、原生组件和编译。独立的 SDK 作业从仓库外使用本地生成的包，不发布 SDK。
 
 检查九组必跑的非 GPU 作业及各项目的 TRX。集成测试在公共条件 `Category!=Gpu&Category!=SlowShaderCompile` 下分核心和两组编辑器，插件端到端测试按 Tier1 拆分。实际表达式以工作流和[矩阵检查脚本](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/check-ci-test-matrix.ps1)为准。缺少报告、零执行或分组交叠都需要处理。

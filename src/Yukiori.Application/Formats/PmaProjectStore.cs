@@ -165,10 +165,10 @@ public static partial class PmaProjectStore
             options.AccessoryPersistence?.ValidateSelected(extensions, additionalResources, captured.Retained, selection, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             Guid projectId = captured.ProjectIdentity ?? captured.Retained?.ProjectId ?? Guid.NewGuid();
-            var snapshot = new PmaSaveSnapshot(new(captured, frozenOptions, additionalResources, extensions, projectId, lease, kind, project.PmaTargets));
-            // Establish the session identity on its owner. Background saves never touch the live session,
+            var snapshot = new PmaSaveSnapshot(new(captured, frozenOptions, additionalResources, extensions, projectId, lease, kind, project.PackageContext.Targets));
+            // Establish the document identity on its owner. Background saves never touch the live session,
             // and successive recovery captures of an unnamed project still share one stable identity.
-            project.PmaProjectIdentity = projectId;
+            project.PackageContext.ProjectId = projectId;
             return snapshot;
         }
         catch (Exception exception)
@@ -540,8 +540,8 @@ public static partial class PmaProjectStore
             RegisterExtensionBundles(stage, manifest, verification, inventory, cancellationToken);
             if (options.ModelAssetTransform is not null && transformed != expectedModels.Length)
                 throw new InvalidDataException("PMA model loader did not visit every validated instance.");
-            session.PmaRetention = retained;
-            session.PmaTargets.TrackLoaded(loadedToken);
+            session.PackageContext.Retained = retained;
+            session.PackageContext.Targets.TrackLoaded(loadedToken);
             session.AdoptPmaRenderingStyles(manifest.OptionalExtensions.TryGetValue(SceneRenderingStyles.ExtensionName, out var styles)
                 ? PmaRenderingStyleState.Parse(styles, manifest.Models.Select(m => m.ObjectId).ToHashSet()) : PmaRenderingStyleState.Default);
             return new(session, retained, manifest.Format);

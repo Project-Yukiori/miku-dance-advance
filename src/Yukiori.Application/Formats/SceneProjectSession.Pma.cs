@@ -9,11 +9,20 @@ using Yukiori.Physics;
 
 namespace Yukiori.Application;
 
+/// <summary>Shared only by successive scenes of one open document. The loaded package
+/// remains the owner of extracted resources until the document closes.</summary>
+public sealed class PmaDocumentContext
+{
+    internal PmaRetainedState? Retained { get; set; }
+    internal Guid? ProjectId { get; set; }
+    internal PmaSaveTargets Targets { get; } = new();
+}
+
 public sealed partial class SceneProjectSession
 {
-    internal PmaRetainedState? PmaRetention { get; set; }
-    internal Guid? PmaProjectIdentity { get; set; }
-    internal PmaSaveTargets PmaTargets { get; } = new();
+    /// <summary>Reuse across empty-scene transitions, never across documents.</summary>
+    public PmaDocumentContext PackageContext { get; init => field = value ?? throw new ArgumentNullException(nameof(value)); } = new();
+    internal PmaRetainedState? PmaRetention => PackageContext.Retained;
     internal SceneAnimationSession.SaveSnapshot PmaSnapshot() { RequireIdle(); return animation.CaptureSaveSnapshot(); }
     internal PmmDocument PmaExportRaw(PmmSessionExportOptions? options) { RequireIdle(); return PmmSessionExporter.Export(animation, ProjectPmmOutput(options)); }
     private PmmSessionExportOptions ProjectPmmOutput(PmmSessionExportOptions? options)
@@ -39,7 +48,7 @@ public sealed partial class SceneProjectSession
         // All containers below are private copies over the existing immutable authored assets.
         // Capturing does not complete preview leaves, seek, step or construct another session.
         return new(Clone(content.Composition), Clone(content.Lighting), animation.CaptureSaveSnapshot(),
-            content.Settings, content.Media.ToArray(), content.RenderingStyles, PmaRetention, PmaProjectIdentity,
+            content.Settings, content.Media.ToArray(), content.RenderingStyles, PmaRetention, PackageContext.ProjectId,
             content.Accessories.ToArray());
     }
 

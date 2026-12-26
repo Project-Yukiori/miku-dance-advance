@@ -564,6 +564,25 @@ public sealed class WorkspaceHistoryLedgerTests
     }
 
     [Fact]
+    public void RollbackCanReinstateASessionFromDiscardedRedo()
+    {
+        using var session = CreateMinimalSession("restorable");
+        var host = new RecordingHistoryHost();
+        var ledger = new WorkspaceHistoryLedger(host);
+        ledger.Record(new EmptySceneTransitionStep(null, session, [], [], null, null));
+        Assert.True(ledger.Undo());
+        var checkpoint = ledger.CaptureCheckpoint();
+        ledger.Record(new PluginTransactionStep(new(null, null, false, [], [], null, null)));
+        ledger.Rollback(checkpoint);
+        Assert.True(ledger.Redo());
+        Assert.Empty(host.Released);
+        Assert.True(ledger.Undo());
+        ledger.Record(new PluginTransactionStep(new(null, null, false, [], [], null, null)));
+        ledger.ReleaseDiscardedSessions();
+        Assert.Same(session, Assert.Single(host.Released));
+    }
+
+    [Fact]
     public void EmptySceneTransitionStep_EnforcesNullXorNonNullGuard_AndReplaysTransitions()
     {
         using var sessionA = CreateMinimalSession("a");
@@ -1012,6 +1031,8 @@ public sealed class WorkspaceHistoryLedgerTests
 
     private sealed class RecordingHistoryHost : IWorkspaceHistoryHost
     {
+        public List<SceneProjectSession> Released { get; } = [];
+        public void ReleaseDiscardedSession(SceneProjectSession session) => Released.Add(session);
         public List<string> Trace { get; } = [];
         public bool ThrowOnActivePluginTransaction { get; set; }
         public bool ThrowOnSessionReplay { get; set; }

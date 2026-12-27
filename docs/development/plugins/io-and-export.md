@@ -6,7 +6,7 @@ title: 导入导出与离线渲染
 
 先把当前工程的模型名称和标识导出为一个新的 JSON 文件。完成后，你可以按任务选择导入器、逐帧处理器、输出封装器或单帧 PNG 请求服务。
 
-使用公开预发行版 `v0.7.1-dev` 的读者请看 [API 2 插件手册](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。以下步骤用于 **Windows x64 主线源码版**。按[构建指南](../build.md)准备 .NET SDK 10.0.102 和 `Mda.App.exe`，再按[插件入门](quickstart.md)建好插件项目。在 `mda-plugin.json` 中写 `"apiVersion": 3`，引用 `Yukiori.Plugins.Contracts` 4.0.0（程序集 4.0.0.0），插件 ZIP 不附带契约 DLL。
+使用公开预发行版 `v0.7.1-dev` 的读者请看 [API 2 插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。以下步骤用于 **Windows x64 主线源码版**。按[构建指南](../build.md)准备 .NET SDK 10.0.102 和 `Mda.App.exe`，再按[插件入门](quickstart.md)建好插件项目。在 `mda-plugin.json` 中写 `"apiVersion": 3`，引用 `Yukiori.Plugins.Contracts` 4.0.0（程序集 4.0.0.0），插件 ZIP 不附带契约 DLL。
 
 主线拒绝插件 API 1、2 和依赖已移除的 Modern V1 专属画风接口的包。引用旧契约 3.0.0.0 的画风插件及其依赖需按 V2 接口重编，即使清单已是 API 3。非画风 API 3 包可保留 3.0.0.0 引用，仍需逐包验证。详见[插件总览](../plugins.md)和[迁移与排错](migration-and-troubleshooting.md)。
 

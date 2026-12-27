@@ -8,7 +8,7 @@ title: MDA 与 Yukiori 使用文档
     <h1>让第一个角色动起来</h1>
     <p class="gh-hero-lead">在 MDA 里给角色做一段动画，或把 Yukiori 接入自己的 .NET 应用。先看你用的是哪个版本。</p>
     <div class="gh-hero-actions">
-      <a class="btn-primary" href="https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md">安装版动画教程</a>
+      <a class="btn-primary" href="https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md">安装版动画教程</a>
       <a class="btn-secondary" href="development/first-character.html">在应用中驱动角色</a>
     </div>
   </div>
@@ -21,13 +21,13 @@ title: MDA 与 Yukiori 使用文档
 
 ## 如果你下载了安装包
 
-Windows x64 用户在 [v0.7.1-dev 预发行页](https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.7.1-dev) 选 `MDA-0.7.1-dev-win-x64-setup.exe`，用 `SHA256SUMS.txt` 核对下载。安装后启动 `Mmd.Modern.App.exe`，按[同版动画教程](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)操作。菜单或插件有疑问，查[同版用户指南](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/index.md)或 [API 2 插件手册](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。
+Windows x64 用户在 [v0.7.1-dev 预发行页](https://github.com/Project-Yukiori/miku-dance-advance/releases/tag/v0.7.1-dev) 选 `MDA-0.7.1-dev-win-x64-setup.exe`，用 `SHA256SUMS.txt` 核对下载。安装后启动 `Mmd.Modern.App.exe`，按[同版动画教程](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)操作。菜单或插件有疑问，查[同版用户指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/index.md)或 [API 2 插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。
 
 <a id="一眼分清-yukiori两种驱动与-mda"></a>
 
 <h2 id="sec-0">如果你使用主线源码</h2>
 
-本站以下内容对应[主线源码](https://github.com/luochenYukitsune/miku-dance-advance)，当前没有对应的正式发行版。要运行编辑器，先按[构建指南](development/build.md)准备 Windows x64 环境、.NET SDK 和原生组件。
+本站以下内容对应[主线源码](https://github.com/Project-Yukiori/miku-dance-advance)，当前没有对应的正式发行版。要运行编辑器，先按[构建指南](development/build.md)准备 Windows x64 环境、.NET SDK 和原生组件。
 
 <div class="gh-article-grid">
   <a class="gh-article-card" href="guide/first-animation.html">
@@ -56,4 +56,4 @@ MDA 负责时间轴、工程和撤销。在自己的应用里，你可以[收到
 
 特别鸣谢浅忆QanYi（[LyaQanYi (浅忆QanYi)](https://github.com/LyaQanYi)）为本项目提供技术支持。
 
-Copyright (c) 2026 luochen Yukitsune。当前主线获授权改授的原创代码和文档采用标准 MPL-2.0（不附 Exhibit B）。按 AGPL-3.0-only 发布的历史版本保留原许可。详见 [LICENSE](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/LICENSE)、[LICENSING.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/LICENSING.md) 和[第三方声明](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/THIRD_PARTY_NOTICES.md)。导入的模型、动作、音频和贴图归原权利人所有。
+Copyright (c) 2026 luochen Yukitsune。当前主线获授权改授的原创代码和文档采用标准 MPL-2.0（不附 Exhibit B）。按 AGPL-3.0-only 发布的历史版本保留原许可。详见 [LICENSE](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/LICENSE)、[LICENSING.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/LICENSING.md) 和[第三方声明](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/THIRD_PARTY_NOTICES.md)。导入的模型、动作、音频和贴图归原权利人所有。

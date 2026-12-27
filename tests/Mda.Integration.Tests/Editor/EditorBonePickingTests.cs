@@ -22,6 +22,32 @@ public sealed class EditorBonePickingTests : IAsyncDisposable
     private static readonly SceneCamera Camera = new(new(6, 4, -12), Vector3.Zero, Vector3.UnitY, 10, .1f, 100);
 
     [Fact]
+    public async Task LargeClientDragUsesThePresentedBonePixels() => await session.Dispatch(() =>
+    {
+        var (shell, controller, frame) = Fixture();
+        try
+        {
+            var surface = new EditorPreviewSurface(8192, 6144);
+            Assert.Equal((4096, 3072), (surface.Width, surface.Height));
+            Assert.Equal((4095, 3071), surface.ToPixel(8191, 6143));
+            Assert.Equal((-1, 3072), surface.ToPixel(-1, 6144));
+            var start = surface.ToPixel(4096, 3072);
+            var end = surface.ToPixel(4144, 3084);
+            Assert.Equal((2048, 1536), start);
+            Assert.Equal((2072, 1542), end);
+            controller.IsManipulationEnabled = true;
+            controller.DecorateFrame(frame with { Width = surface.Width, Height = surface.Height });
+            Assert.False(controller.TryBeginDrag(4096, 3072, 8192, 6144, Camera));
+            Assert.True(controller.TryBeginDrag(start.X, start.Y, surface.Width, surface.Height, Camera));
+            Assert.True(controller.MoveDrag(end.X, end.Y));
+            controller.EndPointerGesture(end.X, end.Y);
+            Assert.Equal("bone 0", Assert.Single(shell.Animation.TimelineDrafts).Name);
+            return true;
+        }
+        finally { shell.Dispose(); }
+    }, TestContext.Current.CancellationToken);
+
+    [Fact]
     public async Task RepeatedClicksCycleDrawnCentersButDraggingKeepsTheSelectedBone() => await session.Dispatch(() =>
     {
         var (shell, controller, frame) = Fixture();

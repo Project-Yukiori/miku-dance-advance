@@ -18,6 +18,32 @@ using Yukiori.ViewOutput;
 
 namespace Mda.App;
 
+/// <summary>One mapping for the stretched preview surface and its pixel-space tools.</summary>
+internal readonly struct EditorPreviewSurface
+{
+    private readonly int clientWidth, clientHeight;
+    public int Width { get; }
+    public int Height { get; }
+
+    public EditorPreviewSurface(int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        clientWidth = width;
+        clientHeight = height;
+        double scale = Math.Min(1d, (double)EditorPreviewCapabilities.MaxDisplayDimension / Math.Max(width, height));
+        Width = Math.Max(EditorPreviewCapabilities.MinDisplayDimension, (int)Math.Round(width * scale));
+        Height = Math.Max(EditorPreviewCapabilities.MinDisplayDimension, (int)Math.Round(height * scale));
+    }
+
+    // Keep out-of-window coordinates while the pointer is captured.
+    public (int X, int Y) ToPixel(int x, int y) =>
+        (Map(x, clientWidth, Width), Map(y, clientHeight, Height));
+
+    private static int Map(int position, int client, int surface) =>
+        client == surface ? position : (int)Math.Floor((double)position * surface / client);
+}
+
 /// <summary>
 /// Formal editor viewport. The UI owns and evaluates the borrowed project; only detached
 /// render snapshots cross to the serialized GPU worker. This host never advances or disposes it.
@@ -130,7 +156,11 @@ public sealed partial class EditorViewportHost : NativeControlHost, IDisposable
         else if (childWindow != nint.Zero && GetClientRect(childWindow, out var bounds))
         { width = bounds.Right - bounds.Left; height = bounds.Bottom - bounds.Top; }
         else { width = height = 0; }
-        return width > 0 && height > 0;
+        if (width <= 0 || height <= 0) return false;
+        var surface = new EditorPreviewSurface(width, height);
+        width = surface.Width;
+        height = surface.Height;
+        return true;
     }
 
     /// <summary>Borrowed UI-thread session. Replacing it releases GPU caches, never the session.</summary>

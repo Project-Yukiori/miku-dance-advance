@@ -145,6 +145,7 @@ internal sealed class RuntimeSceneTrackSampler
     internal static RuntimeSceneTrackSampler? Prepare(SceneMotionAsset? asset, double frame)
     {
         if (asset is null) return null;
+        if (ProjectMotionNames.IsNative(asset.Bytes)) throw new NotSupportedException("Extended actor motions cannot be bound as scene tracks.");
         if (asset.Motion.CameraKeyframes.Count == 0 && asset.Motion.LightKeyframes.Count == 0 && asset.Motion.SelfShadowKeyframes.Count == 0)
             throw new NotSupportedException("A scene VMD must contain camera, light or self-shadow keyframes; character-only VMD belongs to an actor.");
         var sampler = new RuntimeSceneTrackSampler(asset.Motion);

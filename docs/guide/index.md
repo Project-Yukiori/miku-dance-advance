@@ -103,6 +103,13 @@ title: 用户指南
 
 ### 从旧版升级
 
+已安装的预发行版可能无法识别转移后的下载地址。如果自动检查失败，或旧书签打不开，请先手动核实来源。
+
+1. 打开 [GitHub 仓库记录](https://api.github.com/repositories/1458051780)，确认顶层 `id` 是 `1458051780`。转移前的 `full_name` 为 `luochenYukitsune/miku-dance-advance`，转移后应为 `Project-Yukiori/miku-dance-advance`。只认记录**当前**指向的仓库。记录不可用、身份不符或只有镜像声明时，先停止下载。
+2. 按记录中的 `html_url` 打开仓库，确认浏览器最终地址为 `https://github.com/` 加上当前 `full_name`，再进入 **Releases**。不要仅凭旧网址、搜索结果或同名项目判断来源。
+3. 选择适用的新版，从同一版本的 **Assets** 下载安装器和 `SHA256SUMS.txt`。如果没有新版或缺少校验表，请保留现有安装。
+4. 在下载目录打开 PowerShell。以历史版为例，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath .\MDA-0.7.1-dev-win-x64-setup.exe`。升级时替换成实际文件名。逐位比对输出的 `Hash` 与校验表中该文件名对应的 64 位十六进制值，忽略大小写。找不到唯一对应行或摘要不符时，不要运行安装器。核对通过后先备份，再按该版本的说明操作。
+
 以下是主线安装流程的迁移注意事项，仅在拿到匹配安装包时适用。直接从源码启动无需运行安装器。
 
 1. 关闭程序，将作品和自备素材备份到程序目录外。

@@ -93,6 +93,17 @@ public sealed partial class EditorClassicToonPackageTests
             Assert.Equal(fxBytes, restoredNative.Tree!.CopyFileBytes(Assert.Single(restoredNative.Tree.DependencyGraph!.Nodes).RelativePath));
             Assert.Equal(inspections, inspector.Calls);
 
+            // Classic keeps its binding invalidation contract even for motion-only history.
+            var changes = new List<bool>();
+            void RecordChange(object? sender, EventArgs args) => changes.Add(Assert.IsType<EditorWorkspaceChangedEventArgs>(args).PreserveRenderBinding);
+            reopened.Changed += RecordChange;
+            reopened.CommitMotion(id, new VmdMotion { ModelName = beforeModel.Name,
+                BoneKeyframes = [new() { BoneName = beforeModel.Bones[0].Name, Frame = 7 }] });
+            Assert.True(reopened.Undo());
+            Assert.True(reopened.Redo());
+            reopened.Changed -= RecordChange;
+            Assert.Equal([false, false, false], changes);
+
             // 十槽界面的“恢复默认”：Common 槽 5 写回原版图片，单独贴图材质 2 保持替换；可撤销/重做。
             var original = new EditorClassicToonResources.Resource(5, "fixture", "toon05.bmp", Bitmap(),
                 EditorTextureLoader.Decode(Bitmap(), "toon05.bmp", Token));

@@ -260,7 +260,7 @@
   "Mda.Text.30c83dc25b12": "Green",
   "Mda.Text.30fd57abf537": "No motion imported",
   "Mda.Text.31543116e114": "Texture path must be a relative path inside the model folder: {0}",
-  "Mda.Text.319d9b509f33": "Camera curves control motion from the selected frame to the next keyframe.",
+  "Mda.Text.319d9b509f33": "Camera curves control motion from the previous keyframe to the selected frame.",
   "Mda.Text.31a37a0f8e87": "D3D12 Hardware Rendering",
   "Mda.Text.31a66e111e1b": "The output file already exists. Overwrite it?",
   "Mda.Text.3208e4c9ca44": "{0}: Range must be greater than 0.",

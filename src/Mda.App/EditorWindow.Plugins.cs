@@ -33,24 +33,51 @@ public partial class EditorWindow
         RefreshPluginUiSurfaces();
     }
 
+    private bool openingPlugins;
+
     private async void OpenPlugins(object? sender, RoutedEventArgs args)
     {
-        if (_shell?.IsBusy == true) return;
-        if (Plugins is null && !_persistPreferences) return;
-        _shell?.StopPlayback();
         try
         {
+            await OpenPluginsAsync(EditorPluginService.CreateDefault,
+                host => new EditorPluginsWindow(this, host, _shell?.Workspace).ShowDialog(this));
+        }
+        catch (Exception error)
+        {
+            if (IsVisible && !_closingConfirmed) await ShowErrorAsync(error);
+            else RecordCloseFailure(error);
+        }
+    }
+
+    internal async Task OpenPluginsAsync(Func<EditorPluginService> createHost,
+        Func<EditorPluginService, Task> showDialog, CancellationToken token = default)
+    {
+        if (openingPlugins || !CanOpen() || (Plugins is null && !_persistPreferences)) return;
+        openingPlugins = true;
+        try
+        {
+            _shell?.StopPlayback();
             var host = Plugins;
             if (host is null)
             {
-                host = EditorPluginService.CreateDefault();
-                try { await host.InitializeAsync(); }
-                catch { await host.DisposeAsync(); throw; }
-                AttachPlugins(host);
+                host = createHost();
+                try
+                {
+                    await host.InitializeAsync(token);
+                    if (!CanOpen() || Plugins is not null) return;
+                    AttachPlugins(host);
+                }
+                finally
+                {
+                    // Only the attached instance is owned by ReleasePluginsAsync.
+                    if (!ReferenceEquals(Plugins, host)) await host.DisposeAsync();
+                }
             }
-            await new EditorPluginsWindow(this, host, _shell?.Workspace).ShowDialog(this);
+            if (CanOpen() && ReferenceEquals(Plugins, host)) await showDialog(host);
         }
-        catch (Exception error) { await ShowErrorAsync(error); }
+        finally { openingPlugins = false; }
+
+        bool CanOpen() => IsVisible && !_closingPrompt && !_closingConfirmed && _shell?.IsBusy != true;
     }
 
     private void OnPluginsChanged(object? sender, EventArgs args)

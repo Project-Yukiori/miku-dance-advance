@@ -87,11 +87,12 @@ public static class PmxOriginalStyleAdapter
             if(image is null) return -1;
             int result=textures.Count;textures.Add(image);bound[index]=result;return result;
         }
-        var roleHints = new PmxMaterialRoleHints(model);
+        var roleHints = PmxMaterialRoleHints.From(model);
         var materials=new SceneMaterial[model.Materials.Count]; var bindings=new OriginalStyleMaterialBinding[materials.Length]; int next=0;
         bool subTextureAdditive=initialSubTextureAdditive;
         for(int i=0;i<materials.Length;i++) {
             var m=model.Materials[i];
+            var hint = roleHints.For(i, m);
             if(m.SphereMode==PmxSphereMode.SubTexture&&additionalUvs is null) throw new NotSupportedException($"Material {i}: PMX sphere mode 3 requires declared UV1 coordinates.");
             if(!Enum.IsDefined(m.SphereMode)) throw new ArgumentException("Invalid PMX sphere mode.");
             if((m.DrawMode&(PmxDrawModeFlags.DrawPoint|PmxDrawModeFlags.DrawLine))!=0) throw new NotSupportedException($"Material {i}: PMX point/line drawing is unsupported by this triangle surface slice.");
@@ -143,7 +144,9 @@ public static class PmxOriginalStyleAdapter
                         ?new(SceneToonSourceKind.AuthoredSeparate,-1,toon,new Vector4(0,-1,0,1),null)
                         :SceneToonRampMetadata.None;
             materials[i]=new(m.Name,next,m.FaceVertexCount,m.Diffuse,m.Specular,m.Ambient,m.SpecularPower,diffuse,toonTexture)
-                { UseVertexColor=useVertexColor, ToonRamp=toonRamp, InferredRole=roleHints.For(m) };
+                { UseVertexColor=useVertexColor, ToonRamp=toonRamp, InferredRole=hint.Role,
+                    InferredPart=hint.Part,
+                    InferredRoleFollowsAlpha=hint.FollowAlpha };
             // The original effect's ToonColor remains white for reference -1, independently
             // of the slot-0 image consumed by the fixed-function pass.
             bindings[i]=new(shadowOverride??Vector3.One,sphere,mode,(m.DrawMode&PmxDrawModeFlags.BothFaces)!=0) {SubTextureAdditive=subTextureAdditive};

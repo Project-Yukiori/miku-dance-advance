@@ -126,7 +126,9 @@ internal sealed class EditorUserDataPaths
             : throw new InvalidDataException(EditorLocalization.Text("Mda.Text.UserData.InvalidConfiguration"));
     }
 
-    internal void Initialize()
+    internal void Initialize() => Initialize(Thread.Sleep);
+
+    internal void Initialize(Action<TimeSpan> wait)
     {
         if (!IsConfigured) return;
         try
@@ -134,9 +136,7 @@ internal sealed class EditorUserDataPaths
             EnsureNoReparse(RootDirectory);
             _ = ReadMarker(RootDirectory);
             string lockPath = Path.Combine(RootDirectory, ".mda-user-data.lock");
-            EnsureNoReparse(lockPath);
-            using var migrationLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite,
-                FileShare.None, 1, FileOptions.DeleteOnClose);
+            using var migrationLock = AcquireMigrationLock(lockPath, wait);
             bool initialized = ReadMarker(RootDirectory);
             foreach (string path in new[] { RootDirectory, ConfigDirectory, PluginDirectory, RecoveryDirectory,
                 ProjectCacheDirectory, UpdateDirectory, ExportLogDirectory }) EnsureWritableDirectory(path);
@@ -179,6 +179,27 @@ internal sealed class EditorUserDataPaths
             or NotSupportedException or System.Text.Json.JsonException or System.Security.SecurityException)
         {
             throw new IOException(EditorLocalization.Format("Mda.Text.UserData.InitializationFailed", RootDirectory), error);
+        }
+    }
+
+    private static FileStream AcquireMigrationLock(string path, Action<TimeSpan> wait)
+    {
+        const int sharingViolation = unchecked((int)0x80070020);
+        // Bound startup delay even if the other instance never releases its handle.
+        ReadOnlySpan<int> retryDelaysMs = [20, 40, 80, 160, 320, 640];
+        for (int attempt = 0; ; attempt++)
+        {
+            EnsureNoReparse(path);
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite,
+                    FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (IOException error) when (OperatingSystem.IsWindows() && error.HResult == sharingViolation
+                && attempt < retryDelaysMs.Length)
+            {
+                wait(TimeSpan.FromMilliseconds(retryDelaysMs[attempt]));
+            }
         }
     }
 

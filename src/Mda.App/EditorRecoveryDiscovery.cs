@@ -11,7 +11,11 @@ internal sealed record EditorRecoveryDiscovery(
     IReadOnlyDictionary<string, EditorRecoveryStore> Sources,
     IReadOnlyList<Exception> Errors)
 {
-    internal static async Task<EditorRecoveryDiscovery> ScanAsync(EditorPreferences preferences, CancellationToken token = default)
+    internal static Task<EditorRecoveryDiscovery> ScanAsync(EditorPreferences preferences, CancellationToken token = default)
+        => ScanAsync(preferences, includeDeferred: false, token);
+
+    internal static async Task<EditorRecoveryDiscovery> ScanAsync(EditorPreferences preferences, bool includeDeferred,
+        CancellationToken token = default)
     {
         var sessions = new List<EditorRecoverySessionInfo>();
         var sources = new Dictionary<string, EditorRecoveryStore>(StringComparer.OrdinalIgnoreCase);
@@ -27,7 +31,8 @@ internal sealed record EditorRecoveryDiscovery(
                 if (OperatingSystem.IsWindows() && new DriveInfo(Path.GetPathRoot(root)!).DriveType == DriveType.Network)
                     throw new IOException("A recovery search location is now a network drive.");
                 var store = new EditorRecoveryStore(root, new(preferences.RecoveryMaxVersions, preferences.RecoveryMaxTotalBytes));
-                foreach (var session in await store.ListStartupRecoverableAsync(token).ConfigureAwait(false))
+                var available = includeDeferred ? store.ListRecoverableAsync(token) : store.ListStartupRecoverableAsync(token);
+                foreach (var session in await available.ConfigureAwait(false))
                 {
                     sessions.Add(session);
                     foreach (var checkpoint in session.Checkpoints) sources.Add(checkpoint.PackagePath, store);

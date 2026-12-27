@@ -22,6 +22,25 @@ public sealed class EditorMainLightViewportTests
     private static Vector2 Source(PreviewFrame frame) =>
         frame.Scene.EditorOverlay!.Lines.First(line => line.Shape == ViewportOverlayShape.Circle).Start * new Vector2(800, 600);
 
+    [Fact]
+    public void StretchedPreviewMapsClientLightGrabAndReleaseToTheDecoratedFrame()
+    {
+        var model = new EditorSceneInspectorViewModel();
+        var controller = new EditorMainLightViewport(model, () => true, () => { });
+        var surface = new EditorPreviewSurface(7680, 4320);
+        var image = controller.Decorate(Frame with { Width = surface.Width, Height = surface.Height }, Camera);
+        controller.FramePresented(image);
+        var source = image.Scene.EditorOverlay!.Lines.First(line => line.Shape == ViewportOverlayShape.Circle).Start;
+        int x = (int)MathF.Round(source.X * 7680), y = (int)MathF.Round(source.Y * 4320);
+        var grab = surface.ToPixel(x, y);
+        var drag = surface.ToPixel(x + 120, y + 36);
+        Assert.True(controller.TryBegin(new(grab.X, grab.Y), Camera, surface.Width, surface.Height));
+        controller.Move(new(drag.X, drag.Y));
+        controller.End(new(drag.X, drag.Y));
+        Assert.False(controller.IsDragging);
+        Assert.True(model.HasLightDraft);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -145,7 +145,8 @@ public static class PmxOriginalStyleAdapter
                         :SceneToonRampMetadata.None;
             materials[i]=new(m.Name,next,m.FaceVertexCount,m.Diffuse,m.Specular,m.Ambient,m.SpecularPower,diffuse,toonTexture)
                 { UseVertexColor=useVertexColor, ToonRamp=toonRamp, InferredRole=parts.Length == 0 ? roleHints.For(m) : parts[i].Role ?? roleHints.For(m),
-                    InferredPart=parts.Length == 0 ? default : parts[i].Part };
+                    InferredPart=parts.Length == 0 ? default : parts[i].Part,
+                    InferredRoleFollowsAlpha=parts.Length != 0 && parts[i].FollowAlpha };
             // The original effect's ToonColor remains white for reference -1, independently
             // of the slot-0 image consumed by the fixed-function pass.
             bindings[i]=new(shadowOverride??Vector3.One,sphere,mode,(m.DrawMode&PmxDrawModeFlags.BothFaces)!=0) {SubTextureAdditive=subTextureAdditive};

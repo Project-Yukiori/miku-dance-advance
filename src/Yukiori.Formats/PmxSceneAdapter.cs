@@ -193,6 +193,7 @@ public static class PmxSceneAdapter
                 ToonRamp = toonRamp,
                 InferredRole = parts.Length == 0 ? roleHints.For(m) : parts[i].Role ?? roleHints.For(m),
                 InferredPart = parts.Length == 0 ? default : parts[i].Part,
+                InferredRoleFollowsAlpha = parts.Length != 0 && parts[i].FollowAlpha,
             };
             next += m.FaceVertexCount;
         }

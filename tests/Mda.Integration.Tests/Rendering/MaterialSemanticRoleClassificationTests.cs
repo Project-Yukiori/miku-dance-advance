@@ -664,13 +664,16 @@ public sealed class MaterialSemanticRoleClassificationTests
 
     private static PmxModel Model(params PmxMaterial[] parts) => ModelWithBones([], parts);
 
-    private static PmxModel ModelWithBones(PmxBone[] bones, params PmxMaterial[] parts) => new()
+    private static PmxModel ModelWithBones(PmxBone[] bones, params PmxMaterial[] parts) =>
+        ModelWithMorphs(bones, [], parts);
+
+    private static PmxModel ModelWithMorphs(PmxBone[] bones, PmxMorph[] morphs, params PmxMaterial[] parts) => new()
     {
         Header = new() { Version = 2, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 0,
             VertexIndexSize = 1, TextureIndexSize = 1, MaterialIndexSize = 1, BoneIndexSize = 1, MorphIndexSize = 1, RigidBodyIndexSize = 1 },
         Name = "sample", EnglishName = "", Comment = "", EnglishComment = "", Textures = ["atlas.png", "shade.png", "other.png"],
         Faces = Enumerable.Repeat(new PmxTriangle(0, 1, 2), parts.Length).ToArray(), Materials = parts,
-        Morphs = [], DisplayFrames = [], RigidBodies = [], Joints = [], SoftBodies = [], Bones = bones,
+        Morphs = morphs, DisplayFrames = [], RigidBodies = [], Joints = [], SoftBodies = [], Bones = bones,
         Vertices = new[] { Vector3.Zero, Vector3.UnitX, Vector3.UnitY }.Select(position => new PmxVertex
         {
             Position = position, Normal = Vector3.UnitZ, Uv = Vector2.Zero, AdditionalUvs = [], WeightType = PmxVertexWeightType.Bdef1,
@@ -714,6 +717,62 @@ public sealed class MaterialSemanticRoleClassificationTests
         var frame = new OriginalFrameScene(surface, null, null,
             D3D12OriginalFrameTests.Options() with { ModernV2 = ModernV2Options.Default }, PmxOriginalFrameAdapter.FromMaterials(model));
         Assert.Equal(expected, ModernV2SceneAnalyzer.Analyze(frame).Select(m => m.CoreRole));
+    }
+
+    [Theory]
+    [InlineData("左足", true)]
+    [InlineData("左足", false)]
+    [InlineData("右足首", true)]
+    [InlineData("右足首", false)]
+    public void LimbMorph_TracksCurrentAlphaWithoutInventingSkinPairs(string joint, bool startsOpaque)
+    {
+        float alpha = startsOpaque ? 1f : .6f;
+        var shift = new PmxMorph
+        {
+            Name = "fade", EnglishName = "", Type = PmxMorphType.Material, ControlPanel = 0,
+            MaterialOffsets = [new(0, PmxMaterialMorphOperation.Add, new(0, 0, 0, startsOpaque ? -.4f : .4f),
+                default, 0, default, default, 0, default, default, default)]
+        };
+        static PmxBone Bone(string name, float x) => new()
+        {
+            Name = name, EnglishName = "", Position = new(x, 1, 0), ParentIndex = -1, Flags = 0, DeformDepth = 0
+        };
+        PmxBone[] bones = [Bone(joint, 0), Bone("頭", 0), Bone("左目", 1), Bone("右目", -1)];
+        var body = Part("body", alpha: alpha);
+        Check(startsOpaque, body, Part("face"));
+        Check(startsOpaque, body, Part("skin"));
+        Check(false, body, Part("face"), Part("pants"));
+        Check(false, body, Part("face", toon: 3));
+        Check(false, Part("body", sphere: -1, alpha: alpha), Part("face"));
+        Check(false, Part("001", alpha: alpha));
+        Check(true, Part("skin", alpha: alpha));
+
+        void Check(bool skinWhenOpaque, params PmxMaterial[] materials)
+        {
+            var model = ModelWithMorphs(bones, [shift], materials);
+            var surface = PmxOriginalStyleAdapter.FromRestPose(model).Scene;
+            var outline = PmxOriginalOutlineAdapter.FromRestPose(model);
+            var adapter = new PmxMaterialMorphAdapter(model);
+            var flags = PmxOriginalFrameAdapter.FromMaterials(model);
+            var plain = PmxSceneAdapter.FromRestPose(model).Snapshot.Materials[0];
+            Assert.Equal(MaterialSemanticClassifier.Resolve(plain), MaterialSemanticClassifier.Resolve(surface.Snapshot.Materials[0]));
+            foreach (int weight in new[] { 0, 1, 0 })
+            {
+                var state = adapter.Apply(surface, outline, new Dictionary<int, float> { [0] = weight });
+                var frame = new OriginalFrameScene(state.Surface, null, null,
+                    D3D12OriginalFrameTests.Options() with { ModernV2 = ModernV2Options.Default }, flags);
+                var draw = ModernV2SceneAnalyzer.Analyze(frame)[0];
+                bool transparent = startsOpaque == (weight == 1);
+                Assert.Equal(transparent ? MaterialSemanticRole.Translucent :
+                    skinWhenOpaque ? MaterialSemanticRole.Skin : MaterialSemanticRole.Body, draw.CoreRole);
+                Assert.Equal(transparent, draw.IsTranslucent);
+                Assert.Equal(transparent ? 0f : .75f, draw.AoWeight);
+                Assert.Equal(!transparent, draw.SemanticFlags.HasFlag(ModernV2SemanticFlags.AllowRimLight));
+                var current = state.Surface.Snapshot.Materials[0];
+                Assert.Equal(MaterialSemanticRole.Metal, MaterialSemanticClassifier.Resolve(current,
+                    flags[0] with { SemanticRole = MaterialSemanticRole.Metal }));
+            }
+        }
     }
 
     [Fact]

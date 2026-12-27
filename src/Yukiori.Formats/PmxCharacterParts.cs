@@ -18,7 +18,8 @@ internal static class PmxCharacterParts
     private enum Motion : byte { None = 0, Blink = 1, Speech = 2, Brow = 4, Seen = 8, Close = 16 }
 
     internal readonly record struct Evidence(CharacterMaterialPart Part, MaterialSemanticRole? Role,
-        int Vertices, int Blink, int Speech, int Brow, float Head, float Eye, float Hair, float Lower, float NearEye, float Chain, float Ornament, int Close, int NearBlink, int FarSpeech);
+        int Vertices, int Blink, int Speech, int Brow, float Head, float Eye, float Hair, float Lower, float NearEye, float Chain, float Ornament, int Close, int NearBlink, int FarSpeech,
+        bool FollowAlpha = false);
 
     private static readonly ConditionalWeakTable<PmxModel, Lazy<Evidence[]>> Cache = new();
 
@@ -249,7 +250,9 @@ internal static class PmxCharacterParts
             if (dot >= 0) stem = stem[..dot];
             var named = MaterialSemanticClassifier.Guess(material.Name);
             var image = MaterialSemanticClassifier.Guess(stem.ToString());
-            var fallback = material.Diffuse.W < .99f ? MaterialSemanticRole.Translucent : MaterialSemanticRole.Body;
+            // Store only the opaque interpretation. Material morphs can change alpha every frame.
+            Evidence AlphaDependent(CharacterMaterialPart part, MaterialSemanticRole opaqueRole) =>
+                stats with { Part = part, Role = opaqueRole, FollowAlpha = true };
             bool generic = named == MaterialSemanticRole.Body;
 
             // Majority support prevents a small shared seam from naming a whole draw.
@@ -282,15 +285,16 @@ internal static class PmxCharacterParts
                 if (speech == 0 && blink == 0 && near > 0
                     && (image == MaterialSemanticRole.Face || material.Name.Contains("face", StringComparison.OrdinalIgnoreCase))
                     && material.Name.Contains("mask", StringComparison.OrdinalIgnoreCase))
-                    return Result(CharacterMaterialPart.HeadOverlay, fallback);
+                    return AlphaDependent(CharacterMaterialPart.HeadOverlay, MaterialSemanticRole.Body);
             }
             // A shared hair atlas or a rigid ornament parent is insufficient. Require
             // distributed dominant weights and vertical extent beyond one eye spacing.
             if (hair + chain + ornament + head > Count / 2d && hair + chain + ornament > 0)
             {
                 if (IsOrnament(material.Name) || IsOrnament(material.EnglishName) || (ornament > hair && ornament >= chain))
-                    return stats with { Part = CharacterMaterialPart.HeadAccessory,
-                        Role = named == MaterialSemanticRole.Hair ? fallback : null };
+                    return named == MaterialSemanticRole.Hair
+                        ? AlphaDependent(CharacterMaterialPart.HeadAccessory, MaterialSemanticRole.Body)
+                        : stats with { Part = CharacterMaterialPart.HeadAccessory };
                 bool supportedStrands = strandGroup && ((hair > Count / 4d || hair > 0 && near > 0)
                     || (chainRoot > 0 && chain > Count * .75 && high - low > span * 4));
                 if (secondStrand != 0 && high - low > span && (named == MaterialSemanticRole.Hair ||
@@ -302,14 +306,14 @@ internal static class PmxCharacterParts
                 bool bare = material.Name is "体" or "體" || stem.Contains("裸足", StringComparison.Ordinal)
                     || stem.Contains("barefoot", StringComparison.OrdinalIgnoreCase);
                 var region = foot > Count / 8d ? CharacterMaterialPart.Foot : CharacterMaterialPart.Leg;
-                // Geometry identifies the limb, not its surface. Keep opaque skin names
-                // and the existing shading-pair veto for weak labels like numbered legs.
-                if (named == MaterialSemanticRole.Skin && fallback != MaterialSemanticRole.Translucent)
-                    return Result(region, roleHints.For(material) ?? named);
-                return Result(region, bare && region == CharacterMaterialPart.Foot ? MaterialSemanticRole.Skin : fallback);
+                if (bare && region == CharacterMaterialPart.Foot && generic)
+                    return Result(region, MaterialSemanticRole.Skin);
+                // Use the original sphere/toon pair both for generic body skin and for
+                // the clothing veto. A later fade-in cannot create an authored pair.
+                return AlphaDependent(region, roleHints.For(material) ?? named);
             }
-            if (upper > Count / 2d && generic && material.Diffuse.W >= .99f)
-                return stats with { Part = CharacterMaterialPart.UpperBody };
+            if (upper > Count / 2d && generic)
+                return AlphaDependent(CharacterMaterialPart.UpperBody, roleHints.For(material) ?? named);
             return stats;
         }
     }

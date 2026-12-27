@@ -66,6 +66,9 @@ public sealed record SceneMaterial(string Name, int StartIndex, int IndexCount, 
     public MaterialSemanticRole? InferredRole { get; init; }
     public CharacterMaterialPart InferredPart { get; init; }
 
+    /// <summary>Use the current diffuse alpha for an inferred opaque role, including after a material morph.</summary>
+    public bool InferredRoleFollowsAlpha { get; init; }
+
     /// <summary>Nonnegative linear secondary radiance; the original raster surface has no general emission term.</summary>
     public Vector3 Emission { get; init; } = Vector3.Zero;
     /// <summary>PMX 2.1 material flag (0x20) requesting per-vertex color modulation from <see cref="SceneSnapshot.VertexColors"/>

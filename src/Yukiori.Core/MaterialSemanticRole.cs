@@ -147,9 +147,9 @@ public static class MaterialSemanticClassifier
         if (flags?.SemanticRole is { } explicitRole)
             return explicitRole;
         bool isStage = flags is { UseSceneLighting: true } or { PhysicalStage: true } or { GiToonResponseOverride: RayGiToonResponse.Continuous };
-        if (!isStage && material.InferredPart != CharacterMaterialPart.Unknown && material.InferredRole is { } inferred)
-            return inferred;
         bool isTransparent = material.Diffuse.W < 0.99f;
+        if (!isStage && material.InferredPart != CharacterMaterialPart.Unknown && material.InferredRole is { } inferred)
+            return material.InferredRoleFollowsAlpha && isTransparent ? MaterialSemanticRole.Translucent : inferred;
         var role = Guess(material.Name, isStageOrEnvironment: isStage, diffuseAlpha: material.Diffuse.W, isTransparent: isTransparent);
         // An import hint may disambiguate a generic name or veto a weak limb match.
         if (role == MaterialSemanticRole.Skin && material.InferredRole == MaterialSemanticRole.Body)

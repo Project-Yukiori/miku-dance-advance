@@ -27,6 +27,96 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task FileMenuFindsDeferredCopiesAndRequiresConfirmationToDismiss() => await session.Dispatch(async () =>
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "mda-recovery-manual-" + Guid.NewGuid().ToString("N"));
+        var preferences = new EditorPreferences { RecoveryDirectory = directory, AutoSaveEnabled = false };
+        var store = new EditorRecoveryStore(directory);
+        using var json = JsonDocument.Parse("{}");
+        async Task<EditorRecoveryCheckpoint> Create(string name)
+        {
+            using var lease = await store.CreateSessionAsync(null, name, Token);
+            return await store.WriteCheckpointAsync(lease, new(null, name, 1, json.RootElement),
+                (path, token) => File.WriteAllTextAsync(path, name, token), Token);
+        }
+        var copy = await Create("deferred");
+        await store.CompleteInactiveSessionStartupOfferAsync(copy.SessionId, Token);
+        Assert.Empty((await EditorRecoveryDiscovery.ScanAsync(preferences, Token)).Sessions);
+        var dismissed = await Create("dismissed");
+        await store.MarkInactiveSessionCleanAsync(dismissed.SessionId, Token);
+        using var live = await store.CreateSessionAsync(null, "live", Token);
+        await store.WriteCheckpointAsync(live, new(null, "live", 1, json.RootElement),
+            (path, token) => File.WriteAllTextAsync(path, "live", token), Token);
+        using var shell = new EditorShellViewModel();
+        var window = new EditorWindow(false, preferences) { DataContext = shell };
+        var viewport = window.FindControl<EditorViewportHost>("SceneViewport")!;
+        viewport.IsVisible = false;
+        try
+        {
+            window.Show();
+            var source = Path.Combine(directory, "unsaved.pmx");
+            var model = EditorRecoveryPmaIntegrationTests.Model();
+            File.WriteAllBytes(source, PmxWriter.ToBytes(model));
+            shell.Workspace.AddModel(source, EditorProjectWorkspace.CreateModelAsset(model, source), Yukiori.Application.ModelRole.Prop);
+            var document = shell.Workspace.DocumentId;
+            Assert.True(shell.Workspace.IsDirty);
+            Assert.False(await window.RestoreRecoveryCheckpointAsync(copy with { ProjectFormat = EditorProjectFormat.Classic }));
+            Assert.Equal(document, shell.Workspace.DocumentId);
+            Assert.True(shell.Workspace.IsDirty);
+            var menu = window.FindControl<MenuItem>("ReviewRecoveryMenuItem");
+            Assert.NotNull(menu);
+            menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var picker = Assert.IsType<EditorRecoveryWindow>(await NextDialog());
+            Assert.Single(picker.GetVisualDescendants().OfType<ListBox>().Single().Items);
+            Click(picker, "RestoreRecoveryButton");
+            Answer(await NextDialog(), confirm: false);
+            picker = Assert.IsType<EditorRecoveryWindow>(await NextDialog());
+            Assert.Equal(document, shell.Workspace.DocumentId);
+            Assert.True(shell.Workspace.IsDirty);
+            Click(picker, "DismissRecoveryButton");
+            Answer(await NextDialog(), confirm: false);
+            picker = Assert.IsType<EditorRecoveryWindow>(await NextDialog());
+            Assert.Single(await store.ListRecoverableAsync(Token));
+            Click(picker, "DismissRecoveryButton");
+            Answer(await NextDialog(), confirm: true);
+            await WaitUntil(() => shell.OperationStatus == EditorLocalization.Text("Mda.Text.Recovery.Empty"));
+            Assert.Empty(await store.ListRecoverableAsync(Token));
+            Assert.Equal("deferred", File.ReadAllText(copy.PackagePath));
+            var unseen = await Create("unseen");
+            var review = window.ReviewRecoveryAsync(includeDeferred: true);
+            Click(Assert.IsType<EditorRecoveryWindow>(await NextDialog()), "DeferRecoveryButton");
+            await review;
+            await window.CompleteRecoveryShutdownAsync();
+            Assert.Equal(unseen.SessionId, Assert.Single((await EditorRecoveryDiscovery.ScanAsync(preferences, Token)).Sessions).SessionId);
+            Assert.False(viewport.HasChildWindow);
+        }
+        finally
+        {
+            foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+            live.Dispose();
+            window.DataContext = null; window.Close(); Dispatcher.UIThread.RunJobs();
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+        return true;
+
+        async Task WaitUntil(Func<bool> ready)
+        {
+            var limit = DateTime.UtcNow.AddSeconds(15);
+            while (!ready() && DateTime.UtcNow < limit) { await Task.Delay(20, Token); Dispatcher.UIThread.RunJobs(); }
+            Assert.True(ready());
+        }
+        async Task<Window> NextDialog()
+        {
+            await WaitUntil(() => window.OwnedWindows.Any(w => w.IsVisible));
+            return window.OwnedWindows.Single(w => w.IsVisible);
+        }
+        static void Click(Window owner, string name) => owner.GetVisualDescendants().OfType<Button>()
+            .Single(b => b.Name == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static void Answer(Window owner, bool confirm) => owner.GetVisualDescendants().OfType<Button>()
+            .Single(b => confirm ? b.IsDefault : b.IsCancel).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }, Token);
+
+    [Fact]
     public async Task NormalCloseCompletesDeferredOffersWithoutResolvingInterruptedHistoryAndCanceledCloseKeepsOffers() => await session.Dispatch(async () =>
     {
         string directory = Path.Combine(Path.GetTempPath(), "mda-recovery-deferred-close-" + Guid.NewGuid().ToString("N"));
@@ -194,13 +284,16 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
         return true;
     }, Token);
 
-    [Fact]
-    public async Task RecoveryReviewFindsPreviousDirectoryAndPublishesReplacementInTheCurrentDirectory() => await session.Dispatch(async () =>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task RecoveryReviewFindsPreviousDirectoryAndPublishesReplacementInTheCurrentDirectory(bool manual, bool autoSave) => await session.Dispatch(async () =>
     {
         string directory = Path.Combine(Path.GetTempPath(), "mda-recovery-directory-change-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var before = new EditorPreferences { RecoveryDirectory = Path.Combine(directory, "before") };
-        var preferences = (before with { RecoveryDirectory = Path.Combine(directory, "after") }).WithRecoveryDirectoryHistory(before);
+        var preferences = (before with { AutoSaveEnabled = autoSave, RecoveryDirectory = Path.Combine(directory, "after") }).WithRecoveryDirectoryHistory(before);
         string preferencePath = Path.Combine(directory, "preferences.json"); preferences.Save(preferencePath);
         preferences = EditorPreferences.Load(out var diagnostic, preferencePath); Assert.Null(diagnostic);
         var oldStore = new EditorRecoveryStore(before.RecoveryDirectory);
@@ -217,13 +310,14 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
             checkpoint = await oldStore.WriteCheckpointAsync(lease, new(null, "previous location", 1, json.RootElement),
                 (path, token) => Task.Run(() => snapshot.Save(path, token), token), Token);
         }
+        if (manual) await oldStore.CompleteInactiveSessionStartupOfferAsync(checkpoint.SessionId, Token);
         Assert.False(Directory.Exists(preferences.RecoveryDirectory)); // Crash before B's first checkpoint.
         var shell = new EditorShellViewModel(); shell.Workspace.PackageCacheDirectory = Path.Combine(directory, "reader-cache");
         var window = new EditorWindow(false, preferences) { DataContext = shell };
         var viewport = window.FindControl<EditorViewportHost>("SceneViewport")!; viewport.IsSuspended = true; viewport.IsVisible = false;
         try
         {
-            window.Show(); Task review = window.ReviewRecoveryAsync();
+            window.Show(); Task review = window.ReviewRecoveryAsync(includeDeferred: manual);
             var limit = DateTime.UtcNow.AddSeconds(15); Window? picker = null;
             while (picker is null && DateTime.UtcNow < limit)
             {
@@ -235,8 +329,12 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await review.WaitAsync(TimeSpan.FromSeconds(30), Token);
             Assert.True(shell.HasProject); Assert.Null(shell.Workspace.ProjectPath); Assert.True(shell.Workspace.IsDirty);
-            Assert.Empty(await oldStore.ListRecoverableAsync(Token));
-            Assert.True(Directory.EnumerateFiles(preferences.RecoveryDirectory, "*.pma", SearchOption.AllDirectories).Any());
+            if (autoSave)
+            {
+                Assert.Empty(await oldStore.ListRecoverableAsync(Token));
+                Assert.True(Directory.EnumerateFiles(preferences.RecoveryDirectory, "*.pma", SearchOption.AllDirectories).Any());
+            }
+            else Assert.Equal(checkpoint.SessionId, Assert.Single(await oldStore.ListRecoverableAsync(Token)).SessionId);
             Assert.True(File.Exists(checkpoint.PackagePath));
         }
         finally

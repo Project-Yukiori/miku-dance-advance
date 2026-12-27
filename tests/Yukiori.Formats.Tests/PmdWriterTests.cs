@@ -48,6 +48,34 @@ public sealed class PmdWriterTests
         Assert.Equal(0, PmdWriter.ToBytes(PmdReader.Read(new MemoryStream(bytes)))[offset]);
     }
 
+    [Theory]
+    [InlineData(7)]
+    [InlineData(27)]
+    public void ModelEqualityIgnoresAliasSpellingAndPreservesArrayIdentity(int offset)
+    {
+        byte[] bytes = PmdWriter.ToBytes(Rich() with { Name = "≒", Comment = "≒" });
+        var canonical = PmdReader.Read(new MemoryStream(bytes));
+        bytes[offset] = 0x87;
+        bytes[offset + 1] = 0x90;
+        var alias = PmdReader.Read(new MemoryStream(bytes));
+        var shared = alias with
+        {
+            Vertices = canonical.Vertices, Indices = canonical.Indices, Materials = canonical.Materials,
+            Bones = canonical.Bones, IkChains = canonical.IkChains, Morphs = canonical.Morphs,
+            MorphDisplay = canonical.MorphDisplay, BoneDisplayFrames = canonical.BoneDisplayFrames,
+            ToonTextures = canonical.ToonTextures, RigidBodies = canonical.RigidBodies, Joints = canonical.Joints,
+            UnknownTailData = canonical.UnknownTailData
+        };
+        Assert.Equal(canonical, shared);
+        Assert.Equal(canonical.GetHashCode(), shared.GetHashCode());
+        Assert.Contains(shared, new HashSet<PmdModel> { canonical });
+        Assert.Equal(canonical with { Name = "a", Comment = "b" }, shared with { Name = "a", Comment = "b" });
+        Assert.NotEqual(canonical, alias);
+        Assert.NotEqual(canonical, shared with { Bones = [.. shared.Bones] });
+        Assert.NotEqual(canonical, shared with { Comment = "new" });
+        Assert.Equal(bytes, PmdWriter.ToBytes(shared));
+    }
+
     [Fact]
     public void OriginalSpellingsFollowBoneAndMaterialWhenReordered()
     {

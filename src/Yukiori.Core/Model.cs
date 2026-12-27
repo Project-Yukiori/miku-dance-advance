@@ -59,6 +59,18 @@ public sealed record PmdModel(string Name, ModelVertex[] Vertices, ushort[] Indi
     public PmdRigidBody[] RigidBodies { get; init; } = [];
     public PmdJoint[] Joints { get; init; } = [];
     public byte[] UnknownTailData { get; init; } = [];
+
+    // Preserve record equality (including array identity) without comparing CP932 spelling metadata.
+    private (string, ModelVertex[], ushort[], ModelMaterial[], ModelBone[], long) Geometry =>
+        (Name, Vertices, Indices, Materials, Bones, UnparsedTailBytes);
+    private (string, string, string, bool, bool, bool, bool) Header =>
+        (Comment, EnglishName, EnglishComment, HasAnimationTail, HasEnglishExtension, HasToonExtension, HasPhysicsExtension);
+    private (PmdIkChain[], PmdMorph[], ushort[], PmdBoneDisplayFrame[], string[], PmdRigidBody[], PmdJoint[], byte[]) Tail =>
+        (IkChains, Morphs, MorphDisplay, BoneDisplayFrames, ToonTextures, RigidBodies, Joints, UnknownTailData);
+
+    public bool Equals(PmdModel? other) => other is not null && Geometry.Equals(other.Geometry)
+        && Header.Equals(other.Header) && Tail.Equals(other.Tail);
+    public override int GetHashCode() => HashCode.Combine(Geometry, Header, Tail);
 }
 
 // Keep only noncanonical CP932 spellings on the record owning the field, never by list position.

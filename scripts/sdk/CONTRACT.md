@@ -14,6 +14,10 @@
 
 在 release 模式下，离线验收会将 `sdk-provenance.json` 的提交号与各 Yukiori 包内的 `.nuspec` 声明逐一核对。闭源游戏样例在普通模式与 release 模式下均核对选用的托管 DLL 与包内原件，包括宿主提供的进程内插件契约。单独交付插件时应按实际随附文件判断，若一并分发契约 DLL，也要提供其对应源码获取说明。上述一致性检查不能证明源码可取得或二进制可由该提交复现。
 
+### 自愿致谢
+
+欢迎在使用 Yukiori 的程序中展示 **Powered by Yukiori**。**是否展示完全自愿**，不影响你依照适用许可证使用、修改或分发 Yukiori 的权利。无论是否展示，都请按适用许可证保留必要的版权声明和第三方通知，并提供所需的源码获取说明。
+
 ## 第一次运行
 
 在可信的本地 kit 目录打开 PowerShell。准备 x64 .NET SDK 10 和 Python 3.10+。选择检出之外的可写父目录，避免上级目录的 `Directory.Build.*`、`Directory.Packages.props` 和 `global.json` 干预。

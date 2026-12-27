@@ -29,6 +29,158 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
     private static readonly string[] ToolNames = ["TimelineRangeStartInput", "TimelineRangeEndInput", "SelectTimelineRangeButton",
         "ClearTimelineSelectionButton", "CopyTimelineKeysButton", "PasteTimelineKeysButton", "DeleteTimelineKeysButton"];
 
+    [Theory]
+    [InlineData("paste")]
+    [InlineData("move")]
+    [InlineData("register")]
+    public async Task CommittedKeysStaySelectedWithoutNavigating(string operation) => await session.Dispatch(() =>
+    {
+        var (window, shell, viewport, actor) = CreateEditor();
+        try
+        {
+            var animation = shell.Animation;
+            var timeline = window.FindControl<EditorTimeline>("FrameTimeline")!;
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            Enter(window, "TimelineRangeStartInput", "10"); Enter(window, "TimelineRangeEndInput", "20");
+            Click(window, "SelectTimelineRangeButton");
+            Assert.Equal(3, animation.SelectedKeyframes.Count);
+            if (operation == "paste")
+            {
+                Click(window, "CopyTimelineKeysButton");
+                shell.CurrentFrame = 50;
+            }
+            else if (operation == "move") animation.MoveTargetFrame = 50;
+            else
+            {
+                animation.SelectBone(1);
+                animation.PositionX = 2m;
+                animation.SelectBone(0);
+            }
+            Dispatcher.UIThread.RunJobs();
+            int frame = shell.CurrentFrame;
+            bool guarded = false;
+            animation.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName != nameof(animation.IsBusy) || !animation.IsBusy) return;
+                var previous = animation.SelectedKeyframes.ToArray();
+                animation.SelectTrackKeys([]);
+                guarded = previous.Length != 0 && previous.SequenceEqual(animation.SelectedKeyframes);
+            };
+            if (operation == "paste") Click(window, "PasteTimelineKeysButton");
+            else if (operation == "move") animation.MoveKeyframesCommand.Execute(null);
+            else animation.RegisterKeyframeCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(guarded);
+            KeyframeAddress[] expected = operation == "register"
+                ? [KeyframeAddress.Bone("hand", 7)]
+                : [KeyframeAddress.Bone("root", 50), KeyframeAddress.Bone("hand", 55), KeyframeAddress.Morph("smile", 60)];
+            Assert.Equal(expected, animation.SelectedKeyframes);
+            Assert.Equal(expected, timeline.SelectedKeyframes);
+            Check(true);
+            shell.UndoCommand.Execute(null);
+            Check(false);
+            shell.RedoCommand.Execute(null);
+            Check(true);
+
+            void Check(bool applied)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(frame, shell.CurrentFrame);
+                Assert.Equal(frame, shell.Workspace.Session!.CurrentFrame);
+                Assert.Equal(0, animation.SelectedBoneIndex);
+                Assert.Equal(0, shell.Browser.SelectedBoneIndex);
+                Assert.False(viewport.HasChildWindow);
+                var motion = shell.Workspace.Motions.Single(value => value.ObjectId == actor).Motion;
+                if (operation == "register")
+                    Assert.Equal(applied, motion.BoneKeyframes.Any(key => key.BoneName == "hand" && key.Frame == 7));
+                else
+                {
+                    Assert.Equal(applied, motion.BoneKeyframes.Any(key => key.BoneName == "hand" && key.Frame == 55));
+                    Assert.Equal(applied, motion.MorphKeyframes.Any(key => key.MorphName == "smile" && key.Frame == 60));
+                    Assert.Equal(!applied || operation == "paste", motion.BoneKeyframes.Any(key => key.BoneName == "root" && key.Frame == 10));
+                }
+            }
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
+    [Fact]
+    public async Task ExplicitNavigationCanReuseAnAlreadyBoundSelection() => await session.Dispatch(() =>
+    {
+        var (window, shell, _, _) = CreateEditor();
+        try
+        {
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            var key = KeyframeAddress.Bone("hand", 15);
+            shell.Animation.SelectedKeyframes = [key];
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(7, shell.CurrentFrame);
+            Assert.Equal(0, shell.Animation.SelectedBoneIndex);
+            shell.Animation.SelectTimelineKeys([key]);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(15, shell.CurrentFrame);
+            Assert.Equal(15, shell.Workspace.Session!.CurrentFrame);
+            Assert.Equal(1, shell.Browser.SelectedBoneIndex);
+            Assert.Equal(1, shell.Animation.SelectedBoneIndex);
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
+    [Fact]
+    public async Task RegisteringActiveMorphDoesNotFollowTheBrowsersPreviousBone() => await session.Dispatch(async () =>
+    {
+        var (window, shell, _, actor) = CreateEditor();
+        try
+        {
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            shell.Animation.SelectMorph(0);
+            shell.Animation.MorphWeight = .75m;
+            await shell.Animation.RegisterKeyframeAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(7, shell.CurrentFrame);
+            Assert.Equal(0, shell.Animation.SelectedMorphIndex);
+            Assert.Null(shell.Animation.SelectedBoneIndex);
+            Assert.Equal(KeyframeAddress.Morph("smile", 7), Assert.Single(shell.Animation.SelectedKeyframes));
+            var motion = shell.Workspace.Motions.Single(value => value.ObjectId == actor).Motion;
+            Assert.Equal(.75f, Assert.Single(motion.MorphKeyframes, key => key.Frame == 7).Weight);
+            Assert.DoesNotContain(motion.BoneKeyframes, key => key.Frame == 7);
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
+    [Fact]
+    public async Task PointerKeySelectionStillNavigatesToItsTrackAndFrame() => await session.Dispatch(() =>
+    {
+        var (window, shell, _, _) = CreateEditor();
+        try
+        {
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            var timeline = window.FindControl<EditorTimeline>("FrameTimeline")!;
+            shell.Animation.SetTimelineTrackMode(EditorTimelineTrackMode.AllTracks);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var key = KeyframeAddress.Bone("hand", 15);
+            int row = timeline.DisplayRows.Select((item, index) => (item, index)).First(pair => pair.item.ContainsChannel(key)).index;
+            var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            Point position = new(timeline.TrackHeaderWidth + (15 - timeline.FirstVisibleFrame) * timeline.PixelsPerFrame,
+                EditorTimeline.RulerHeight + (row - timeline.FirstVisibleTrack + .5) * EditorTimeline.TrackRowHeight);
+            PressTimeline(window, timeline, pointer, position);
+            ReleaseTimeline(window, timeline, pointer, position);
+            Assert.Equal(15, shell.CurrentFrame);
+            Assert.Equal(1, shell.Animation.SelectedBoneIndex);
+            Assert.Equal(key, Assert.Single(shell.Animation.SelectedKeyframes));
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
     [Fact]
     public async Task TypedClosedRangeSelectsCurrentActorsKeysWithoutMovingPlayheadOrBone() => await session.Dispatch(() =>
     {
@@ -418,6 +570,94 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
             new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
         Dispatcher.UIThread.RunJobs();
     }
+
+    [Fact]
+    public async Task BoneKeyHistoryKeepsModernBindingButStillInvalidatesTemporalHistory() => await session.Dispatch(() =>
+    {
+        var (window, shell, viewport, actor) = CreateEditor();
+        try
+        {
+            var workspace = shell.Workspace;
+            var project = workspace.Session;
+            Assert.Same(EditorModernRenderEngine.Instance, workspace.RenderEngine);
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            shell.Animation.PositionX = 2m;
+            Dispatcher.UIThread.RunJobs();
+            object Field(string name) => typeof(EditorViewportHost).GetField(name,
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(viewport)!;
+            var binding = Field("renderBinding");
+            long revision = (long)Field("revision"), generation = (long)Field("historyGeneration");
+            long content = shell.ContentRevision, bindings = shell.RenderBindingRevision;
+            shell.Animation.RegisterKeyframeCommand.Execute(null);
+            Check(true, false);
+            Assert.True(workspace.SetGuessMaterialRoles(false));
+            Check(true, true);
+            shell.UndoCommand.Execute(null);
+            Check(true, true);
+            shell.UndoCommand.Execute(null);
+            Check(false, false);
+            shell.RedoCommand.Execute(null);
+            Check(true, false);
+            shell.RedoCommand.Execute(null);
+            Check(true, true);
+            long pluginRevision = workspace.PluginRenderRevision;
+            workspace.SetStyleGlobalParameters("test.style", new("test.style", "global"));
+            Check(true, false);
+            Assert.True(workspace.PluginRenderRevision > pluginRevision);
+            Assert.Equal(workspace.PluginRenderRevision, ((EditorModernPluginRenderState)Field("pluginRenderState")).Revision);
+            var second = AddActor(shell, "second", new VmdMotion { ModelName = "second", BoneKeyframes = [new() { BoneName = "root" }] });
+            Check(true, true);
+            workspace.RemoveModel(second);
+            Check(true, true);
+
+            void Check(bool registered, bool reset)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(project, workspace.Session);
+                Assert.False(viewport.HasChildWindow);
+                Assert.True(shell.ContentRevision > content);
+                Assert.True((long)Field("historyGeneration") > generation);
+                Assert.Equal(reset, shell.RenderBindingRevision != bindings);
+                Assert.Equal(reset, !ReferenceEquals(binding, Field("renderBinding")));
+                Assert.Equal(reset, revision != (long)Field("revision"));
+                var keys = workspace.Motions.Single(item => item.ObjectId == actor).Motion.BoneKeyframes;
+                Assert.Equal(registered, keys.Any(key => key.Frame == 7 && key.BoneName == "root" && key.Translation.X == 2));
+                content = shell.ContentRevision;
+                bindings = shell.RenderBindingRevision;
+                binding = Field("renderBinding");
+                revision = (long)Field("revision");
+                generation = (long)Field("historyGeneration");
+            }
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
+    [Fact]
+    public async Task ModernReusesBindingsAcrossActorTrackChanges() => await session.Dispatch(() =>
+    {
+        using var shell = new EditorShellViewModel();
+        var id = AddActor(shell, "tracks", new VmdMotion { ModelName = "tracks", BoneKeyframes = [new() { BoneName = "root" }] });
+        shell.RefreshWorkspace(id);
+        var workspace = shell.Workspace;
+        var project = workspace.Session;
+        foreach (var motion in new VmdMotion[]
+        {
+            new() { ModelName = "tracks", MorphKeyframes = [new() { MorphName = "smile", Frame = 8, Weight = .5f }] },
+            new() { ModelName = "tracks", BoneKeyframes = [new() { BoneName = "hand", Frame = 12 }],
+                IkKeyframes = [new() { Frame = 3 }], CameraKeyframes = [new() { Frame = 4 }],
+                LightKeyframes = [new() { Frame = 5 }], SelfShadowKeyframes = [new() { Frame = 6 }] }
+        })
+        {
+            long content = shell.ContentRevision, bindings = shell.RenderBindingRevision;
+            workspace.CommitMotion(id, motion);
+            Assert.Same(project, workspace.Session);
+            Assert.True(shell.ContentRevision > content);
+            Assert.Equal(bindings, shell.RenderBindingRevision);
+        }
+        return true;
+    }, Token);
 
     private static (EditorWindow Window, EditorShellViewModel Shell, EditorViewportHost Viewport, Guid Actor) CreateEditor(int width = 1480, int height = 960)
     {

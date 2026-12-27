@@ -18,6 +18,42 @@ public sealed class FfmpegTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     [Fact]
+    public async Task ProbeJsonExcludesBannerAndKeepsFailureDiagnostics()
+    {
+        var tools = Tools();
+        string json = await tools.RunProbeAsync(["-v", "info", "-show_program_version", "-of", "json"], Token);
+        using var document = JsonDocument.Parse(json);
+        Assert.False(string.IsNullOrWhiteSpace(document.RootElement.GetProperty("program_version").GetProperty("version").GetString()));
+        var error = await Assert.ThrowsAsync<FfmpegException>(() =>
+            tools.RunProbeAsync(["-v", "error", "-invalid_probe_option"], Token));
+        Assert.Contains("invalid_probe_option", error.Diagnostic);
+    }
+
+    [Fact]
+    public async Task PartialPixelEofPreservesCancellationAndReportsRealTruncation()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        using var canceled = new CanceledAtEof(cancellation);
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            FfmpegVideoDecodePipe.ReadPixelsAsync(canceled, new byte[4], cancellation.Token).AsTask());
+        Assert.Equal(cancellation.Token, error.CancellationToken);
+
+        using var truncated = new MemoryStream([1, 2]);
+        await Assert.ThrowsAsync<FfmpegException>(() =>
+            FfmpegVideoDecodePipe.ReadPixelsAsync(truncated, new byte[4], Token).AsTask());
+    }
+
+    private sealed class CanceledAtEof(CancellationTokenSource cancellation) : MemoryStream([1, 2])
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position != Length) return base.ReadAsync(buffer, cancellationToken);
+            cancellation.Cancel();
+            return new(0);
+        }
+    }
+
+    [Fact]
     public void ExplicitCodecContainerEvenDimensionsAndArgumentBoundaries()
     {
         var odd = new OfflineFramePlan(63, 65, new(30000, 1001), 0, 2);

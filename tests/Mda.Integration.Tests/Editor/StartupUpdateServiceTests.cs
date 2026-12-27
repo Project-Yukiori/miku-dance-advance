@@ -302,7 +302,7 @@ public sealed class StartupUpdateServiceTests
             """;
 
         var options = StartupUpdateConfiguration.CreateProductionOptions();
-        using var client = new HttpClient(new ResponseHandler(json));
+        using var client = new HttpClient(new VerifiedLegacyOrigin(new ResponseHandler(json)));
         var service = new StartupUpdateService(
             options,
             "0.5.1-Inside",
@@ -325,7 +325,7 @@ public sealed class StartupUpdateServiceTests
             <?xml version="1.0" encoding="UTF-8"?>
             <feed xmlns="http://www.w3.org/2005/Atom">
               <entry>
-                <id>tag:github.com,2008:Repository/1/v0.6.0-Inside</id>
+                <id>tag:github.com,2008:Repository/1458051780/v0.6.0-Inside</id>
                 <link rel="alternate" type="text/html" href="https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.6.0-Inside"/>
                 <title>v0.6.0-Inside</title>
                 <content type="html">&lt;p&gt;Mirror fallback &lt;strong&gt;works&lt;/strong&gt;.&lt;/p&gt;</content>
@@ -359,7 +359,7 @@ public sealed class StartupUpdateServiceTests
         });
 
         var options = StartupUpdateConfiguration.CreateProductionOptions();
-        using var client = new HttpClient(handler);
+        using var client = new HttpClient(new VerifiedLegacyOrigin(handler));
         var service = new StartupUpdateService(
             options,
             "0.5.1-Inside",
@@ -401,7 +401,7 @@ public sealed class StartupUpdateServiceTests
             """;
 
         var options = StartupUpdateConfiguration.CreateProductionOptions();
-        using var client = new HttpClient(new ResponseHandler(json));
+        using var client = new HttpClient(new VerifiedLegacyOrigin(new ResponseHandler(json)));
         var service = new StartupUpdateService(
             options,
             "0.5.1-Inside",
@@ -416,7 +416,7 @@ public sealed class StartupUpdateServiceTests
     public async Task GitHubReleaseMetadataReturnsUnavailableWhenAllEndpointsAndMirrorsFail()
     {
         var options = StartupUpdateConfiguration.CreateProductionOptions();
-        using var client = new HttpClient(new RoutingHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        using var client = new HttpClient(new VerifiedLegacyOrigin(new RoutingHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))));
         var service = new StartupUpdateService(
             options,
             "0.5.1-Inside",
@@ -449,6 +449,8 @@ public sealed class StartupUpdateServiceTests
     [Fact]
     public async Task GitHubReleaseMetadataSkipsInvalidLeadingZeroPrereleaseAndNullAssetSize()
     {
+        // A mirror may recover the incomplete direct file only when GitHub supplied its digest.
+        const string sumsDigest = "d882f54abd24aa3064a7877123c88b735ec9fccd8629090b3d60137c1a531406";
         const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         var json = $$"""
             [
@@ -485,7 +487,8 @@ public sealed class StartupUpdateServiceTests
                   {
                     "name": "SHA256SUMS.txt",
                     "browser_download_url": "https://github.com/luochenYukitsune/miku-dance-advance/releases/download/v0.5.3-Inside/SHA256SUMS.txt",
-                    "size": 128
+                    "size": 128,
+                    "digest": "sha256:{{sumsDigest}}"
                   }
                 ]
               }
@@ -508,7 +511,7 @@ public sealed class StartupUpdateServiceTests
         });
 
         var options = StartupUpdateConfiguration.CreateProductionOptions();
-        using var client = new HttpClient(handler);
+        using var client = new HttpClient(new VerifiedLegacyOrigin(handler));
         var service = new StartupUpdateService(
             options,
             "0.5.1-Inside",
@@ -544,7 +547,7 @@ public sealed class StartupUpdateServiceTests
             <?xml version="1.0" encoding="UTF-8"?>
             <feed xmlns="http://www.w3.org/2005/Atom">
               <entry>
-                <id>tag:github.com,2008:Repository/1/v0.6.0-Inside</id>
+                <id>tag:github.com,2008:Repository/1458051780/v0.6.0-Inside</id>
                 <link rel="alternate" type="text/html" href="https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.6.0-Inside"/>
                 <title>v0.6.0-Inside</title>
                 <content type="html">&lt;p&gt;Parallel atom race.&lt;/p&gt;</content>
@@ -574,7 +577,7 @@ public sealed class StartupUpdateServiceTests
             }
             if (url.Equals("https://gh-proxy.org/https://github.com/luochenYukitsune/miku-dance-advance/releases.atom", StringComparison.OrdinalIgnoreCase))
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(atomXml, Encoding.UTF8, "application/atom+xml") };
-            if (url.StartsWith("https://gh-proxy.org/", StringComparison.OrdinalIgnoreCase) && url.EndsWith("/SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+            if (url.StartsWith("https://github.com/", StringComparison.Ordinal) && url.EndsWith("/SHA256SUMS.txt", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{hash} *MDA-0.6.0-Inside-win-x64-setup.exe\n", Encoding.UTF8, "text/plain") };
             if (request.Method == HttpMethod.Head && url.EndsWith("/MDA-0.6.0-Inside-win-x64-setup.exe", StringComparison.OrdinalIgnoreCase))
             {
@@ -592,7 +595,7 @@ public sealed class StartupUpdateServiceTests
             CheckTimeout = TimeSpan.FromSeconds(5),
             PerAttemptTimeout = TimeSpan.FromSeconds(4)
         };
-        using var client = new HttpClient(handler);
+        using var client = new HttpClient(new VerifiedLegacyOrigin(handler));
         var service = new StartupUpdateService(
             options,
             "0.5.1-Inside",
@@ -628,7 +631,7 @@ public sealed class StartupUpdateServiceTests
             <?xml version="1.0" encoding="UTF-8"?>
             <feed xmlns="http://www.w3.org/2005/Atom">
               <entry>
-                <id>tag:github.com,2008:Repository/1/{{tag}}</id>
+                <id>tag:github.com,2008:Repository/1458051780/{{tag}}</id>
                 <link rel="alternate" type="text/html" href="https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/{{tag}}"/>
                 <title>{{tag}}</title>
                 <content type="html">&lt;p&gt;{{tag}}&lt;/p&gt;</content>
@@ -689,7 +692,7 @@ public sealed class StartupUpdateServiceTests
             PerAttemptTimeout = TimeSpan.FromSeconds(4),
             MirrorProbeEarlyExitGrace = TimeSpan.FromMilliseconds(450)
         };
-        using var client = new HttpClient(handler);
+        using var client = new HttpClient(new VerifiedLegacyOrigin(handler));
         var service = new StartupUpdateService(
             options,
             "0.5.1-Inside",
@@ -729,7 +732,7 @@ public sealed class StartupUpdateServiceTests
             <?xml version="1.0" encoding="UTF-8"?>
             <feed xmlns="http://www.w3.org/2005/Atom">
               <entry>
-                <id>tag:github.com,2008:Repository/1/v0.6.0-Inside</id>
+                <id>tag:github.com,2008:Repository/1458051780/v0.6.0-Inside</id>
                 <link rel="alternate" type="text/html" href="https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.6.0-Inside"/>
                 <title>v0.6.0-Inside</title>
                 <content type="html">&lt;p&gt;HTML head skip test.&lt;/p&gt;</content>
@@ -763,7 +766,7 @@ public sealed class StartupUpdateServiceTests
             Endpoint = StartupUpdateConfiguration.GitHubReleasesAtomEndpoint,
             MirrorBases = []
         };
-        using var client = new HttpClient(handler);
+        using var client = new HttpClient(new VerifiedLegacyOrigin(handler));
         var service = new StartupUpdateService(
             options,
             "0.5.1-Inside",
@@ -783,7 +786,7 @@ public sealed class StartupUpdateServiceTests
             <?xml version="1.0" encoding="UTF-8"?>
             <feed xmlns="http://www.w3.org/2005/Atom">
               <entry>
-                <id>tag:github.com,2008:Repository/1/v0.6.0-Inside</id>
+                <id>tag:github.com,2008:Repository/1458051780/v0.6.0-Inside</id>
                 <link rel="alternate" type="text/html" href="https://evil.example.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.6.0-Inside"/>
                 <title>v0.6.0-Inside</title>
                 <content type="html">&lt;p&gt;Untrusted primary link.&lt;/p&gt;</content>
@@ -794,7 +797,7 @@ public sealed class StartupUpdateServiceTests
             <?xml version="1.0" encoding="UTF-8"?>
             <feed xmlns="http://www.w3.org/2005/Atom">
               <entry>
-                <id>tag:github.com,2008:Repository/1/v0.6.0-Inside</id>
+                <id>tag:github.com,2008:Repository/1458051780/v0.6.0-Inside</id>
                 <link rel="alternate" type="text/html" href="https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.6.0-Inside"/>
                 <title>v0.6.0-Inside</title>
                 <content type="html">&lt;p&gt;Mirror valid link.&lt;/p&gt;</content>
@@ -832,7 +835,7 @@ public sealed class StartupUpdateServiceTests
             PerAttemptTimeout = TimeSpan.FromSeconds(4),
             MirrorProbeEarlyExitGrace = TimeSpan.FromMilliseconds(450)
         };
-        using var client = new HttpClient(handler);
+        using var client = new HttpClient(new VerifiedLegacyOrigin(handler));
         var service = new StartupUpdateService(
             options,
             "0.5.1-Inside",
@@ -849,6 +852,22 @@ public sealed class StartupUpdateServiceTests
         var result = await checkTask.WaitAsync(ManualTimeProvider.SafeWaitTimeout, TestToken);
 
         Assert.Equal(StartupUpdateStatus.InvalidMetadata, result.Status);
+    }
+
+    // These existing feeds model the pre-transfer owner; pin its identity outside the feed.
+    private sealed class VerifiedLegacyOrigin(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = request.RequestUri!.AbsoluteUri == "https://api.github.com/repositories/1458051780"
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"id":1458051780,"full_name":"luochenYukitsune/miku-dance-advance","private":false}""")
+                }
+                : await base.SendAsync(request, cancellationToken);
+            response.RequestMessage ??= request;
+            return response;
+        }
     }
 
     private sealed class AsyncRoutingHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler

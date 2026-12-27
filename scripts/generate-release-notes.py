@@ -258,7 +258,7 @@ def build_notes(version: str, prev_tag: str | None, commits: list[dict[str, obje
 
 FFmpeg 对应源码与构建材料随本次发布一并提供，供自行构建或合规查验使用，正常安装无需下载。需要时请同时下载两份 `dependency-sources` ZIP 和 `build-materials` ZIP 解压至同一目录。`SHA256SUMS.txt` 提供全部附件的 SHA-256 校验值。
 
-[使用教程](https://luochenyukitsune.github.io/miku-dance-advance/guide/first-animation.html) · [文档站](https://luochenyukitsune.github.io/miku-dance-advance/)
+[使用教程](https://project-yukiori.github.io/miku-dance-advance/guide/first-animation.html) · [文档站](https://project-yukiori.github.io/miku-dance-advance/)
 
 ## English{range_note_en}
 

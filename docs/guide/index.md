@@ -8,7 +8,7 @@ title: 用户指南
 
 | 版本 | 程序文件 | 插件接口与分发状态 | 对应文档入口 |
 | --- | --- | --- | --- |
-| 公开预发行 `v0.7.1-dev` | `Mmd.Modern.App.exe` | 插件 API 2，提供对应预发行说明 | [预发行版教程](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)、[该版指南](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/index.md) |
+| 公开预发行 `v0.7.1-dev` | `Mmd.Modern.App.exe` | 插件 API 2，提供对应预发行说明 | [预发行版教程](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)、[该版指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/index.md) |
 | 当前主线源码版（本文范围） | `Mda.App.exe` | 插件清单 API 3、Contracts 4，尚无对应正式安装包 | [从源码构建](../development/build.md)、[第一段动画](first-animation.md) |
 
 如果你的目标是基于 Yukiori 做程序开发，请转到 [接入第一个角色](../development/first-character.md) 与 [插件开发](../development/plugins.md)。
@@ -91,7 +91,7 @@ title: 用户指南
 
 当前主线源码版尚无对应的正式安装包。运行前请在 Windows x64 环境参考 [从源码构建](../development/build.md) 自行准备程序，并单独核对原生依赖、DXC 以及 FFmpeg 与 ffprobe 是否齐全。不要将仓库源码打包的 Source code 压缩包当作安装包使用。
 
-[历次发布](https://github.com/luochenYukitsune/miku-dance-advance/releases) 中的历史版本各有对应说明。访问 [v0.7.1-dev 下载与校验表](https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.7.1-dev) 下载 `MDA-0.7.1-dev-win-x64-setup.exe`，安装时 Classic 组件为可选项。使用该预发行版时请遵循 [该版说明](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/index.md)，不要混用当前主线源码版教程。
+[历次发布](https://github.com/Project-Yukiori/miku-dance-advance/releases) 中的历史版本各有对应说明。访问 [v0.7.1-dev 下载与校验表](https://github.com/Project-Yukiori/miku-dance-advance/releases/tag/v0.7.1-dev) 下载 `MDA-0.7.1-dev-win-x64-setup.exe`，安装时 Classic 组件为可选项。使用该预发行版时请遵循 [该版说明](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/index.md)，不要混用当前主线源码版教程。
 
 主线版可以从 PowerShell 打开工程。可在任意目录运行，先将 `$installDir` 设为含 `Mda.App.exe` 的目录完整路径，`$projectPath` 设为工程文件完整路径。
 
@@ -102,6 +102,13 @@ title: 用户指南
 启动后按工程类型选择对应引擎。若提示无法打开，先核对路径和引擎，不要改后缀。
 
 ### 从旧版升级
+
+已安装的预发行版可能无法识别转移后的下载地址，也可能把复用旧仓名的其他项目当成更新来源。即使程序提示有新版本，也请先按下面的步骤手动核实来源，不要直接运行旧链接提供的安装器。
+
+1. 打开 [GitHub 仓库记录](https://api.github.com/repositories/1458051780)，确认顶层 `id` 是 `1458051780`。当前 `full_name` 必须是 `Project-Yukiori/miku-dance-advance`。原名 `luochenYukitsune/miku-dance-advance` 只用于识别历史记录。记录不可用、身份不符或只有镜像声明时，先停止下载。
+2. 按记录中的 `html_url` 打开仓库，确认浏览器最终地址为 `https://github.com/` 加上当前 `full_name`，再进入 **Releases**。不要仅凭旧网址、搜索结果或同名项目判断来源。
+3. 选择适用的新版，从同一版本的 **Assets** 下载安装器和 `SHA256SUMS.txt`。如果没有新版或缺少校验表，请保留现有安装。
+4. 在下载目录打开 PowerShell。以历史版为例，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath .\MDA-0.7.1-dev-win-x64-setup.exe`。升级时替换成实际文件名。逐位比对输出的 `Hash` 与校验表中该文件名对应的 64 位十六进制值，忽略大小写。找不到唯一对应行或摘要不符时，不要运行安装器。核对通过后先备份，再按该版本的说明操作。
 
 以下是主线安装流程的迁移注意事项，仅在拿到匹配安装包时适用。直接从源码启动无需运行安装器。
 

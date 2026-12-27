@@ -11,7 +11,7 @@ title: 插件开发总览（API 3）
 | 你使用的程序 | 该看哪份手册 |
 |---|---|
 | 主线源码构建的 `Mda.App.exe` | 使用本页。清单写 `apiVersion: 3`，引用 `Yukiori.Plugins.Contracts` 4.0.0（程序集 4.0.0.0）。主线尚无对应的正式安装包或公开 SDK 下载。 |
-| 公开预发行版 `v0.7.1-dev` 的 `Mmd.Modern.App.exe` | 该版使用 API 2，请看[随版本固定的插件手册](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。 |
+| 公开预发行版 `v0.7.1-dev` 的 `Mmd.Modern.App.exe` | 该版使用 API 2，请看[随版本固定的插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。 |
 
 主线只接受 API 3 清单。把清单号改成程序集主版本 `4` 会导致拒载。旧画风与其他扩展的升级条件见[迁移与排错](plugins/migration-and-troubleshooting.md)。
 

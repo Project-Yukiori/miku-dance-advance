@@ -6,15 +6,15 @@ title: 从 API 1、2 迁移与排错
 
 先让示例命令显示宿主版本与插件接口版本，再迁移自己的插件。
 
-如果你使用的是公开预发行版 **v0.7.1-dev**（`Mmd.Modern.App.exe`，API 2），请看[对应版插件手册](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。不要将下文生成的插件导入这个版本。
+如果你使用的是公开预发行版 **v0.7.1-dev**（`Mmd.Modern.App.exe`，API 2），请看[对应版插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。不要将下文生成的插件导入这个版本。
 
-以下操作使用[主线固定版本](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/Yukiori.slnx)和从同一版本构建的 `Mda.App.exe`。请先按[构建说明](../build.md)在 Windows x64 上准备 .NET SDK 10.0.102（`latestPatch`）、锁定依赖和宿主。示例直接引用仓内源码，不需要另找插件 SDK 下载。清单填 `"apiVersion": 3`，托管契约用 `Yukiori.Plugins.Contracts` 4.0.0。
+以下操作使用[主线固定版本](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/Yukiori.slnx)和从同一版本构建的 `Mda.App.exe`。请先按[构建说明](../build.md)在 Windows x64 上准备 .NET SDK 10.0.102（`latestPatch`）、锁定依赖和宿主。示例直接引用仓内源码，不需要另找插件 SDK 下载。清单填 `"apiVersion": 3`，托管契约用 `Yukiori.Plugins.Contracts` 4.0.0。
 
 ## 先运行示例命令
 
-- 清单：[examples/Mda.HelloPlugin/mda-plugin.json](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/mda-plugin.json)
-- 入口源码：[examples/Mda.HelloPlugin/HelloPlugin.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/HelloPlugin.cs)
-- 项目文件：[examples/Mda.HelloPlugin/Mda.HelloPlugin.csproj](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/Mda.HelloPlugin.csproj)
+- 清单：[examples/Mda.HelloPlugin/mda-plugin.json](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/mda-plugin.json)
+- 入口源码：[examples/Mda.HelloPlugin/HelloPlugin.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/HelloPlugin.cs)
+- 项目文件：[examples/Mda.HelloPlugin/Mda.HelloPlugin.csproj](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/Mda.HelloPlugin.csproj)
 
 先备份工程和旧插件。使用[快速上手的第一组命令](quickstart.md)发布 Hello，核对 ZIP 根目录有 `mda-plugin.json` 和 `Mda.HelloPlugin.dll`，清单 ID 为 `mda.hello`。若同版示例已导入，直接选它，不必重复导入。
 
@@ -59,7 +59,7 @@ API 2 作者也要重编入口和私有依赖，但下表旧列只用于识别 A
 
 ### 命令迁移前后对比
 
-> **代码片段上下文说明**：以下为 `IPluginCommand` 实现的迁移前后对比节选，不能单独编译；需引用 `Yukiori.Plugins.Contracts` 命名空间，并在 `IMdaPlugin.StartAsync` 中通过 `context.RegisterExtension("editor.commands", "<commandKey>", command)` 注册。完整可运行示例请直接查看 [examples/Mda.HelloPlugin/HelloPlugin.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/HelloPlugin.cs) 与 [examples/Mda.HelloPlugin/mda-plugin.json](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/mda-plugin.json)。
+> **代码片段上下文说明**：以下为 `IPluginCommand` 实现的迁移前后对比节选，不能单独编译；需引用 `Yukiori.Plugins.Contracts` 命名空间，并在 `IMdaPlugin.StartAsync` 中通过 `context.RegisterExtension("editor.commands", "<commandKey>", command)` 注册。完整可运行示例请直接查看 [examples/Mda.HelloPlugin/HelloPlugin.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/HelloPlugin.cs) 与 [examples/Mda.HelloPlugin/mda-plugin.json](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/mda-plugin.json)。
 
 API 1 片段仅供识别，不能放进主线项目。
 
@@ -99,7 +99,7 @@ public sealed class NewCommand : IPluginCommand
 
 #### ① 包拒载（加载前静态检查）
 
-在运行该包代码前，宿主会通过 [`PluginPackage`](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/src/Yukiori.Plugins/PluginPackage.cs) 对插件目录、入口程序集以及全部私有托管依赖做只读元数据扫描与哈希清单校验。任一条件不满足都会导致**整个包在加载前被拒载**：
+在运行该包代码前，宿主会通过 [`PluginPackage`](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/src/Yukiori.Plugins/PluginPackage.cs) 对插件目录、入口程序集以及全部私有托管依赖做只读元数据扫描与哈希清单校验。任一条件不满足都会导致**整个包在加载前被拒载**：
 
 - **“Unsupported plugin apiVersion” 或 “Adapt and recompile the plugin for API 3 without shipping a private contracts assembly.”**
   1. 核对 `mda-plugin.json` 中 `"apiVersion"` 是否为 `3`（不是 `1`、`2` 或 `4`）。
@@ -142,7 +142,7 @@ public sealed class NewCommand : IPluginCommand
 #### ④ 命令执行与线程排查（对照 `Mda.HelloPlugin`）
 
 - **启用后找不到命令或执行失败**
-  对照 [`HelloPlugin.cs`](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/HelloPlugin.cs) 检查以下四点：
+  对照 [`HelloPlugin.cs`](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.HelloPlugin/HelloPlugin.cs) 检查以下四点：
   1. 清单 `capabilities` 是否包含 `"editor.commands"`。
   2. `StartAsync` 是否正确调用 `context.RegisterExtension("editor.commands", "<key>", command)`，且没有因重复启动抛异常。
   3. `IPluginCommand` 是否使用 `LocalizedText`（而非 API 1 的 `string`）以及 `ExecuteAsync(PluginCommandContext, CancellationToken)` 签名。

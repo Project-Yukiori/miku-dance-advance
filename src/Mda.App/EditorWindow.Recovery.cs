@@ -76,10 +76,12 @@ public partial class EditorWindow
         }
     }
 
-    internal async Task<EditorAutoSaveResult?> SaveRecoveryCheckpointAsync()
+    internal Task<EditorAutoSaveResult?> SaveRecoveryCheckpointAsync() => SaveRecoveryCheckpointCoreAsync(replacingRecovery: false);
+
+    private async Task<EditorAutoSaveResult?> SaveRecoveryCheckpointCoreAsync(bool replacingRecovery)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (!_recoveryEnabled || !_preferences.AutoSaveEnabled || reviewingRecovery || closingRecovery || recoveryWindowClosed || capturingRecovery
+        if (!_recoveryEnabled || !_preferences.AutoSaveEnabled || (reviewingRecovery && !replacingRecovery) || closingRecovery || recoveryWindowClosed || capturingRecovery
             || _shell is not { IsBusy: false, IsPlaying: false, HasProject: true } shell) return null;
         capturingRecovery = true;
         Guid capturedDocument = shell.Workspace.DocumentId;
@@ -175,26 +177,38 @@ public partial class EditorWindow
         }
     }
 
-    internal async Task ReviewRecoveryAsync()
+    private async void ReviewRecoveryCopies(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+        => await ReviewRecoveryAsync(includeDeferred: true);
+
+    internal async Task ReviewRecoveryAsync(bool includeDeferred = false)
     {
         if (!_recoveryEnabled || _shell is not { IsBusy: false } shell || reviewingRecovery || closingRecovery || recoveryWindowClosed) return;
+        if (includeDeferred) shell.StopPlayback();
         reviewingRecovery = true;
         try
         {
             while (!recoveryWindowClosed)
             {
-                var found = await Task.Run(() => EditorRecoveryDiscovery.ScanAsync(_preferences));
+                var found = await Task.Run(() => EditorRecoveryDiscovery.ScanAsync(_preferences, includeDeferred));
                 if (found.Errors.Count != 0)
                     shell.OperationStatus = EditorLocalization.Format("Mda.Text.Recovery.ScanFailed", found.Errors.Count);
-                if (found.Sessions.Count == 0 || closingRecovery || recoveryWindowClosed) return;
-                var choiceTask = new EditorRecoveryWindow(this, found.Sessions).ShowDialog<EditorRecoveryChoice?>(this);
-                // Register after ShowDialog succeeds so a scan or a failed display does not
-                // acknowledge unseen history. Other sessions and active editors stay untouched.
-                foreach (var session in found.Sessions)
+                if (closingRecovery || recoveryWindowClosed || !ReferenceEquals(shell, _shell) || shell.IsBusy) return;
+                if (found.Sessions.Count == 0)
                 {
-                    var checkpoint = session.Checkpoints[0];
-                    reviewedRecoverySessions[Path.GetDirectoryName(checkpoint.PackagePath)!]
-                        = (found.Sources[checkpoint.PackagePath], session.SessionId);
+                    if (includeDeferred && found.Errors.Count == 0)
+                        shell.OperationStatus = EditorLocalization.Text("Mda.Text.Recovery.Empty");
+                    return;
+                }
+                var choiceTask = new EditorRecoveryWindow(this, found.Sessions).ShowDialog<EditorRecoveryChoice?>(this);
+                // Only a successful startup offer should be acknowledged on a later controlled exit.
+                if (!includeDeferred)
+                {
+                    foreach (var session in found.Sessions)
+                    {
+                        var checkpoint = session.Checkpoints[0];
+                        reviewedRecoverySessions[Path.GetDirectoryName(checkpoint.PackagePath)!]
+                            = (found.Sources[checkpoint.PackagePath], session.SessionId);
+                    }
                 }
                 var choice = await choiceTask;
                 if (choice is null || recoveryWindowClosed) return;
@@ -218,9 +232,7 @@ public partial class EditorWindow
                 if (!await CheckUnsavedAsync()) continue;
                 if (!await RestoreRecoveryCheckpointAsync(choice.Checkpoint)) continue;
                 // Preserve the source recovery session until its replacement has actually committed.
-                reviewingRecovery = false;
-                var saved = await SaveRecoveryCheckpointAsync();
-                reviewingRecovery = true;
+                var saved = await SaveRecoveryCheckpointCoreAsync(replacingRecovery: true);
                 if (saved?.Checkpoint is not null)
                 {
                     await source.MarkInactiveSessionCleanAsync(choice.Checkpoint.SessionId);

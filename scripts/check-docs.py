@@ -43,7 +43,8 @@ SKIP_DIRS = frozenset({
     'upstream',
 })
 REPO_MAIN_URL_RE = re.compile(
-    r'^https://github\.com/luochenYukitsune/miku-dance-advance/(?:blob|tree)/main/([^#?]+)'
+    r'^https://github\.com/(?:luochenYukitsune|Project-Yukiori)/'
+    r'miku-dance-advance/(?:blob|tree)/main/([^#?]+)'
 )
 MD_LINK_RE = re.compile(
     r'(!?)\[([^\]]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+(?:"[^"]*"|\'[^\']*\'))?\s*\)'

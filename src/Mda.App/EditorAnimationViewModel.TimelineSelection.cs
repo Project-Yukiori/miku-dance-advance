@@ -46,9 +46,6 @@ public sealed partial class EditorAnimationViewModel
     public string TimelineFooterSummary => SelectedKeyframes.Count == 0 ? KeyframeSummary : TimelineSelectionSummary;
     public string TimelineRangeValidationMessage => timelineRangeValidationKey is { } key ? Text(key) : string.Empty;
 
-    /// <summary>The timeline's two-way selection echo must not turn a programmatic update into navigation.</summary>
-    internal bool IsUpdatingTimelineSelectionWithoutNavigation { get; private set; }
-
     private bool CanSelectTimelineRange => HasActor && !IsBusy && CanMutateProject?.Invoke() != false;
 
     private void SelectTimelineRange()
@@ -73,7 +70,8 @@ public sealed partial class EditorAnimationViewModel
                 .Select(frame => new KeyframeAddress(track.Kind, track.Name, frame)))
             .OrderBy(address => address.Frame).ThenBy(address => address.Kind)
             .ThenBy(address => address.Name, StringComparer.Ordinal).ToArray();
-        SetSelectionWithoutNavigation(selection, showAllTracks: true);
+        SetTimelineTrackMode(EditorTimelineTrackMode.AllTracks);
+        SelectedKeyframes = selection;
         SetTimelineRangeValidation(selection.Length == 0 ? "Mda.Text.TimelineBatch.RangeEmpty" : null);
     }
 
@@ -82,21 +80,8 @@ public sealed partial class EditorAnimationViewModel
     internal void SelectTrackKeys(IReadOnlyList<KeyframeAddress> keys)
     {
         if (!CanSelectTimelineRange) return;
-        SetSelectionWithoutNavigation(keys);
+        SelectedKeyframes = keys;
         SetTimelineRangeValidation(null);
-    }
-
-    // A successful edit publishes its result while still busy. Keep the command guard at the caller.
-    private void SetSelectionWithoutNavigation(IReadOnlyList<KeyframeAddress> keys, bool showAllTracks = false)
-    {
-        bool previous = IsUpdatingTimelineSelectionWithoutNavigation;
-        IsUpdatingTimelineSelectionWithoutNavigation = true;
-        try
-        {
-            if (showAllTracks) SetTimelineTrackMode(EditorTimelineTrackMode.AllTracks);
-            SelectedKeyframes = keys;
-        }
-        finally { IsUpdatingTimelineSelectionWithoutNavigation = previous; }
     }
 
     private void ResetTimelineRange()

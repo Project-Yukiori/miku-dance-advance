@@ -403,9 +403,7 @@ public partial class EditorWindow : Window
     private void SelectTimelineKeys(object? sender, EventArgs args)
     {
         if (_shell is null || sender is not EditorTimeline timeline) return;
-        // Range/clear commands update this same two-way selection binding. They only select
-        // keys; the pointer-selection navigation below must not seek or change the channel.
-        if (_shell.Animation.IsUpdatingTimelineSelectionWithoutNavigation) return;
+        if (!timeline.IsInteractiveSelection) return;
         _shell.Animation.SelectTimelineKeys(timeline.SelectedKeyframes);
         _shell.CurrentFrame = _shell.Animation.CurrentFrame;
         if (_shell.Animation.SelectedBoneIndex is { } bone) { _shell.Browser.HierarchyTab = 0; _shell.Browser.SelectedBoneIndex = bone; }

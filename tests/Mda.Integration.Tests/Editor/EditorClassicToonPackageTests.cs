@@ -11,6 +11,7 @@ using Mda.App;
 using Yukiori.Application;
 using Yukiori.Core;
 using Yukiori.Formats;
+using Yukiori.Formats.Pmx.Editing;
 using Yukiori.Physics;
 using Xunit;
 
@@ -18,6 +19,71 @@ namespace Mda.Integration.Tests;
 
 public sealed partial class EditorClassicToonPackageTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void MissingCommonToonUsesDefaultSlotAndWritesCanonicalSeparateIndex(int width)
+    {
+        byte[] Encode(PmxToonMode mode, int index)
+        {
+            var model = Model([Material(mode, index), Material(PmxToonMode.Common, 4), Material(PmxToonMode.Separate, 0)]);
+            var header = new PmxHeader
+            {
+                Version = 2, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 0,
+                VertexIndexSize = 1, TextureIndexSize = width, MaterialIndexSize = 1, BoneIndexSize = 1,
+                MorphIndexSize = 1, RigidBodyIndexSize = 1
+            };
+            return PmxWriter.ToBytes(PmxModelCloner.CloneWith(model, header: header));
+        }
+
+        var bytes = Encode(PmxToonMode.Common, 0);
+        var last = Encode(PmxToonMode.Common, 9);
+        int offset = Assert.Single(Enumerable.Range(0, bytes.Length), i => bytes[i] != last[i]);
+        Assert.Equal(0, bytes[offset]);
+        Assert.Equal(9, last[offset]);
+        foreach (int code in new[] { 0, 9, 10, 254 })
+        {
+            bytes[offset] = (byte)code;
+            var control = PmxReader.Read(new MemoryStream(bytes));
+            Assert.Equal(code, control.Materials[0].ToonTextureIndex);
+            if (code <= 9) Assert.Equal(bytes, PmxWriter.ToBytes(control));
+            else
+            {
+                Assert.Throws<ArgumentException>(() => PmxOriginalStyleAdapter.FromRestPose(control));
+                Assert.Throws<PmxFormatException>(() => PmxWriter.ToBytes(control));
+            }
+        }
+
+        bytes[offset] = 0xff;
+        string directory = Path.Combine(MdaWorkRoot.Path("tests/toon-default"), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string path = Path.Combine(directory, "model.pmx");
+            File.WriteAllBytes(path, bytes);
+            var model = PmxReader.Read(path);
+            Assert.Equal(PmxToonMode.Separate, model.Materials[0].ToonMode);
+            Assert.Equal(-1, model.Materials[0].ToonTextureIndex);
+            Assert.Equal(3, model.Materials[0].FaceVertexCount);
+            Assert.Equal("root", Assert.Single(model.Bones).Name);
+            var calls = new List<int>();
+            PmxOriginalStyleAdapter.FromRestPose(model, loadCommonToon: slot => { calls.Add(slot); return null; });
+            Assert.Equal(new[] { 4 }, calls); // Only the second material requests a common toon.
+            var canonical = PmxWriter.ToBytes(model);
+            Assert.Equal(Encode(PmxToonMode.Separate, -1), canonical);
+            Assert.Equal(-1, PmxReader.Read(new MemoryStream(canonical)).Materials[0].ToonTextureIndex);
+
+            File.WriteAllBytes(Path.Combine(directory, "authored.bmp"), Bitmap());
+            var asset = EditorProjectWorkspace.LoadModelAsset(path, Token);
+            var id = Guid.NewGuid();
+            var package = EditorClassicToonPackage.ReadPackage(new Resources(id, Bitmap()), Token)!;
+            package.Apply(id, asset, path, Token); // Validates slots 0 and 5 against the authored model.
+            Assert.Equal(bytes, File.ReadAllBytes(path));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
     [Fact]
     public void UsedOriginalImagesFreezeBeforeHostLoadAndSurviveMovedOriginalsAndDetachedResave()
     {

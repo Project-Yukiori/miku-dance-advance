@@ -540,6 +540,13 @@ public static class PmxReader
             else
             {
                 toonTextureIndex = reader.ReadByte(field + ".toonTextureIndex");
+                // Some exporters use the one-byte common slot 0xFF for no assigned toon.
+                // Normalize only after consuming the slot, regardless of the texture index width.
+                if (toonTextureIndex == byte.MaxValue)
+                {
+                    toonMode = PmxToonMode.Separate;
+                    toonTextureIndex = -1;
+                }
             }
 
             string memo = reader.ReadString(header.TextEncoding, field + ".memo");

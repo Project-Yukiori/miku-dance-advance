@@ -361,7 +361,7 @@ public sealed partial class EditorProjectWorkspace : IDisposable
                 foreach (var light in lights) lighting.Add(light with { GroupId = groupId });
             }
             var motion = new VmdMotion { ModelName = asset.Model.Name };
-            var captured = CaptureMotion(motion, "motion.vmd", new());
+            var captured = CaptureMotion(asset.Model, motion, "motion.vmd", new());
             motions.Add(new(id, asset.Model, captured?.Motion ?? motion, Asset: captured));
         }
         if (Session is null)

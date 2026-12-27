@@ -2447,6 +2447,7 @@
   "Mda.Text.Project.MissingTextureSaveAnyway": "このまま保存（テクスチャは欠落のまま）",
   "Mda.Text.Project.NotSavedMissingTexture": "プロジェクトは保存されていません：モデルのテクスチャがありません。",
   "Mda.Text.Project.SavedWithMissingTexturesEmpty": "プロジェクトを保存しました。欠落テクスチャは空欄にしました。",
+  "Mda.Text.Pmm.InvalidSavedCamera": "PMM に保存されたカメラ設定が無効です。視野角とカメラ位置を確認してから、もう一度読み込んでください。",
   "Mda.Text.Pmm.UnsupportedMediaType": "PMM メディア「{0}」は対応していないメディアファイル形式です。元のプロジェクトを保持したままリソースパスを修正してください。",
   "Mda.Text.SceneTrack.DeleteCameraTip": "現在のフレームのカメラキーフレームを削除",
   "Mda.Text.SceneTrack.DeleteLightTip": "現在のフレームのメインライトキーフレームを削除",

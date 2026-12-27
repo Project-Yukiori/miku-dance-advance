@@ -518,10 +518,11 @@ internal sealed class EditorModernRenderEngine : IEditorRenderEngine
                 postProcessStack: postProcessStack,
                 skyCatalog: skyCatalog,
                 skyEnvironment: skyEnvironment,
-                materialEmissions: materialEmissions), background, styleCatalog);
+                materialEmissions: materialEmissions), background, styleCatalog, request.EffectiveQuality);
     }
 
-    private sealed class OutputRenderer(IViewPluginCaptureRenderer renderer, Vector4 background, D3D12ViewStyleCatalog styleCatalog) : IViewRenderer,
+    internal sealed class OutputRenderer(IViewPluginCaptureRenderer renderer, Vector4 background,
+        D3D12ViewStyleCatalog styleCatalog, ViewQualityOptions quality) : IViewRenderer,
         IViewRenderingStylePreflight, IViewSceneInputRequests, IViewSceneInputPreflight, IViewRendererDeviceInfoProvider
     {
         public ViewRendererCapabilities Capabilities => renderer.Capabilities;
@@ -548,8 +549,16 @@ internal sealed class EditorModernRenderEngine : IEditorRenderEngine
         public ValueTask DisposeAsync() => renderer.DisposeAsync();
         private OriginalFrameScene ApplyBackground(OriginalFrameScene scene)
         {
-            var options = (scene.Options ?? new(OriginalAlphaBlendMode.Normal, true, false)) with
-            { BackgroundColor = background, AlphaOutput = FrameAlphaOutput.Straight };
+            var source = scene.Options ?? new(OriginalAlphaBlendMode.Normal, true, false);
+            // Temporal reconstruction and native TAA require an opaque composite. Preserve the
+            // straight coverage path for ordinary captures, including Modern V2 spatial FSR1.
+            bool temporal = quality.EffectiveTemporalUpscaling.Mode is ViewTemporalUpscalingMode.Fsr or ViewTemporalUpscalingMode.XeSs
+                || (quality.Antialiasing ?? source.Antialiasing) == FrameAntialiasing.Taa;
+            var options = source with
+            {
+                BackgroundColor = background,
+                AlphaOutput = background.W == 1 && temporal ? FrameAlphaOutput.LegacyMax : FrameAlphaOutput.Straight
+            };
             return new(scene.Surface, scene.Outline, scene.OutlineOptions, options, scene.Materials, scene.Lighting, scene.EditorOverlay);
         }
     }

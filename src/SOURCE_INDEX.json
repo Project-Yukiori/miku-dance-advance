@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-27T03:11:10.0757858Z",
+    "generatedAtUtc":  "2026-12-27T03:32:02.2007653Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -30644,8 +30644,8 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  4201,
-                                "sha256":  "7d11cdc4896dd1c1e4cb952540e595f3f774a00b4a9b9da6699f467848dc4514"
+                                "bytes":  4584,
+                                "sha256":  "e1cb63cd019fd9dc38f65c82ea8153422c43343a55f1fdfbed82602393a035ab"
                             },
                             {
                                 "path":  "scripts/update-source-index.ps1",
@@ -30668,8 +30668,8 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  4010,
-                                "sha256":  "6efab4fbd61382322f0c3457778a8d91bf8092d851bf7a4e61a70cf8599d575b"
+                                "bytes":  4083,
+                                "sha256":  "43b04fbc4a34d1f210ac705d2ab685753ae9dedeaa5330f2208c08b70fee2ec2"
                             },
                             {
                                 "path":  "scripts/verify-bundled-plugins.ps1",

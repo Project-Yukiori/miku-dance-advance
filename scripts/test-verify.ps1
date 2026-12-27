@@ -37,13 +37,18 @@ if ($filtered) {
         'NoCount' { $body = $body.Replace('executed="1"', '') }
         'Aborted' { $body = $body.Replace('Completed', 'Aborted') }
         'Failed' { $body = $body.Replace('failed="0"', 'failed="1"') }
+        'NoFailed' { $body = $body.Replace('failed="0"', '') }
+        'EmptyFailed' { $body = $body.Replace('failed="0"', 'failed=""') }
+        'FractionFailed' { $body = $body.Replace('failed="0"', 'failed="0.1"') }
+        'DecimalFailed' { $body = $body.Replace('failed="0"', 'failed="0.0"') }
     }
 }
 [IO.File]::WriteAllText($trx, $body)
 if ($filtered -and $name -eq 'RunnerError') { throw 'runner returned nonzero' }
 '@)
 
-$rejected = 'Mda.Integration.Tests', 'Yukiori.Formats.Tests', 'Broken', 'BadCount', 'NoCount', 'Aborted', 'Failed', 'RunnerError'
+$rejected = 'Mda.Integration.Tests', 'Yukiori.Formats.Tests', 'Broken', 'BadCount', 'NoCount', 'Aborted', 'Failed',
+    'NoFailed', 'EmptyFailed', 'FractionFailed', 'DecimalFailed', 'RunnerError'
 $projects = foreach ($name in ($rejected + 'Last')) {
     [IO.File]::WriteAllText((Join-Path $WorkDirectory "$name.csproj"),
         '<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>')
@@ -58,7 +63,7 @@ $unrelated = Join-Path $green 'unrelated.trx'
 $message = ''
 try { & $verify -SkipGpu } catch { $message = $_.Exception.Message }
 foreach ($name in $rejected) {
-    if (-not $message.Contains("$($name):")) { throw "Missed $name in summary: $message" }
+    if ($message -cnotmatch "(?m)^$([regex]::Escape($name)):") { throw "Missed $name in summary: $message" }
 }
 if (-not $message.Contains('runner returned nonzero') -or $message.Contains('Last:')) { throw $message }
 if (Test-Path -LiteralPath $prior) { throw 'Stale report is still current' }

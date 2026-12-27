@@ -37,7 +37,9 @@ function Assert-TestReport([string]$trxPath) {
     if (-not [long]::TryParse($summary.Counters.executed, [ref]$executed) -or $executed -lt 1) {
         throw "Expected at least one executed test in $trxPath"
     }
-    if ($summary.outcome -notin 'Completed', 'Passed' -or [long]$summary.Counters.failed -ne 0) {
+    [long]$failed = 0
+    if ($summary.outcome -notin 'Completed', 'Passed' -or
+        -not [long]::TryParse($summary.Counters.failed, [ref]$failed) -or $failed -ne 0) {
         throw "Unsuccessful test summary in $trxPath"
     }
 }

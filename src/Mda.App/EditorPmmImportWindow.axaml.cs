@@ -14,6 +14,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Yukiori.Application;
+using Yukiori.Formats;
 using static Mda.App.EditorLocalization;
 
 namespace Mda.App;
@@ -319,16 +320,24 @@ public partial class EditorPmmImportWindow : Window
         }
     }
 
+    internal Func<FilePickerOpenOptions, Task<IReadOnlyList<IStorageFile>>>? OpenFilePickerOverride { get; set; }
+
     private async void RelinkModel(object? sender, RoutedEventArgs args)
     {
         if (busy || sender is not Button { Tag: int modelIndex } button) return;
-        if (!StorageProvider.CanOpen) { SetOperationValidation("当前无法打开文件选择器。请保留原工程，稍后重试。"); return; }
+        if (OpenFilePickerOverride is null && !StorageProvider.CanOpen)
+        {
+            SetOperationValidation("当前无法打开文件选择器。请保留原工程，稍后重试。");
+            return;
+        }
         operationError = null; busy = true; button.IsEnabled = false; UpdateReadiness();
         try
         {
             using var startLocation = await EditorFilePickerHelpers.TryGetSuggestedStartLocationAsync(
                 StorageProvider, ResolveRelinkStartDirectory(modelIndex));
-            var selected = await StorageProvider.OpenFilePickerAsync(new()
+            if (closed) return;
+            var pick = OpenFilePickerOverride ?? StorageProvider.OpenFilePickerAsync;
+            var selected = await pick(new()
             {
                 Title = Format("重新定位 PMM 模型 #{0}", modelIndex), AllowMultiple = false,
                 SuggestedStartLocation = startLocation,
@@ -361,8 +370,14 @@ public partial class EditorPmmImportWindow : Window
             };
             importStatusSource = "正在检查模型资源…"; PmmImportStatus.Text = Text(importStatusSource);
             var token = lifetime.Token;
-            var candidate = await Task.Run(() => EditorProjectInterchange.PreparePmm(plan.ProjectPath, nextOptions, token), token);
+            string projectPath = plan.ProjectPath;
+            var candidate = await Task.Run(() => PrepareRelink(projectPath, nextOptions, modelIndex, token), token);
             if (closed) return;
+            if (candidate is null)
+            {
+                SetOperationValidation("模型无法读取，请重新定位。");
+                return;
+            }
             plan = candidate; ImportOptions = nextOptions; RenderRows();
         }
         catch (OperationCanceledException) { }
@@ -377,6 +392,22 @@ public partial class EditorPmmImportWindow : Window
                 PmmImportStatus.Text = Text(importStatusSource);
                 UpdateReadiness();
             }
+        }
+    }
+
+    private static PmmProjectImportPlan? PrepareRelink(string projectPath, PmmImportOptions options,
+        int modelIndex, CancellationToken token)
+    {
+        try
+        {
+            var candidate = EditorProjectInterchange.PreparePmm(projectPath, options, token);
+            // PMM 0002 can report an unreadable model in the plan. Other rows may still need repair.
+            return candidate.Models.Any(model => model.Source.Index == modelIndex) ? candidate : null;
+        }
+        catch (Exception error) when (error is InvalidDataException or PmxFormatException)
+        {
+            // PMM 0001 needs model metadata to parse the project, so it can fail before a plan exists.
+            return null;
         }
     }
 

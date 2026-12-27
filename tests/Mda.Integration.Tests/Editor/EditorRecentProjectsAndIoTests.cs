@@ -23,7 +23,7 @@ using Xunit;
 namespace Mda.Integration.Tests;
 
 [Collection(QualityLoadingCollection.Name)]
-public sealed class EditorRecentProjectsAndIoTests : IAsyncDisposable
+public sealed partial class EditorRecentProjectsAndIoTests : IAsyncDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "mda-recent-io-" + Guid.NewGuid().ToString("N"));
     private readonly HeadlessUnitTestSession _session = HeadlessTestHost.Start(QualityLoadingAppBuilder.BuildAvaloniaApp);

@@ -73,6 +73,7 @@ internal static class PmxCharacterParts
             }
         }
 
+        var roleHints = PmxMaterialRoleHints.From(model);
         var results = new Evidence[model.Materials.Count];
         int start = 0;
         for (int i = 0; i < results.Length; i++)
@@ -95,7 +96,7 @@ internal static class PmxCharacterParts
                 motions[face.C] &= ~Motion.Seen;
             }
             start += count;
-            if (stats.Count > 0) results[i] = stats.Resolve(part, model.Textures, span);
+            if (stats.Count > 0) results[i] = stats.Resolve(part, model.Textures, span, roleHints);
 
             bool Visit(int index)
             {
@@ -232,7 +233,8 @@ internal static class PmxCharacterParts
             return true;
         }
 
-        public readonly Evidence Resolve(PmxMaterial material, IReadOnlyList<string> textures, float span)
+        public readonly Evidence Resolve(PmxMaterial material, IReadOnlyList<string> textures, float span,
+            PmxMaterialRoleHints roleHints)
         {
             var stats = new Evidence(CharacterMaterialPart.Unknown, null, Count, blink, speech, brow,
                 (float)(head / Count), (float)(eye / Count), (float)(hair / Count),
@@ -299,8 +301,12 @@ internal static class PmxCharacterParts
             {
                 bool bare = material.Name is "体" or "體" || stem.Contains("裸足", StringComparison.Ordinal)
                     || stem.Contains("barefoot", StringComparison.OrdinalIgnoreCase);
-                return Result(foot > Count / 8d ? CharacterMaterialPart.Foot : CharacterMaterialPart.Leg,
-                    bare && foot > Count / 8d ? MaterialSemanticRole.Skin : fallback);
+                var region = foot > Count / 8d ? CharacterMaterialPart.Foot : CharacterMaterialPart.Leg;
+                // Geometry identifies the limb, not its surface. Keep opaque skin names
+                // and the existing shading-pair veto for weak labels like numbered legs.
+                if (named == MaterialSemanticRole.Skin && fallback != MaterialSemanticRole.Translucent)
+                    return Result(region, roleHints.For(material) ?? named);
+                return Result(region, bare && region == CharacterMaterialPart.Foot ? MaterialSemanticRole.Skin : fallback);
             }
             if (upper > Count / 2d && generic && material.Diffuse.W >= .99f)
                 return stats with { Part = CharacterMaterialPart.UpperBody };

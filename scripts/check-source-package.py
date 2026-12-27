@@ -18,7 +18,9 @@ def verify(path):
     root = Path(__file__).resolve().parents[1]
     info = json.loads(Path(str(path) + ".json").read_text(encoding="utf-8-sig"))
     assert info["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
-    objects = subprocess.check_output(["git", "ls-tree", "-rz", info["commit"]], cwd=root)
+    commit = info["commit"]
+    assert len(commit) in (40, 64) and all(c in "0123456789abcdef" for c in commit), "invalid commit"
+    objects = subprocess.check_output(["git", "ls-tree", "-rz", commit], cwd=root)
     tracked = {}
     for entry in objects.rstrip(b"\0").split(b"\0"):
         header, name = entry.split(b"\t", 1)
@@ -27,7 +29,8 @@ def verify(path):
         files = [entry.filename for entry in archive.infolist() if not entry.is_dir()]
         assert len(files) == len(set(files)), "duplicate archive entry"
         assert set(files) == tracked.keys() | {"source-manifest.json"}, "use a source-only archive"
-        assert info["moduleIndex"] in tracked
+        assert info["moduleIndex"] == "src/SOURCE_INDEX.json", "incorrect module index"
+        assert archive.read(info["moduleIndex"])
         for name in ("LICENSE", "LICENSING.md", "CHANGELOG.md", "THIRD_PARTY_NOTICES.md"):
             assert archive.read(name), name
         for folder in ("examples/", "sdk/"):

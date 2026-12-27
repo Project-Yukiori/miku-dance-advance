@@ -125,7 +125,7 @@ def main():
         report.update(hostInputCount=count, mergedHostInputCount=merged_count,
                       hostManifestSha256=PINNED_MANIFEST, hostArchiveSha256=PINNED_ARCHIVE,
                       toolSha256=digest(zig))
-        sources = ['mda_d3d9_session.h', 'session.cpp', 'mda_d3d9_dependency.h', 'dependency.cpp', 'dependency_compiler_api.hpp', 'mda_d3d9_dependency_roots.h', 'dependency_roots.cpp', 'object_fx.hpp', 'effect_resource_map.hpp', 'owner_window.hpp', 'frame_packet.hpp', 'visual_packet.hpp', 'surface.fx', 'build.py']
+        sources = ['mda_d3d9_session.h', 'session.cpp', 'mda_d3d9_dependency.h', 'dependency.cpp', 'dependency_compiler_api.hpp', 'mda_d3d9_dependency_roots.h', 'dependency_roots.cpp', 'object_fx.hpp', 'emm_configuration.hpp', 'effect_resource_map.hpp', 'owner_window.hpp', 'frame_packet.hpp', 'visual_packet.hpp', 'surface.fx', 'build.py']
         report['sourceInputs'] = [{'path': str(HERE / name), 'sha256': digest(HERE / name)} for name in sources]
         # Embed the project-owned ordinary shader. The separate opt-in object FX
         # configuration loads only its explicitly leased immutable file paths.

@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-27T08:16:50.0841217Z",
+    "generatedAtUtc":  "2026-12-27T08:57:10.6513365Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -30214,8 +30214,8 @@
                                 "project":  "Mda.Rendering.D3D9.Compatibility",
                                 "role":  "product-support",
                                 "productModule":  "传统渲染引擎",
-                                "bytes":  11560,
-                                "sha256":  "3bb43087a2599ed035ea40779679a8eddafffd5fa0858f8aef95ffd261592a9e"
+                                "bytes":  11585,
+                                "sha256":  "a69598ed22ebe4da227cb7c9a2224ffffd6963c528b0341484da48c9cd589d24"
                             },
                             {
                                 "path":  "native/Mmd.Modern.D3D9.Compatibility/effect_resource_map.hpp",
@@ -31485,8 +31485,8 @@
                                 "project":  "Mda.Rendering.D3D9.Compatibility.Tests",
                                 "role":  "verification-only",
                                 "productModule":  "传统渲染引擎",
-                                "bytes":  4145,
-                                "sha256":  "6c38b076778f23703c1f4ddeaf6202e7b091a5521ec9150dd1caf1dac79bfd49"
+                                "bytes":  4782,
+                                "sha256":  "d8039ece3fa8fb4428c6500d27c0913018a9ee05f7c5abbc11ccdbd116aef5b9"
                             },
                             {
                                 "path":  "tests/native/d3d9_session/emm_configuration_contract.cpp",
@@ -31525,8 +31525,8 @@
                                 "project":  "Mda.Rendering.D3D9.Compatibility.Tests",
                                 "role":  "verification-only",
                                 "productModule":  "传统渲染引擎",
-                                "bytes":  5429,
-                                "sha256":  "e2f94d56d20fd7aff61d84d282bcc1f78e2077d4b0a1a52e553e2b8f08201cea"
+                                "bytes":  5588,
+                                "sha256":  "6d29635e6ef5fca3731bc655bb5e33b592ecd701e7d0e88ba046297fbac0a781"
                             },
                             {
                                 "path":  "tests/native/d3d9_session/sas_policy_lifetime.cpp",
@@ -31557,8 +31557,8 @@
                                 "project":  "Mda.Rendering.D3D9.Compatibility.Tests",
                                 "role":  "verification-only",
                                 "productModule":  "传统渲染引擎",
-                                "bytes":  21366,
-                                "sha256":  "ab69aba8724339777535981b844ddb76ae2359523edf253fbb3174c4d043d71e"
+                                "bytes":  21513,
+                                "sha256":  "02228d4908413e5cabb32ccf2094342a3171be686fcc07ff0ad6f607f11c8655"
                             },
                             {
                                 "path":  "tests/native/d3d9_session/verify_frame_uv.py",
@@ -31573,8 +31573,8 @@
                                 "project":  "Mda.Rendering.D3D9.Compatibility.Tests",
                                 "role":  "verification-only",
                                 "productModule":  "传统渲染引擎",
-                                "bytes":  31451,
-                                "sha256":  "b925ffd206cef3586293ab5fd0e6fe1159bc79134f9945766591f905f77c93f0"
+                                "bytes":  31365,
+                                "sha256":  "d3e5a7cc2605c73402257065beca1965903df5e23b74e331a16b44ae6a08bc35"
                             },
                             {
                                 "path":  "tests/native/d3d9_session/verify_visual_uv.py",

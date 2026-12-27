@@ -47,7 +47,8 @@ internal static class EditorLoadingAnimationProbe
     private static string output = "", expectedApp = "", expectedAppSha = "", productRoot = "";
     private static EditorWindow? window;
     private static EditorShellViewModel? shell;
-    private static LoadingDots? top, bottom;
+    private static LoadingDots? top;
+    private static PathIcon? statusIcon;
 
     [STAThread]
     public static int Main(string[] args)
@@ -87,9 +88,11 @@ internal static class EditorLoadingAnimationProbe
             // artificial initial wait only in this no-GPU probe; native workflow covers it.
             SetPreviewLoading(false); PumpLayout();
             top = window.FindControl<LoadingDots>("BusyLoadingDots") ?? throw new InvalidOperationException("Missing formal ProjectBar BusyLoadingDots.");
-            bottom = window.FindControl<LoadingDots>("StatusLoadingDots") ?? throw new InvalidOperationException("Missing formal StatusLoadingDots.");
+            statusIcon = window.FindControl<PathIcon>("OperationStatusIcon") ?? throw new InvalidOperationException("Missing operation status icon.");
+            Assert(Visible(statusIcon) && statusIcon.Data is not null, "the status bar displays an activity icon");
+            Assert(window.GetVisualDescendants().OfType<LoadingDots>().Single() == top, "only the ProjectBar animates loading");
             Assert(!shell.IsBusy && !Flag("IsLoading") && !Flag("IsPreparingPreview"), "the real editor starts without invented loading activity");
-            Assert(!top.IsActive && !bottom.IsActive && top.Styles.Count == 0 && bottom.Styles.Count == 0, "both idle indicators release their animation styles");
+            Assert(!top.IsActive && ClockStopped(top), "idle loading indicator has no running animation");
 
             Guid modelId = Guid.Empty;
             RunRealWork("pmx-model-load-add", () =>
@@ -119,10 +122,10 @@ internal static class EditorLoadingAnimationProbe
             VerifyOriginals();
             VerifyProduct("after");
             // Own workspace only: discard unsaved probe edits so Close cannot open an unsaved prompt.
-            shell.Workspace.New(); SetPreviewLoading(true); PumpFrames(4);
-            Assert(top.IsActive && bottom.IsActive, "loading is active immediately before the owned window closes");
+            shell.Workspace.New(); SetPreviewLoading(true); PumpFrames(4, waitForClock: true);
+            Assert(top.IsActive, "loading is active immediately before the owned window closes");
             window.Close(); Dispatcher.UIThread.RunJobs();
-            Assert(!window.IsVisible && top.Styles.Count == 0 && bottom.Styles.Count == 0, "closing the owned formal editor releases both loading clocks");
+            Assert(!window.IsVisible && ClockStopped(top), "closing the owned formal editor releases the loading clock");
             WriteReport(null);
             Console.WriteLine($"PASS {Checks.Count} loading-animation checks; {Skipped.Count} explicitly skipped. Evidence: {output}");
             return 0;
@@ -162,8 +165,8 @@ internal static class EditorLoadingAnimationProbe
                 if (Volatile.Read(ref workerActive) != 0 && operation?.IsCompleted != true)
                 {
                     var sample = new FrameSample(clock.Elapsed.TotalMilliseconds, renderTime.TotalMilliseconds,
-                        top!.GetValue(ProgressProperty), bottom!.GetValue(ProgressProperty), shell!.IsBusy,
-                        Flag("IsLoading"), top.IsActive, bottom.IsActive, Visible(top), Visible(bottom));
+                        top!.GetValue(ProgressProperty), shell!.IsBusy,
+                        Flag("IsLoading"), top.IsActive, Visible(top), Visible(statusIcon!));
                     samples.Add(sample);
                     if (captures < 2 && sample.TopProgress > .02 && (lastCapture < 0 || Math.Abs(sample.TopProgress - lastCapture) >= .1))
                     {
@@ -206,20 +209,18 @@ internal static class EditorLoadingAnimationProbe
             sampling = false;
             WorkEvidence.Add(new { label, elapsedMilliseconds = clock.Elapsed.TotalMilliseconds, samples,
                 distinctTopProgress = samples.Select(value => Math.Round(value.TopProgress, 6)).Distinct().Count(),
-                distinctBottomProgress = samples.Select(value => Math.Round(value.BottomProgress, 6)).Distinct().Count(),
                 actualWorkOnly = true, injectedDelayOrGate = false });
         }
         if (sampleFailure is not null) throw new InvalidOperationException(label + " frame sampling failed.", sampleFailure);
         Assert(samples.Count >= 3, label + ": at least three actual render callbacks occur before the real worker finishes");
-        Assert(samples.All(value => value.IsBusy && value.IsLoading && value.TopActive && value.BottomActive && value.TopVisible && value.BottomVisible),
-            label + ": both formal indicators stay active and visible during sampled real work");
-        Assert(samples.Select(value => Math.Round(value.TopProgress, 6)).Distinct().Count() >= 3
-            && samples.Select(value => Math.Round(value.BottomProgress, 6)).Distinct().Count() >= 3,
+        Assert(samples.All(value => value.IsBusy && value.IsLoading && value.TopActive && value.TopVisible && value.StatusIconVisible),
+            label + ": the active loading indicator and status icon stay visible during sampled real work");
+        Assert(samples.Select(value => Math.Round(value.TopProgress, 6)).Distinct().Count() >= 3,
             label + ": private native animation progress changes across actual render frames while the real worker is active");
         Assert(samples.Select(value => value.RenderMilliseconds).Distinct().Count() >= 3,
             label + ": samples come from distinct Avalonia render times");
-        Assert(!shell!.IsBusy && !Flag("IsLoading") && top!.Styles.Count == 0 && bottom!.Styles.Count == 0,
-            label + ": completing real work clears loading and releases both clocks");
+        Assert(!shell!.IsBusy && !Flag("IsLoading") && ClockStopped(top!),
+            label + ": completing real work clears loading and releases the loading clock");
     }
 
     private static void VerifyBusyContracts()
@@ -230,30 +231,30 @@ internal static class EditorLoadingAnimationProbe
         PumpFrames(4);
         Assert(shell.IsBusy && Flag("IsLoading") && !shell.CanEditWorkspace, "explicit busy operation blocks edits and activates loading");
         gate.SetResult(); Await(completed, "complete busy contract");
-        Assert(!shell.IsBusy && !Flag("IsLoading") && top!.Styles.Count == 0 && bottom!.Styles.Count == 0, "completion clears explicit busy loading");
+        Assert(!shell.IsBusy && !Flag("IsLoading") && ClockStopped(top!), "completion clears explicit busy loading");
 
         using var cancellation = new CancellationTokenSource();
         var cancelledGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task cancelled = shell.RunOperationAsync("cancellation contract gate", () => cancelledGate.Task.WaitAsync(cancellation.Token));
         PumpFrames(3); cancellation.Cancel(); Await(cancelled, "cancel busy contract");
-        Assert(!shell.IsBusy && !Flag("IsLoading") && top!.Styles.Count == 0 && bottom!.Styles.Count == 0, "cancellation clears busy loading and both clocks");
+        Assert(!shell.IsBusy && !Flag("IsLoading") && ClockStopped(top!), "cancellation clears busy loading and the loading clock");
 
         const string marker = "owned-loading-probe-error";
         Task failed = shell.RunOperationAsync("exception contract", () => Task.FromException(new InvalidOperationException(marker)));
         bool received = false;
         try { Await(failed, "fail busy contract"); }
         catch (InvalidOperationException error) when (error.Message == marker) { received = true; }
-        Assert(received && !shell.IsBusy && !Flag("IsLoading") && top!.Styles.Count == 0 && bottom!.Styles.Count == 0,
-            "exception is propagated while busy loading and animation clocks are cleared");
+        Assert(received && !shell.IsBusy && !Flag("IsLoading") && ClockStopped(top!),
+            "exception is propagated while busy loading and the animation clock are cleared");
     }
 
     private static void VerifyPreviewAndPresentation()
     {
-        SetPreviewLoading(true); PumpFrames(5);
+        SetPreviewLoading(true); PumpFrames(5, waitForClock: true);
         Assert(!shell!.IsBusy && Flag("IsPreparingPreview") && Flag("IsLoading") && shell.CanEditWorkspace,
             "preview preparation activates loading while preserving animation editing");
-        Assert(top!.IsActive && bottom!.IsActive && top.Styles.Count == 1 && bottom.Styles.Count == 1, "both formal indicators bind to aggregate loading activity");
-        Assert(Accent(top) && Accent(bottom!), "both indicators explicitly retain the selected theme loading accent under window styles");
+        Assert(top!.IsActive && ClockRunning(top), "the ProjectBar indicator binds to aggregate loading activity");
+        Assert(Accent(top), "the ProjectBar indicator retains the selected theme loading accent under window styles");
         double before = top.GetValue(ProgressProperty); PumpFrames(5);
         Assert(top.GetValue(ProgressProperty) != before, "preview-only loading advances the native animation clock");
 
@@ -261,8 +262,8 @@ internal static class EditorLoadingAnimationProbe
         {
             shell.SelectedThemeIndex = theme; window!.Width = window.MinWidth; window.Height = window.MinHeight;
             shell.OperationStatus = new string('W', 4096); PumpFrames(3); PumpLayout();
-            Assert(WithinWindow(top!) && WithinWindow(bottom!), $"theme {theme}: both loading indicators fit the minimum native window despite long status text");
-            Assert(Accent(top!) && Accent(bottom!), $"theme {theme}: five-dot color survives theme changes");
+            Assert(WithinWindow(top!) && WithinWindow(statusIcon!), $"theme {theme}: the loading indicator and status icon fit the minimum native window despite long status text");
+            Assert(Accent(top!), $"theme {theme}: five-dot color survives theme changes");
             Capture($"loading-preview-{(theme == 0 ? "black" : "white")}-minimum-long-status-controls-hwnd-omitted.png");
         }
         // The cancel affordance belongs to cancellable busy work; a preview-only task must not fake one.
@@ -277,11 +278,11 @@ internal static class EditorLoadingAnimationProbe
                 var cancel = window!.FindControl<Button>("CancelOperationButton") ?? window!.GetVisualDescendants().OfType<Button>()
                     .FirstOrDefault(button => Visible(button) && Equals(button.Content, EditorLocalization.Text("取消")))
                     ?? throw new InvalidOperationException("Cannot find the real cancel-operation button.");
-                Assert(Visible(cancel) && WithinWindow(cancel) && WithinWindow(top!) && WithinWindow(bottom!),
+                Assert(Visible(cancel) && WithinWindow(cancel) && WithinWindow(top!) && WithinWindow(statusIcon!),
                     $"theme {theme}: long status cannot push loading or cancellation outside the minimum window");
                 var status = window!.FindControl<TextBlock>("OperationStatusText");
                 if (status is not null)
-                    Assert(status.TextTrimming != TextTrimming.None && !RootBounds(status).Intersects(RootBounds(bottom!))
+                    Assert(status.TextTrimming != TextTrimming.None && !RootBounds(status).Intersects(RootBounds(statusIcon!))
                         && !RootBounds(status).Intersects(RootBounds(cancel)), $"theme {theme}: status text is truncated within its own layout column");
                 Capture($"loading-busy-{(theme == 0 ? "black" : "white")}-minimum-long-status-controls-hwnd-omitted.png");
             }
@@ -292,20 +293,20 @@ internal static class EditorLoadingAnimationProbe
         var ancestor = top!.GetVisualParent() as Control ?? throw new InvalidOperationException("Loading control has no control parent.");
         bool wasVisible = ancestor.IsVisible;
         ancestor.IsVisible = false; PumpFrames(2);
-        Assert(top.Styles.Count == 0, "hiding the ProjectBar ancestor releases the top animation clock");
-        ancestor.IsVisible = wasVisible; PumpFrames(3);
-        Assert(top.Styles.Count == 1, "showing the ProjectBar ancestor restarts its active native clock");
-        top.AnimationsEnabled = false; bottom!.AnimationsEnabled = false; PumpFrames(3);
-        Assert(top.IsActive && bottom.IsActive && top.Styles.Count == 0 && bottom.Styles.Count == 0
-            && top.GetValue(ProgressProperty) == 0 && bottom.GetValue(ProgressProperty) == 0,
+        Assert(ClockStopped(top), "hiding the ProjectBar ancestor releases the top animation clock");
+        ancestor.IsVisible = wasVisible; PumpFrames(3, waitForClock: true);
+        Assert(ClockRunning(top), "showing the ProjectBar ancestor restarts its active native clock");
+        top.AnimationsEnabled = false; PumpFrames(3);
+        Assert(top.IsActive && ClockStopped(top)
+            && top.GetValue(ProgressProperty) == 0,
             "disabled animations keep truthful active indicators without an animation clock");
         Capture("loading-reduced-motion-controls-hwnd-omitted.png");
-        top.AnimationsEnabled = true; bottom.AnimationsEnabled = true; PumpFrames(5);
-        Assert(top.Styles.Count == 1 && bottom.Styles.Count == 1 && top.GetValue(ProgressProperty) > 0 && bottom.GetValue(ProgressProperty) > 0,
-            "reenabling animations resumes both native progress clocks");
+        top.AnimationsEnabled = true; PumpFrames(5, waitForClock: true);
+        Assert(ClockRunning(top) && top.GetValue(ProgressProperty) > 0,
+            "reenabling animations resumes the native progress clock");
         SetPreviewLoading(false); PumpFrames(2);
-        Assert(!Flag("IsLoading") && !top.IsActive && !bottom.IsActive && top.Styles.Count == 0 && bottom.Styles.Count == 0,
-            "finishing preview preparation clears aggregate loading and both clocks");
+        Assert(!Flag("IsLoading") && !top.IsActive && ClockStopped(top),
+            "finishing preview preparation clears aggregate loading and the loading clock");
         Assert(window!.FindControl<EditorViewportHost>("SceneViewport")!.Statistics is null,
             "suspended native viewport performs no D3D12 presentation during this loading-control probe");
     }
@@ -349,7 +350,13 @@ internal static class EditorLoadingAnimationProbe
             dispatcherImplementation = implementation });
         File.WriteAllText(Path.Combine(output, "loading-setup-checkpoints.json"), JsonSerializer.Serialize(SetupCheckpoints, Json));
     }
-    private static void PumpFrames(int count)
+    // LoadingDots retains the style when idle. Check the live property clock instead.
+    private static bool ClockStopped(LoadingDots dots) =>
+        !dots.Classes.Contains(":animating") && !dots.IsAnimating(ProgressProperty);
+    private static bool ClockRunning(LoadingDots dots) =>
+        dots.Classes.Contains(":animating") && dots.IsAnimating(ProgressProperty);
+
+    private static void PumpFrames(int count, bool waitForClock = false)
     {
         int remaining = count;
         var frame = new DispatcherFrame();
@@ -358,7 +365,9 @@ internal static class EditorLoadingAnimationProbe
         void Next(TimeSpan _)
         {
             if (!active) return;
-            if (--remaining <= 0) frame.Continue = false;
+            // Only presentation checks may wait through the configured activation delay.
+            if (--remaining <= 0 && (!waitForClock || ClockRunning(top!) && top!.GetValue(ProgressProperty) > 0))
+                frame.Continue = false;
             else Dispatcher.UIThread.Post(() =>
             { if (active) window!.RequestAnimationFrame(Next); }, DispatcherPriority.Background);
         }
@@ -457,6 +466,6 @@ internal static class EditorLoadingAnimationProbe
         screenshotScope = "Avalonia RenderTargetBitmap of the formal editor controls; native child HWND viewport omitted. No full-window GPU capture or visual model approval claimed.",
         graphicsScope = "SceneViewport.IsSuspended=true before Show; the resulting initial unpresentable preview-wait state is explicitly cleared in this test only. Native first-frame waiting is outside this probe. No D3D12 build, render or GPU readback requested.", failure
     }, Json));
-    private sealed record FrameSample(double ElapsedMilliseconds, double RenderMilliseconds, double TopProgress, double BottomProgress,
-        bool IsBusy, bool IsLoading, bool TopActive, bool BottomActive, bool TopVisible, bool BottomVisible);
+    private sealed record FrameSample(double ElapsedMilliseconds, double RenderMilliseconds, double TopProgress,
+        bool IsBusy, bool IsLoading, bool TopActive, bool TopVisible, bool StatusIconVisible);
 }

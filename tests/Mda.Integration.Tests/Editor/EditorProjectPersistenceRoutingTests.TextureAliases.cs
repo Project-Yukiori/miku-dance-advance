@@ -129,9 +129,9 @@ public sealed partial class EditorProjectPersistenceRoutingTests
             else
             {
                 if (!readable) sidecars.Remove(texture);
-                CheckPackageFiles(copy, sidecars, readable ? [] : [texture]);
                 using var zip = ZipFile.OpenRead(copy);
                 var manifest = ReadPackageManifest(zip);
+                CheckPackageFiles(zip, manifest, sidecars, readable ? [] : [texture]);
                 var row = manifest["models"]!.AsArray().Single(item => (string)item!["originalModelPath"]! == original)!;
                 string root = workspace.Session.Objects.Single(actor => actor.Id == first.Id).SourcePath;
                 foreach (string part in ((string)row["editedModelPath"]!).Split('/'))

@@ -77,22 +77,41 @@ public sealed class CharacterOutlineGpuTests
         var surface = new OriginalStyleScene(mesh, [new(Vector3.One), new(Vector3.One)], template.Surface.Profile);
         // Both ranges share vertices 0 and 2; every selected binding deliberately points
         // to material 1. A global modern stream would incorrectly widen the blue range.
-        var outline = new OriginalOutlineData(vertices.Select(v => new OriginalOutlineVertex(v.Position, v.Normal,
-            OriginalOutlineVertexMode.Expand, 1, 1)), [new(.5f, Blue, true), new(.5f, Red, false)]);
-        OriginalFrameMaterialFlags[] flags = [new(false, false, false, SurfaceEnabled: false), new(false, false, false, SurfaceEnabled: false)];
-        var outlineOptions = template.OutlineOptions! with { ModelWidth = 1f };
-        var source = new OriginalFrameScene(surface, outline, outlineOptions, template.Options, flags);
-        var mixed = new OriginalFrameScene(surface, outline, outlineOptions, template.Options,
-            [flags[0], flags[1] with { CharacterOutlineStyle = new(3, Red) }]);
         using var session = new D3D12FrameSession();
-        var baseline = session.Capture(source, Width, Height);
-        var actual = session.Capture(mixed, Width, Height);
+        (RenderedFrame Before, RenderedFrame After) Capture(float width, Vector4 color)
+        {
+            var outline = new OriginalOutlineData(vertices.Select(v => new OriginalOutlineVertex(v.Position, v.Normal,
+                OriginalOutlineVertexMode.Expand, 1, 1)), [new(width, color, true), new(.5f, Red, false)]);
+            OriginalFrameMaterialFlags[] flags = [new(false, false, false, SurfaceEnabled: false), new(false, false, false, SurfaceEnabled: false)];
+            var outlineOptions = template.OutlineOptions! with { ModelWidth = 1f };
+            var source = new OriginalFrameScene(surface, outline, outlineOptions, template.Options, flags);
+            var mixed = new OriginalFrameScene(surface, outline, outlineOptions, template.Options,
+                [flags[0], flags[1] with { CharacterOutlineStyle = new(3, Red) }]);
+            return (session.Capture(source, Width, Height), session.Capture(mixed, Width, Height));
+        }
+
+        // Full coverage is required for the pure blue byte checks below.
+        const float fullWidth = 1.1f;
+        var (baseline, actual) = Capture(fullWidth, Blue);
         Assert.True(CountColor(baseline, Blue) > 100);
         Assert.True(CountColor(actual, Red) > 100);
         Assert.Equal(CountColor(baseline, Blue), CountColor(actual, Blue));
+
+        // At this resolution both hulls cover one pixel. The half-width default material
+        // has 0.5 * 1.45 * 0.68 coverage. Compare it to separately authored opacity
+        // so a regression to fully opaque subpixel strokes cannot pass.
+        var thin = Capture(.5f, Blue);
+        var reference = Capture(fullWidth, Blue with { W = .493f });
+        Assert.NotEqual(baseline.Rgba, thin.Before.Rgba);
+        Assert.Equal(reference.Before.Rgba, thin.Before.Rgba);
+        Assert.Equal(reference.After.Rgba, thin.After.Rgba);
+        Assert.True(CountColor(thin.After, Red) > 100);
         for (int i = 0; i < baseline.Rgba.Length; i += 4)
-            if (baseline.Rgba[i] == 0 && baseline.Rgba[i + 1] == 0 && baseline.Rgba[i + 2] == 255)
-                Assert.Equal(baseline.Rgba.AsSpan(i, 4).ToArray(), actual.Rgba.AsSpan(i, 4).ToArray());
+        {
+            if (baseline.Rgba[i] != 0 || baseline.Rgba[i + 1] != 0 || baseline.Rgba[i + 2] != 255) continue;
+            Assert.Equal(baseline.Rgba.AsSpan(i, 4).ToArray(), actual.Rgba.AsSpan(i, 4).ToArray());
+            Assert.Equal(thin.Before.Rgba.AsSpan(i, 4).ToArray(), thin.After.Rgba.AsSpan(i, 4).ToArray());
+        }
     }
 
     [Theory]

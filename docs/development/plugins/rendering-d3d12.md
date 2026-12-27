@@ -6,15 +6,15 @@ title: D3D12 渲染扩展
 
 在 Modern 工程里启用水墨赛璐璐，切换材质模式并核对描边。
 
-如果你使用的是公开预发行版 **v0.7.1-dev**（`Mmd.Modern.App.exe`，API 2），请看[对应版插件手册](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。不要将下文生成的插件导入这个版本。
+如果你使用的是公开预发行版 **v0.7.1-dev**（`Mmd.Modern.App.exe`，API 2），请看[对应版插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。不要将下文生成的插件导入这个版本。
 
-以下操作使用[主线固定版本](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/Yukiori.slnx)和从同一版本构建的 `Mda.App.exe`。请先按[构建说明](../build.md)在 Windows x64 上准备 .NET SDK 10.0.102（`latestPatch`）、锁定依赖和宿主。示例直接引用仓内源码，不需要另找插件 SDK 下载。清单填 `"apiVersion": 3`，托管契约用 `Yukiori.Plugins.Contracts` 4.0.0。
+以下操作使用[主线固定版本](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/Yukiori.slnx)和从同一版本构建的 `Mda.App.exe`。请先按[构建说明](../build.md)在 Windows x64 上准备 .NET SDK 10.0.102（`latestPatch`）、锁定依赖和宿主。示例直接引用仓内源码，不需要另找插件 SDK 下载。清单填 `"apiVersion": 3`，托管契约用 `Yukiori.Plugins.Contracts` 4.0.0。
 
 Modern V2 需要支持 Shader Model 6.0+、Resource Binding Tier 2+、Root Signature 1.1 的 D3D12 环境和可用的 DXC。主线已移除 V1 回退。Classic 独立运行，处理 .fx 与 .emm，不执行本文的渲染扩展。
 
 ## 在 Modern 工程中试用水墨赛璐璐
 
-本路线使用仓内官方示例 `Mda.CustomStylePlugin`（完整源码见 [`Mda.CustomStylePlugin.csproj`](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/Mda.CustomStylePlugin.csproj)、[`mda-plugin.json`](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/mda-plugin.json) 与 [`CustomInkCelStyleDefinition.cs`](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs)）。该示例位于 `examples/Mda.CustomStylePlugin/`，目录与 `.csproj` 同名，自带 `packages.lock.json` 和 `mda-plugin.json`，并以 `Private=false` 引用契约程序集。
+本路线使用仓内官方示例 `Mda.CustomStylePlugin`（完整源码见 [`Mda.CustomStylePlugin.csproj`](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/Mda.CustomStylePlugin.csproj)、[`mda-plugin.json`](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/mda-plugin.json) 与 [`CustomInkCelStyleDefinition.cs`](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs)）。该示例位于 `examples/Mda.CustomStylePlugin/`，目录与 `.csproj` 同名，自带 `packages.lock.json` 和 `mda-plugin.json`，并以 `Private=false` 引用契约程序集。
 
 备份原工程与现有插件，只用自制工程副本和可信插件。在干净的源码仓库根目录打开 PowerShell，以下命令在同一会话依次运行。
 
@@ -52,14 +52,14 @@ Write-Output "$out.zip"
 
 宿主使用 DXC 编译模块，通过虚拟头文件与统一的资源索引访问逐材质数据。
 
-完整契约定义见仓内源码 [`src/Yukiori.Plugins.Contracts/RenderingStyleV2Contracts.cs`](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/src/Yukiori.Plugins.Contracts/RenderingStyleV2Contracts.cs)。
+完整契约定义见仓内源码 [`src/Yukiori.Plugins.Contracts/RenderingStyleV2Contracts.cs`](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/src/Yukiori.Plugins.Contracts/RenderingStyleV2Contracts.cs)。
 
 ### 1.1 接入 V2 画风接口
 
 在开发与发布 Modern V2 画风插件时，务必先区分**清单版本、托管契约版本、着色器 ABI** 以及**两类加载失败边界**：
 
 - **三层版本关系**：
-  - 插件清单 `mda-plugin.json`：`apiVersion` 仍为 **`3`**（不要填 `4`），并声明 `"capabilities": ["rendering.styles"]` 与 `"providesStyles": ["custom-ink-cel"]`（示例完整清单见 [`examples/Mda.CustomStylePlugin/mda-plugin.json`](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/mda-plugin.json)）。
+  - 插件清单 `mda-plugin.json`：`apiVersion` 仍为 **`3`**（不要填 `4`），并声明 `"capabilities": ["rendering.styles"]` 与 `"providesStyles": ["custom-ink-cel"]`（示例完整清单见 [`examples/Mda.CustomStylePlugin/mda-plugin.json`](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/mda-plugin.json)）。
   - 托管契约依赖：必须针对 `Yukiori.Plugins.Contracts` `4.0.0` 重编入口程序集及**所有私有托管依赖**，且打包时不夹带契约 DLL（`Private=false`）。
   - 着色器 ABI：画风定义实现 `IModernV2RenderingStyleDefinition` 并返回 `StyleShaderAbiVersion.V2`。更新插件清单的 `apiVersion` 不会迁移画风着色器。
 - **整包拒载 vs 加载后逐定义跳过（两类独立诊断）**：
@@ -74,7 +74,7 @@ Write-Output "$out.zip"
 
 #### 模块注册与模块选择（水墨赛璐璐示例拆解）
 
-以 [`CustomInkCelStyleDefinition.cs`](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs) 为例，同一个画风通过 4 个 `StyleV2ShaderModule` 组织默认表面、高光变体与描边染色变体：
+以 [`CustomInkCelStyleDefinition.cs`](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs) 为例，同一个画风通过 4 个 `StyleV2ShaderModule` 组织默认表面、高光变体与描边染色变体：
 
 | `ModuleId` | 嵌入资源 | `EntryPoint` | 关键 `Features` / `Defines` / `CacheKeySuffix` | 用途 |
 |---|---|---|---|---|
@@ -83,7 +83,7 @@ Write-Output "$out.zip"
 | `ink-outline-tint` | 同上表面源码 | `MdaV2EvaluateSurface` | 在默认特性上增加 `CustomOutlineColor`，`CacheKeySuffix = "outline-tint"` | 启用“水墨描边染色”模式时的表面变体 |
 | `ink-outline-tint-outline` | `Shaders.V2.CustomInkCelV2Outline.hlsli` | `MdaV2EvaluateOutlineColor` | `CustomOutlineColor`，`CacheKeySuffix = "outline-tint-outline"` | 与 `ink-outline-tint` 配对的轻量描边模块 |
 
-以下片段节选自 `examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs` 的 `BuildV2MaterialDrawData` 方法，展示如何在逐材质绘制构建阶段根据绑定模式选择 `ShaderModuleId` 与 `FeatureOverride`（完整可运行源码见[固定提交链接](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs)）：
+以下片段节选自 `examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs` 的 `BuildV2MaterialDrawData` 方法，展示如何在逐材质绘制构建阶段根据绑定模式选择 `ShaderModuleId` 与 `FeatureOverride`（完整可运行源码见[固定提交链接](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs)）：
 
 ```csharp
 // 上下文：examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs -> BuildV2MaterialDrawData（节选）
@@ -107,7 +107,7 @@ return new StyleV2DrawData(
 
 ### 1.2 逐材质契约与资源限制
 
-`StyleV2DrawData` 由核心绑定字段与可选覆盖项组成（完整定义见 [`RenderingStyleV2Contracts.cs`](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/src/Yukiori.Plugins.Contracts/RenderingStyleV2Contracts.cs)）：
+`StyleV2DrawData` 由核心绑定字段与可选覆盖项组成（完整定义见 [`RenderingStyleV2Contracts.cs`](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/src/Yukiori.Plugins.Contracts/RenderingStyleV2Contracts.cs)）：
 
 1. **`ShaderModuleId`**：指向 `GetV2ShaderModules()` 中注册的表面模块 ID。若同时注册了名为 `"<ShaderModuleId>-outline"`（如水墨示例中的 `"ink-outline-tint-outline"`）或 `"outline"` 的描边模块，且 `FeatureOverride` 未关闭 `StyleV2SurfaceFeatures.CustomOutlineColor`，在执行描边时，宿主会在 `OutlinePass.hlsl` 中调用你的轻量描边函数。
 2. **`SurfaceContract`（`StyleV2MaterialSurfaceContract`）**：逐材质声明如何融入 V2 管线，默认值均已兼顾通用角色着色：
@@ -129,7 +129,7 @@ return new StyleV2DrawData(
 
 #### 程序化 LUT 纹理模式（水墨赛璐璐示例）
 
-当画风需要自定义色带、掠射墨边曲线或边缘高光曲线，又不想依赖外部贴图文件时，可以在静态初始化阶段构造不可变的 `StyleInlineTexture`，使用稳定的 `AssetKey` 标识同一份资源。以下片段节选自 `examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs`（完整源码见[固定提交链接](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs)）：
+当画风需要自定义色带、掠射墨边曲线或边缘高光曲线，又不想依赖外部贴图文件时，可以在静态初始化阶段构造不可变的 `StyleInlineTexture`，使用稳定的 `AssetKey` 标识同一份资源。以下片段节选自 `examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs`（完整源码见[固定提交链接](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs)）：
 
 ```csharp
 // 上下文：examples/Mda.CustomStylePlugin/CustomInkCelStyleDefinition.cs -> 静态字段与 CreateInkRampLut（节选）
@@ -168,7 +168,7 @@ private static readonly StyleTextureBinding[] SharedTextureBindings =
 
 ### 1.4 最小 V2 表面与描边模块示例
 
-下方是分开的教学片段。完整示例请对照[入口](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelPlugin.cs)、[表面](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/Shaders/V2/CustomInkCelV2.hlsli)和[描边](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/Shaders/V2/CustomInkCelV2Outline.hlsli)。
+下方是分开的教学片段。完整示例请对照[入口](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/CustomInkCelPlugin.cs)、[表面](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/Shaders/V2/CustomInkCelV2.hlsli)和[描边](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.CustomStylePlugin/Shaders/V2/CustomInkCelV2Outline.hlsli)。
 
 - **表面模块**：引入所需虚拟头并实现 `MdaV2EvaluateSurface`（对应 `StyleV2ShaderAbi.DefaultSurfaceEntryPoint`），由宿主包含进 `BasePass.hlsl` 经 DXC 编译。
 - **轻量描边模块**：单独建一份只引入必要结构体的描边模块并实现 `MdaV2EvaluateOutlineColor`（对应 `StyleV2ShaderAbi.DefaultOutlineColorEntryPoint`），避免在描边阶段重复计算完整表面光照。
@@ -224,7 +224,7 @@ float3 MdaV2EvaluateOutlineColor(MdaV2OutlineInput oIn, DrawConstantsData drawDa
 
 自定义画风插件需实现 `IRenderingStyleProvider`，返回一个或多个 `IRenderingStyleDefinition`；面向 Modern V2 渲染的画风还必须实现 §1.1 的 `IModernV2RenderingStyleDefinition`。建议继承 `RenderingStyleDefinitionBase`——它内置了日/中/英材质部位自动猜测（`Body` / `Face` / `Eye` / `Hair`）以及安全的参数基线（例如 `DefaultStylizedShading.Contrast` 默认为 `0f`）。
 
-以下成员定义在[画风基础契约](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/src/Yukiori.Plugins.Contracts/RenderingStyleContracts.cs)。
+以下成员定义在[画风基础契约](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/src/Yukiori.Plugins.Contracts/RenderingStyleContracts.cs)。
 
 - **`MaterialModes`（材质附加模式）**：返回一组 `StyleMaterialModeDescriptor`，声明允许绑定的部位（`AllowedRoles`）、局部参数（`StyleParameterDescriptor`）、局部贴图槽位（`StyleTextureSlotDescriptor`）与可选骨骼实时追踪（`SupportsBoneTracking`）。若某模式完全接管该部位的普通 PMX 调节，可将 `ReplacesOrdinaryPmxTreatment` 设为 `true`。
   - 水墨示例提供两个模式：`ink-rim-accent`（`水墨边缘高光`，带 `AccentBoost` 参数）与 `ink-outline-tint`（`水墨描边染色`，开启描边着色钩子），均允许用于 `Body`、`Hair`、`Face`、`Eye`。
@@ -329,7 +329,7 @@ float4 PSMain(MdaPostProcessVSOut input) : SV_Target {
 }
 ```
 
-第二个子 Pass 用 `MdaSamplePrevPassColor(input.Uv)` 读取前一步输出并叠加暗角。参见[两段 HLSL、子 Pass 注册与常量](https://github.com/luochenYukitsune/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.ShowcasePlugin/ShowcaseRenderingExtensions.cs)。效果顺序、开关与参数保存在 `org.mda.postprocess-stack` 可选扩展。缺少插件时保留数据，先安装并授权匹配版本，再重开副本核对。
+第二个子 Pass 用 `MdaSamplePrevPassColor(input.Uv)` 读取前一步输出并叠加暗角。参见[两段 HLSL、子 Pass 注册与常量](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/examples/Mda.ShowcasePlugin/ShowcaseRenderingExtensions.cs)。效果顺序、开关与参数保存在 `org.mda.postprocess-stack` 可选扩展。缺少插件时保留数据，先安装并授权匹配版本，再重开副本核对。
 
 ---
 

@@ -4,8 +4,8 @@
 
 **请勿在公开 Issue、拉取请求或讨论中发布漏洞细节。** 如果工程或插件可能绕过授权、访问意外位置或执行非预期代码，请停止在日常环境中打开它，保留原件并记录受影响的版本。
 
-1. 在[官方仓库](https://github.com/luochenYukitsune/miku-dance-advance)查看 Security 页。如果页面提供 **Report a vulnerability**，确认是该仓库的私密报告表单后再提交。
-2. 如果没有私密入口，也没有维护者公布的其他保密渠道，可以在 [Issues](https://github.com/luochenYukitsune/miku-dance-advance/issues) **仅询问如何私下联系维护者**。在渠道确认前请保留细节，不上传样本或日志。
+1. 在[官方仓库](https://github.com/Project-Yukiori/miku-dance-advance)查看 Security 页。如果页面提供 **Report a vulnerability**，确认是该仓库的私密报告表单后再提交。
+2. 如果没有私密入口，也没有维护者公布的其他保密渠道，可以在 [Issues](https://github.com/Project-Yukiori/miku-dance-advance/issues) **仅询问如何私下联系维护者**。在渠道确认前请保留细节，不上传样本或日志。
 3. 私下报告时请注明版本、影响、触发条件和最小复现步骤。仅提供排查所需的信息，移除令牌、个人路径及私有工程数据。不要发送未获授权的模型、动作或插件包。
 
 普通使用问题和功能建议按[贡献指南](CONTRIBUTING.md)公开反馈。
@@ -13,7 +13,7 @@
 ## 确认受影响的版本
 
 - 当前主线源码的编辑器为 `Mda.App.exe`，插件清单使用 API 3。请附提交号，涉及插件时注明插件版本、契约程序集版本和已授予的权限。
-- [v0.7.1-dev 预发行版](https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.7.1-dev)的入口为 `Mmd.Modern.App.exe`，使用 API 2。请按实际安装版本报告，勿假定它具有下述主线保护。
+- [v0.7.1-dev 预发行版](https://github.com/Project-Yukiori/miku-dance-advance/releases/tag/v0.7.1-dev)的入口为 `Mmd.Modern.App.exe`，使用 API 2。请按实际安装版本报告，勿假定它具有下述主线保护。
 
 ## 主线编辑器如何运行插件
 

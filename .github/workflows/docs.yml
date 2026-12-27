@@ -1,0 +1,35 @@
+# Copyright (c) 2026 luochen Yukitsune.
+# SPDX-License-Identifier: MPL-2.0
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+name: 文档检查
+on:
+  # 仅删除被引用的源码或图片也会破坏链接，因此不按改动路径筛选。
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: 链接与站点导航
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: 检查仓库文档与站点入口
+        shell: sh
+        run: |
+          for file in docs/_config.yml docs/_data/navigation.yml docs/_layouts/default.html; do
+            if [ ! -f "$file" ]; then
+              echo "::error file=$file::缺少文档站文件 $file"
+              exit 1
+            fi
+          done
+          python3 -I -S -B -X utf8 scripts/check-docs.py

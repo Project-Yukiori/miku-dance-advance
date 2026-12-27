@@ -7,6 +7,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Xml;
@@ -16,8 +17,6 @@ namespace Mda.App.Updates;
 
 internal sealed class HttpsOnlyRedirectHandler : DelegatingHandler
 {
-    private const int MaxRedirects = 5;
-
     internal HttpsOnlyRedirectHandler(bool disableResponseDrain = false)
         : base(CreateDefaultInnerHandler(disableResponseDrain)) { }
 
@@ -33,28 +32,29 @@ internal sealed class HttpsOnlyRedirectHandler : DelegatingHandler
             throw new InvalidOperationException("Update requests require an absolute HTTPS URI.");
 
         var currentUri = request.RequestUri!;
-        for (int redirectCount = 0; ; redirectCount++)
+        if (!GitHubUpdateRepository.IsRequest(currentUri))
+            throw new HttpRequestException("Unexpected update request URL.");
+
+        for (int hop = 0; ; hop++)
         {
             using var attempt = CloneRequest(request, currentUri);
             var response = await base.SendAsync(attempt, cancellationToken).ConfigureAwait(false);
+            if (response.RequestMessage?.RequestUri is { } final && currentUri.OriginalString != final.OriginalString)
+            {
+                response.Dispose();
+                throw new HttpRequestException("Update transport followed an unexpected redirect.");
+            }
             if (!IsRedirectStatus(response.StatusCode) || response.Headers.Location is not { } location)
                 return response;
 
-            var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
-            if (!IsHttpsUri(nextUri))
-            {
-                response.Dispose();
-                throw new HttpRequestException($"Refused non-HTTPS redirect target '{nextUri}'.", null, response.StatusCode);
-            }
-
             response.Dispose();
-            if (redirectCount >= MaxRedirects)
-                throw new HttpRequestException("Exceeded maximum HTTPS update redirects.", null, response.StatusCode);
+            if (hop != 0 || !GitHubUpdateRepository.AllowsRedirect(currentUri, location))
+                throw new HttpRequestException("Refused unexpected update redirect.", null, response.StatusCode);
 
             if (request.Method != HttpMethod.Get && request.Method != HttpMethod.Head)
                 throw new HttpRequestException("Refused redirect for non-idempotent update request.", null, response.StatusCode);
 
-            currentUri = nextUri;
+            currentUri = location;
         }
     }
 
@@ -109,10 +109,6 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
     public const int MaximumAtomFeedBytes = 256 * 1024;
     public const int MaximumChecksumsBytes = 64 * 1024;
 
-    private const string CanonicalRepoPrefix =
-        "https://github.com/" + StartupUpdateConfiguration.GitHubRepository + "/";
-    private const string CanonicalRepoDownloadPrefix = CanonicalRepoPrefix + "releases/download/";
-    private const string CanonicalRepoTagPrefix = CanonicalRepoPrefix + "releases/tag/";
     private const string AtomNamespace = "http://www.w3.org/2005/Atom";
 
     private readonly HttpClient httpClient;
@@ -152,7 +148,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         if (!IsHttpsUri(primaryUrl)) return Array.Empty<Uri>();
 
         var candidates = new List<Uri> { primaryUrl };
-        if (!IsCanonicalRepoDownloadUri(primaryUrl)) return candidates;
+        if (!GitHubUpdateRepository.IsDownload(primaryUrl)) return candidates;
 
         foreach (var mirrorBase in mirrorBases ?? StartupUpdateConfiguration.DefaultDownloadMirrorBases)
         {
@@ -175,28 +171,43 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         using var overallCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, overallTimerCts.Token);
         var token = overallCts.Token;
 
+        bool atomOnly = GitHubUpdateRepository.IsFeed(endpoint, atom: true);
+        if ((!atomOnly && !GitHubUpdateRepository.IsFeed(endpoint, atom: false)) ||
+            !GitHubUpdateRepository.IsFeed(atomEndpoint, atom: true))
+            throw new InvalidDataException("Unexpected GitHub update feed.");
+
+        async Task<GitHubUpdateRepository> ResolveAsync() => GitHubUpdateRepository.Parse(
+            await ReadBoundedBytesAsync(GitHubUpdateRepository.Identity, MaximumReleaseApiBytes, attemptTimeout,
+                token, cancellationToken).ConfigureAwait(false));
+
+        var repository = await ResolveAsync().ConfigureAwait(false);
+        var result = await FetchReleaseAsync(repository, atomOnly, attemptTimeout, token, cancellationToken)
+            .ConfigureAwait(false);
+        if (result is not null && (await ResolveAsync().ConfigureAwait(false)).Name != repository.Name)
+            throw new InvalidDataException("The update repository moved during the check.");
+        return result;
+    }
+
+    private async Task<StartupUpdateRelease?> FetchReleaseAsync(
+        GitHubUpdateRepository repository, bool atomOnly, TimeSpan attemptTimeout,
+        CancellationToken token, CancellationToken callerToken)
+    {
         Exception? lastFailure = null;
-        if (!endpoint.AbsolutePath.EndsWith(".atom", StringComparison.OrdinalIgnoreCase))
+        if (!atomOnly)
         {
-            var jsonResult = await TryFetchFromGitHubJsonAsync(endpoint, attemptTimeout, token, cancellationToken)
+            var jsonResult = await TryFetchFromGitHubJsonAsync(repository, attemptTimeout, token, callerToken)
                 .ConfigureAwait(false);
             if (jsonResult.Handled) return jsonResult.Release;
             lastFailure = jsonResult.Error;
         }
 
-        var primaryAtom = endpoint.AbsolutePath.EndsWith(".atom", StringComparison.OrdinalIgnoreCase)
-            ? endpoint
-            : atomEndpoint;
-
-        return await TryFetchFromAtomCandidatesAsync(
-            BuildAtomCandidates(primaryAtom, options.MirrorBases),
-            attemptTimeout,
-            overallCts.Token,
-            cancellationToken,
-            lastFailure).ConfigureAwait(false);
+        return await TryFetchFromAtomCandidatesAsync(repository,
+            BuildAtomCandidates(repository.Atom, options.MirrorBases),
+            attemptTimeout, token, callerToken, lastFailure).ConfigureAwait(false);
     }
 
     private async Task<StartupUpdateRelease?> TryFetchFromAtomCandidatesAsync(
+        GitHubUpdateRepository repository,
         IReadOnlyList<(Uri Uri, Uri? MirrorBase)> candidates,
         TimeSpan attemptTimeout,
         CancellationToken overallToken,
@@ -222,6 +233,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         foreach (var candidate in candidates)
         {
             pending.Add(TryFetchSingleAtomCandidateAsync(
+                repository,
                 candidate, attemptTimeout, raceCts.Token, overallToken, callerToken));
         }
 
@@ -337,6 +349,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
     }
 
     private async Task<AtomFetchOutcome> TryFetchSingleAtomCandidateAsync(
+        GitHubUpdateRepository repository,
         (Uri Uri, Uri? MirrorBase) candidate,
         TimeSpan attemptTimeout,
         CancellationToken raceToken,
@@ -349,7 +362,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
             raceToken.ThrowIfCancellationRequested();
             var atomBytes = await ReadBoundedBytesAsync(candidate.Uri, MaximumAtomFeedBytes, attemptTimeout, raceToken, callerToken)
                 .ConfigureAwait(false);
-            var parseResult = ParseHighestAtomEntry(atomBytes);
+            var parseResult = ParseHighestAtomEntry(repository, atomBytes);
             if (!parseResult.HadEntries)
                 return AtomFetchOutcome.Succeeded(null, null, isPrimary);
 
@@ -360,20 +373,18 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
                 return AtomFetchOutcome.Succeeded(null, null, isPrimary);
             }
 
-            var sumsUri = new Uri($"{CanonicalRepoDownloadPrefix}{Uri.EscapeDataString(entry.Tag)}/SHA256SUMS.txt");
-            var sumsCandidates = PrioritizeDownloadCandidates(
-                sumsUri, candidate.MirrorBase, options.DownloadMirrorBases, preferMirrorFirst: candidate.MirrorBase is not null);
+            // Mirrors can suggest a tag and serve bytes, never supply the trusted digest.
+            var sumsUri = new Uri(repository.Download(entry.Tag, "SHA256SUMS.txt"));
             var match = await TryDownloadMatchingAsync(
-                sumsCandidates,
-                MaximumChecksumsBytes,
+                sumsUri, expectedDigest: null,
                 attemptTimeout,
                 raceToken,
                 callerToken,
-                text => FindInstallerChecksum(text, architecture)).ConfigureAwait(false);
+                text => FindInstallerChecksum(text, architecture, entry.VersionText)).ConfigureAwait(false);
             if (match is null)
                 return AtomFetchOutcome.Failed(new HttpRequestException("Unable to obtain a matching installer checksum from SHA256SUMS.txt."), isPrimary, primaryUntrusted: false);
 
-            var installerUri = new Uri($"{CanonicalRepoDownloadPrefix}{Uri.EscapeDataString(entry.Tag)}/{Uri.EscapeDataString(match.Value.FileName)}");
+            var installerUri = new Uri(repository.Download(entry.Tag, match.Value.FileName));
             var headCandidates = PrioritizeDownloadCandidates(
                 installerUri, candidate.MirrorBase, options.DownloadMirrorBases, preferMirrorFirst: candidate.MirrorBase is not null);
             long? packageSize = await TryProbeContentLengthAsync(headCandidates, attemptTimeout, raceToken, callerToken)
@@ -421,16 +432,16 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
     }
 
     private async Task<(bool Handled, StartupUpdateRelease? Release, Exception? Error)> TryFetchFromGitHubJsonAsync(
-        Uri endpoint,
+        GitHubUpdateRepository repository,
         TimeSpan attemptTimeout,
         CancellationToken overallToken,
         CancellationToken callerToken)
     {
         try
         {
-            var payload = await ReadBoundedBytesAsync(endpoint, MaximumReleaseApiBytes, attemptTimeout, overallToken, callerToken)
+            var payload = await ReadBoundedBytesAsync(repository.Api, MaximumReleaseApiBytes, attemptTimeout, overallToken, callerToken)
                 .ConfigureAwait(false);
-            var parsed = await ParseGitHubReleasesJsonAsync(payload, attemptTimeout, overallToken, callerToken)
+            var parsed = await ParseGitHubReleasesJsonAsync(repository, payload, attemptTimeout, overallToken, callerToken)
                 .ConfigureAwait(false);
             return (true, parsed, null);
         }
@@ -449,6 +460,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
     }
 
     private async Task<StartupUpdateRelease?> ParseGitHubReleasesJsonAsync(
+        GitHubUpdateRepository repository,
         byte[] payload,
         TimeSpan attemptTimeout,
         CancellationToken overallToken,
@@ -462,11 +474,11 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         if (root.ValueKind == JsonValueKind.Array)
         {
             foreach (var element in root.EnumerateArray())
-                rejectedUntrustedUrl |= TryCollectJsonRelease(element, candidates);
+                rejectedUntrustedUrl |= TryCollectJsonRelease(repository, element, candidates);
         }
         else if (root.ValueKind == JsonValueKind.Object)
         {
-            rejectedUntrustedUrl |= TryCollectJsonRelease(root, candidates);
+            rejectedUntrustedUrl |= TryCollectJsonRelease(repository, root, candidates);
         }
         else
         {
@@ -487,10 +499,8 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
             string? sha256 = candidate.DirectSha256;
             if (sha256 is null && candidate.ChecksumsUrl is not null)
             {
-                var sumsCandidates = ResolveReleaseDownloadCandidates(candidate.ChecksumsUrl, options.DownloadMirrorBases);
                 sha256 = await TryDownloadMatchingAsync(
-                    sumsCandidates,
-                    MaximumChecksumsBytes,
+                    candidate.ChecksumsUrl, candidate.ChecksumsDigest,
                     attemptTimeout,
                     overallToken,
                     callerToken,
@@ -509,7 +519,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         return null;
     }
 
-    private bool TryCollectJsonRelease(JsonElement element, List<JsonReleaseCandidate> results)
+    private bool TryCollectJsonRelease(GitHubUpdateRepository repository, JsonElement element, List<JsonReleaseCandidate> results)
     {
         if (element.ValueKind != JsonValueKind.Object) return false;
         if (element.TryGetProperty("draft", out var draftElement) && draftElement.ValueKind == JsonValueKind.True) return false;
@@ -518,7 +528,8 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         if (!TryNormalizeVersion(tag, out var versionText, out var parsedVersion)) return false;
 
         var htmlUrlText = ReadOptionalString(element, "html_url");
-        if (!Uri.TryCreate(htmlUrlText, UriKind.Absolute, out var htmlUrl) || !IsCanonicalRepoUri(htmlUrl))
+        if (htmlUrlText != repository.TagPrefix + Uri.EscapeDataString(tag!) ||
+            !Uri.TryCreate(htmlUrlText, UriKind.Absolute, out var htmlUrl))
             return true;
 
         var summary = SanitizeSummary(ReadOptionalString(element, "body"));
@@ -527,6 +538,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
 
         var installers = new List<(int Rank, string Name, Uri Url, long Size, string? DirectSha256)>();
         Uri? checksumsUrl = null;
+        string? checksumsDigest = null;
         bool sawUntrustedAssetUrl = false;
 
         foreach (var asset in assets.EnumerateArray())
@@ -537,7 +549,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
             if (string.IsNullOrWhiteSpace(name) || !Uri.TryCreate(urlText, UriKind.Absolute, out var parsedUrl))
                 continue;
 
-            if (!IsCanonicalRepoDownloadUri(parsedUrl))
+            if (urlText != repository.Download(tag!, name))
             {
                 if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)
                     || GetInstallerMatchRank(name, architecture) > 0)
@@ -547,14 +559,15 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
                 continue;
             }
 
-            if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+            if (name == "SHA256SUMS.txt")
             {
                 checksumsUrl = parsedUrl;
+                checksumsDigest = ParseDigestProperty(ReadOptionalString(asset, "digest"));
                 continue;
             }
 
             int rank = GetInstallerMatchRank(name, architecture);
-            if (rank == 0) continue;
+            if (rank == 0 || !GitHubUpdateRepository.IsInstaller(name, versionText)) continue;
 
             if (!asset.TryGetProperty("size", out var sizeProp)
                 || sizeProp.ValueKind != JsonValueKind.Number
@@ -588,11 +601,11 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
             usable.Url,
             usable.Size,
             usable.DirectSha256,
-            checksumsUrl));
+            checksumsUrl, checksumsDigest));
         return false;
     }
 
-    private static (bool HadEntries, bool RejectedUntrustedUrl, AtomReleaseCandidate? Best) ParseHighestAtomEntry(byte[] atomBytes)
+    private static (bool HadEntries, bool RejectedUntrustedUrl, AtomReleaseCandidate? Best) ParseHighestAtomEntry(GitHubUpdateRepository repository, byte[] atomBytes)
     {
         using var stream = new MemoryStream(atomBytes, writable: false);
         var settings = new XmlReaderSettings
@@ -617,7 +630,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         foreach (var entry in root.Elements(atom + "entry"))
         {
             hadEntries = true;
-            if (TryReadAtomEntry(entry, atom, out var candidate, out var untrusted))
+            if (TryReadAtomEntry(repository, entry, atom, out var candidate, out var untrusted))
             {
                 if (best is null || candidate.Version.CompareTo(best.Version) > 0)
                     best = candidate;
@@ -632,6 +645,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
     }
 
     private static bool TryReadAtomEntry(
+        GitHubUpdateRepository repository,
         XElement entry,
         XNamespace atom,
         out AtomReleaseCandidate candidate,
@@ -639,71 +653,57 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
     {
         candidate = default!;
         rejectedUntrustedUrl = false;
-        string? tagFromLink = null;
-        Uri? releaseNotesUrl = null;
-        bool invalidLinkSeen = false;
-
-        foreach (var link in entry.Elements(atom + "link"))
-        {
-            var rel = (string?)link.Attribute("rel");
-            if (rel is not null && !string.Equals(rel, "alternate", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            var href = (string?)link.Attribute("href");
-            if (Uri.TryCreate(href, UriKind.Absolute, out var linkUri)
-                && linkUri.AbsoluteUri.StartsWith(CanonicalRepoTagPrefix, StringComparison.OrdinalIgnoreCase)
-                && IsCanonicalRepoUri(linkUri))
-            {
-                releaseNotesUrl = linkUri;
-                tagFromLink = Uri.UnescapeDataString(linkUri.AbsoluteUri[CanonicalRepoTagPrefix.Length..].TrimEnd('/'));
-                break;
-            }
-
-            invalidLinkSeen = true;
-        }
-
-        if (invalidLinkSeen && tagFromLink is null)
+        var id = (string?)entry.Element(atom + "id");
+        if (id is null || !id.StartsWith(GitHubUpdateRepository.AtomIdPrefix, StringComparison.Ordinal))
         {
             rejectedUntrustedUrl = true;
             return false;
         }
 
-        string? tagFromId = null;
-        var idText = (string?)entry.Element(atom + "id");
-        if (!string.IsNullOrWhiteSpace(idText))
+        var tag = id[GitHubUpdateRepository.AtomIdPrefix.Length..];
+        if (!TryNormalizeVersion(tag, out var versionText, out var parsedVersion)) return false;
+        var releaseNotesUrl = new Uri(repository.TagPrefix + Uri.EscapeDataString(tag));
+        foreach (var link in entry.Elements(atom + "link"))
         {
-            int slash = idText.LastIndexOf('/');
-            if (slash >= 0 && slash + 1 < idText.Length)
-                tagFromId = idText[(slash + 1)..].Trim();
+            var rel = (string?)link.Attribute("rel");
+            if (rel is not null && !string.Equals(rel, "alternate", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if ((string?)link.Attribute("href") != releaseNotesUrl.AbsoluteUri)
+            {
+                rejectedUntrustedUrl = true;
+                return false;
+            }
         }
 
-        var tag = tagFromLink ?? tagFromId;
-        if (!TryNormalizeVersion(tag, out var versionText, out var parsedVersion)) return false;
-        if (string.IsNullOrWhiteSpace(tag) || tag.Contains('/') || tag.Contains('\\') || tag.Contains("..")) return false;
-
-        releaseNotesUrl ??= new Uri($"{CanonicalRepoTagPrefix}{Uri.EscapeDataString(tag)}");
         var summary = SanitizeSummary(StripHtmlTags((string?)entry.Element(atom + "content")));
         candidate = new AtomReleaseCandidate(parsedVersion, tag, versionText, releaseNotesUrl, summary);
         return true;
     }
 
     private async Task<T?> TryDownloadMatchingAsync<T>(
-        IReadOnlyList<Uri> candidates,
-        int maxBytes,
+        Uri source,
+        string? expectedDigest,
         TimeSpan attemptTimeout,
         CancellationToken overallToken,
         CancellationToken callerToken,
         Func<string, T?> selector)
     {
+        // Without a digest from the verified release API, only the original can supply checksums.
+        IReadOnlyList<Uri> candidates = expectedDigest is null
+            ? [source]
+            : ResolveReleaseDownloadCandidates(source, options.DownloadMirrorBases);
         foreach (var uri in candidates)
         {
             overallToken.ThrowIfCancellationRequested();
             try
             {
-                var bytes = await ReadBoundedBytesAsync(uri, maxBytes, attemptTimeout, overallToken, callerToken)
+                var bytes = await ReadBoundedBytesAsync(uri, MaximumChecksumsBytes, attemptTimeout, overallToken, callerToken)
                     .ConfigureAwait(false);
-                var text = Encoding.UTF8.GetString(bytes);
-                var matched = selector(text);
+                if (expectedDigest is not null &&
+                    !Convert.ToHexString(SHA256.HashData(bytes)).Equals(expectedDigest, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var matched = selector(Encoding.UTF8.GetString(bytes));
                 if (matched is not null) return matched;
             }
             catch (OperationCanceledException) when (callerToken.IsCancellationRequested || overallToken.IsCancellationRequested)
@@ -735,7 +735,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
                 using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token)
                     .ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode) continue;
-                if (response.RequestMessage?.RequestUri is { } finalUri && !IsHttpsUri(finalUri)) continue;
+                if (!GitHubUpdateRepository.MatchesResponse(uri, response.RequestMessage?.RequestUri)) continue;
                 if (IsDisallowedInstallerContentType(response.Content.Headers.ContentType?.MediaType)) continue;
                 if (response.Content.Headers.ContentLength is long length and > 0)
                     return length;
@@ -768,6 +768,8 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (uri == GitHubUpdateRepository.Identity)
+                request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/atom+xml"));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/plain"));
@@ -775,6 +777,8 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token)
                 .ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
+            if (!GitHubUpdateRepository.MatchesResponse(uri, response.RequestMessage?.RequestUri))
+                throw new InvalidDataException("Unexpected final update source.");
 
             if (response.Content.Headers.ContentLength is long declaredLength && declaredLength > maxBytes)
                 throw new InvalidDataException("Update metadata exceeded size limit.");
@@ -809,9 +813,6 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         var seen = new HashSet<Uri>();
         if (IsHttpsUri(primaryAtom) && seen.Add(primaryAtom))
             list.Add((primaryAtom, null));
-
-        if (!IsCanonicalRepoUri(primaryAtom))
-            return list;
 
         foreach (var mirrorBase in mirrorBases ?? StartupUpdateConfiguration.DefaultMirrorBases)
         {
@@ -849,11 +850,12 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         return reordered;
     }
 
-    private static (string FileName, string Sha256)? FindInstallerChecksum(string sumsText, string arch)
+    private static (string FileName, string Sha256)? FindInstallerChecksum(string sumsText, string arch, string version)
     {
         (string FileName, string Sha256)? fallback = null;
         foreach (var entry in ParseChecksumEntries(sumsText))
         {
+            if (!GitHubUpdateRepository.IsInstaller(entry.FileName, version)) continue;
             int rank = GetInstallerMatchRank(entry.FileName, arch);
             if (rank == 2) return entry;
             if (rank == 1 && fallback is null) fallback = entry;
@@ -866,7 +868,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
     {
         foreach (var entry in ParseChecksumEntries(sumsText))
         {
-            if (string.Equals(entry.FileName, fileName, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(entry.FileName, fileName, StringComparison.Ordinal))
                 return entry.Sha256;
         }
 
@@ -951,17 +953,6 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         return Uri.TryCreate($"{baseText}/{target.AbsoluteUri}", UriKind.Absolute, out mirrored!)
             && IsHttpsUri(mirrored);
     }
-
-    private static bool IsCanonicalRepoUri(Uri uri) =>
-        IsHttpsUri(uri)
-        && string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase)
-        && string.IsNullOrEmpty(uri.Query)
-        && string.IsNullOrEmpty(uri.Fragment)
-        && uri.AbsoluteUri.StartsWith(CanonicalRepoPrefix, StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsCanonicalRepoDownloadUri(Uri uri) =>
-        IsCanonicalRepoUri(uri)
-        && uri.AbsoluteUri.StartsWith(CanonicalRepoDownloadPrefix, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsDisallowedInstallerContentType(string? mediaType) =>
         string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase)
@@ -1070,12 +1061,7 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         parsed = default!;
         if (string.IsNullOrWhiteSpace(raw)) return false;
 
-        var trimmed = raw.Trim();
-        if (trimmed.StartsWith('v') || trimmed.StartsWith('V'))
-            trimmed = trimmed[1..];
-
-        int plus = trimmed.IndexOf('+');
-        if (plus >= 0) trimmed = trimmed[..plus];
+        var trimmed = raw.StartsWith('v') || raw.StartsWith('V') ? raw[1..] : raw;
         if (!UpdateVersion.TryParse(trimmed, out var version) || version is null) return false;
 
         versionText = trimmed;
@@ -1092,7 +1078,8 @@ public sealed class GitHubReleaseUpdateMetadataSource : IStartupUpdateMetadataSo
         Uri DownloadUrl,
         long Size,
         string? DirectSha256,
-        Uri? ChecksumsUrl);
+        Uri? ChecksumsUrl,
+        string? ChecksumsDigest);
 
     private sealed record AtomReleaseCandidate(
         UpdateVersion Version,

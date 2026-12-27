@@ -80,6 +80,7 @@ public sealed class StartupUpdateDownloadTests
     [InlineData("empty")]
     [InlineData("http-error")]
     [InlineData("insecure-final-url")]
+    [InlineData("unexpected-https-final-url")]
     public async Task FailedVerificationNeverRequestsConsentOrLaunchesAndDeletesOwnedPartial(string failure)
     {
         using var fixture = new DownloadFixture();
@@ -98,6 +99,7 @@ public sealed class StartupUpdateDownloadTests
             case "budget": budget = Payload.LongLength - 1; break;
             case "empty": fixture.Http.Content = () => new ByteArrayContent([]); break;
             case "http-error": fixture.Http.Status = HttpStatusCode.ServiceUnavailable; break;
+            case "unexpected-https-final-url": fixture.Http.FinalUri = new("https://other.invalid/setup.exe"); break;
             case "insecure-final-url": fixture.Http.FinalUri = new("http://updates.test.invalid/setup.exe"); break;
         }
         var handler = fixture.Create(maximumBytes: budget);

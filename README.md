@@ -2,16 +2,18 @@
 
 **MikuDance Advance（MDA）** 是 Windows x64 上的 MMD 动画编辑器。你可以给角色摆姿势、编排镜头，把动画导出成视频。编辑器使用的角色库 **Yukiori（雪织）** 也能单独接入 .NET 10 应用。
 
-- **我想做动画。** 下载 [v0.7.1-dev Windows x64 安装器](https://github.com/luochenYukitsune/miku-dance-advance/releases/download/v0.7.1-dev/MDA-0.7.1-dev-win-x64-setup.exe)，用[预发行页](https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.7.1-dev)的 `SHA256SUMS.txt` 核对下载，再按[安装版的第一段动画教程](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)操作。
+- **我想做动画。** 下载 [v0.7.1-dev Windows x64 安装器](https://github.com/Project-Yukiori/miku-dance-advance/releases/download/v0.7.1-dev/MDA-0.7.1-dev-win-x64-setup.exe)，用[预发行页](https://github.com/Project-Yukiori/miku-dance-advance/releases/tag/v0.7.1-dev)的 `SHA256SUMS.txt` 核对下载，再按[安装版的第一段动画教程](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)操作。
 - **我想写程序。** 从[接入第一个角色](docs/development/first-character.md)开始。在仓库外用自己的时钟驱动角色，读出骨骼位置和表情变化。要给编辑器添加工具，转到[插件开发](docs/development/plugins.md)。
 
 <a id="当前状态速览"></a>
 
 ## 用哪个版本的文档
 
-安装版的程序名是 `Mmd.Modern.App.exe`。它使用插件清单 API 2，配套资料见[同版用户指南](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/index.md)和[同版插件手册](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。此版未提供 MDA 便携包或独立 SDK。其他版本请查[发布记录](https://github.com/luochenYukitsune/miku-dance-advance/releases)。
+已装的预发行版在仓库转移后可能无法自动更新。请按[手动升级指南](docs/guide/index.md#从旧版升级)确认官方仓库和安装包摘要。没有合适的新版本时，请保留现有安装。
 
-本仓库和[在线文档](https://luochenyukitsune.github.io/miku-dance-advance/)介绍**主线源码**。主线编辑器 `Mda.App.exe` 尚无对应的正式公开发行版。要使用下文的功能，请先[从源码构建](docs/development/build.md)。只做角色接入可按角色教程单独打包。
+安装版的程序名是 `Mmd.Modern.App.exe`。它使用插件清单 API 2，配套资料见[同版用户指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/index.md)和[同版插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。此版未提供 MDA 便携包或独立 SDK。其他版本请查[发布记录](https://github.com/Project-Yukiori/miku-dance-advance/releases)。
+
+旧书签返回 404 时，请改用[新文档站](https://project-yukiori.github.io/miku-dance-advance/)。本仓库和文档站介绍**主线源码**。主线编辑器 `Mda.App.exe` 尚无对应的正式公开发行版。要使用下文的功能，请先[从源码构建](docs/development/build.md)。只做角色接入可按角色教程单独打包。
 
 <a id="一眼看懂yukiori-底座两种驱动与-mda-编辑器"></a>
 <a id="给创作者mda-帮你省下哪些折腾"></a>

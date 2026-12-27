@@ -1,6 +1,6 @@
 # Yukiori 第一阶段的运行时依赖边界
 
-[#65 · 1A](https://github.com/luochenYukitsune/miku-dance-advance/issues/65) 以 `0014c5ea110381a3f5ac180a957b4826b876ef58` 为基线，范围为 Windows x64、.NET 10。下表保留第一阶段的引用和部署说明，项目与程序集名按第二阶段 2A 对照更新。独立 SDK 与发布包另行验收。
+[#65 · 1A](https://github.com/Project-Yukiori/miku-dance-advance/issues/65) 以 `0014c5ea110381a3f5ac180a957b4826b876ef58` 为基线，范围为 Windows x64、.NET 10。下表保留第一阶段的引用和部署说明，项目与程序集名按第二阶段 2A 对照更新。独立 SDK 与发布包另行验收。
 
 **无窗口求值从 `Application` 进入。** 它能到达 `Formats`、`Animation`、`Core`、`Physics`，唯一的传递 NuGet 包是 `SharpZipLib`。需要现成的物理后端时再接入 `Physics.Runtime`。两条路径均无需 `Mda.App`、`ViewOutput`、渲染器或插件宿主。`Application` 仍含编辑和工程代码，`Physics.Runtime` 仍引用 `Application`。
 

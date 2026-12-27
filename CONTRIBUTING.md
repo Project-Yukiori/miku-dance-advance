@@ -1,6 +1,6 @@
 # 参与 MikuDance Advance 开发
 
-遇到普通故障或想提建议，先在 [Issues](https://github.com/luochenYukitsune/miku-dance-advance/issues) 搜索相同现象。**怀疑存在安全漏洞时，请先读[安全说明](SECURITY.md)，不要公开复现细节。**
+遇到普通故障或想提建议，先在 [Issues](https://github.com/Project-Yukiori/miku-dance-advance/issues) 搜索相同现象。**怀疑存在安全漏洞时，请先读[安全说明](SECURITY.md)，不要公开复现细节。**
 
 ## 报告可复现的问题
 

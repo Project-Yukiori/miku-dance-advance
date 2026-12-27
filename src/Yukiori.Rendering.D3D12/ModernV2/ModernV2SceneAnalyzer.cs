@@ -1314,16 +1314,20 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         ModernV2PluginMaterialDrawData?[]? plugins)
     {
         if (group.Count < 2) return;
+        bool ActiveFace(int index)
+        {
+            var mat = scene.Materials[index];
+            return flags[index].SurfaceEnabled && mat.IndexCount > 0 && mat.Diffuse.W > 0 &&
+                mat.InferredPart == CharacterMaterialPart.Face;
+        }
+
         bool hasMain = false;
         foreach (int i in group)
         {
             if (plugins?[i] is not null || HasExplicitUserRole(flags[i], styles, i) ||
                 styles is not null && ((uint)i >= (uint)styles.StyleIds.Count || !styles.IsDefaultStyle(i)))
                 return;
-            var mat = scene.Materials[i];
-            if (flags[i].SurfaceEnabled && mat.IndexCount > 0 && mat.Diffuse.W > 0 &&
-                mat.InferredPart == CharacterMaterialPart.Face)
-                hasMain = true;
+            hasMain |= ActiveFace(i);
         }
         if (!hasMain) return;
 
@@ -1331,8 +1335,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         for (int j = 0; j < group.Count; j++)
         {
             int i = group[j];
-            if (scene.Materials[i].InferredPart == CharacterMaterialPart.Face)
-                group[kept++] = i;
+            if (ActiveFace(i)) group[kept++] = i;
         }
         group.RemoveRange(kept, group.Count - kept);
     }

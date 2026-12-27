@@ -559,6 +559,34 @@ public sealed class MaterialSemanticRoleClassificationTests
         Assert.Equal(StyleMaterialRole.Body, RenderingStyleDefinitionBase.GuessMaterialRole(materialName));
     }
 
+    [Theory]
+    [InlineData(true, true, 1, 1, 5)]
+    [InlineData(false, true, 1, 1, 10)]
+    [InlineData(true, false, 1, 1, 0)]
+    [InlineData(true, true, 0, 1, 10)]
+    [InlineData(true, true, 1, 0, 0)]
+    [InlineData(false, false, 1, 1, 5)]
+    [InlineData(true, true, 0, 0, 5)]
+    public void MainFaceBasis_UsesActiveLayersOrKeepsTheOriginalGroup(
+        bool left, bool right, float leftAlpha, float rightAlpha, float expectedX)
+    {
+        var receiver = Guid.NewGuid();
+        OriginalFrameMaterialFlags Flags(bool enabled) => new(true, true, false, SurfaceEnabled: enabled)
+            { LightReceiverObjectId = receiver };
+        SceneMaterial Layer(int start, float alpha) => new("face", start, 3, new(Vector3.One, alpha), default, default, 0)
+            { InferredPart = CharacterMaterialPart.Face, InferredRole = MaterialSemanticRole.Face };
+        SceneVertex Point(float x, float y) => new(new(x, y, 0), -Vector3.UnitZ, default);
+        var scene = new SceneSnapshot(
+            [Point(-1, -1), Point(1, -1), Point(0, 1), Point(9, -1), Point(11, -1), Point(10, 1)],
+            [0, 1, 2, 3, 4, 5], [Layer(0, leftAlpha), Layer(3, rightAlpha)]);
+        foreach (List<int> group in new List<int>[] { [0, 1], [1, 0] })
+        {
+            ModernV2SceneAnalyzer.PreferMainFace(group, scene, [Flags(left), Flags(right)], null, null);
+            Assert.Equal(expectedX == 5 ? 2 : 1, group.Count);
+            Assert.Equal(expectedX, ModernV2SceneAnalyzer.ComputeFaceBasisWorld(scene, group).Center.X);
+        }
+    }
+
     private static PmxMaterial Part(string name, int sphere = 1, int toon = 2, string alias = "",
         PmxSphereMode mode = PmxSphereMode.Multiply, PmxToonMode ramp = PmxToonMode.Common, float alpha = 1f) => new()
     {

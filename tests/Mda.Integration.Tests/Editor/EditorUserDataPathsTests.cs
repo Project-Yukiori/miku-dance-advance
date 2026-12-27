@@ -317,6 +317,64 @@ public sealed class EditorUserDataPathsTests : IAsyncDisposable
         finally { Directory.Delete(link); }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void MigrationLockContentionRechecksTheMarkerBeforeCopying(bool competingWriter, bool alreadyMigrated)
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows file sharing contract");
+        var legacy = Directory.CreateDirectory(Path.Combine(directory, "legacy")).FullName;
+        var paths = new EditorUserDataPaths(legacy, NewRoot("configured"));
+        string oldFile = Path.Combine(legacy, "editor-preview.json");
+        string target = Path.Combine(paths.ConfigDirectory, "editor-preview.json");
+        File.WriteAllText(oldFile, "{}");
+        if (alreadyMigrated) paths.Initialize();
+        string initialized = EditorUserDataPaths.InitialMarker + "Initialized=1\r\n";
+        using var gate = new FileStream(Path.Combine(paths.RootDirectory, ".mda-user-data.lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+        int retries = 0;
+        paths.Initialize(delay =>
+        {
+            Assert.True(delay > TimeSpan.Zero);
+            Assert.Equal(1, ++retries);
+            Assert.Equal(alreadyMigrated, File.Exists(target));
+            Assert.Equal(alreadyMigrated ? initialized : EditorUserDataPaths.InitialMarker, File.ReadAllText(paths.MarkerPath));
+            if (competingWriter)
+            {
+                Directory.CreateDirectory(paths.ConfigDirectory);
+                File.WriteAllText(target, "{ }");
+                File.WriteAllText(paths.MarkerPath, initialized);
+            }
+            gate.Dispose();
+        });
+        Assert.Equal(1, retries);
+        Assert.Equal("{}", File.ReadAllText(oldFile));
+        Assert.Equal(competingWriter ? "{ }" : "{}", File.ReadAllText(target));
+        Assert.Equal(initialized, File.ReadAllText(paths.MarkerPath));
+    }
+
+    [Fact]
+    public void PersistentMigrationLockStopsAndOtherFailuresDoNotRetry()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows file sharing contract");
+        var paths = new EditorUserDataPaths(Path.Combine(directory, "legacy"), NewRoot("configured"));
+        string lockPath = Path.Combine(paths.RootDirectory, ".mda-user-data.lock");
+        int retries = 0;
+        using (var gate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
+        {
+            Assert.Throws<IOException>(() => paths.Initialize(_ => Assert.InRange(++retries, 1, 16)));
+            Assert.True(retries > 0);
+            Assert.Equal(EditorUserDataPaths.InitialMarker, File.ReadAllText(paths.MarkerPath));
+            Assert.False(Directory.Exists(paths.ConfigDirectory));
+        }
+        paths.Initialize();
+        Assert.Contains("Initialized=1", File.ReadAllText(paths.MarkerPath));
+        Directory.CreateDirectory(lockPath);
+        Assert.Throws<IOException>(() => paths.Initialize(_ => Assert.Fail("A directory is not lock contention.")));
+    }
+
     private string NewRoot(string name)
     {
         string root = Path.Combine(directory, name);

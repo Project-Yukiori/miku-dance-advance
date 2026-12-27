@@ -221,6 +221,7 @@ public sealed partial class EditorProjectWorkspace
         public EditorPluginService? PluginService => workspace.PluginService;
         public EditorProjectFormat ProjectFormat => workspace.ProjectFormat;
         public IEditorRenderEngine RenderEngine => workspace.RenderEngine;
+        public PmaDocumentContext PackageContext => workspace.packageContext;
         public EditorPreferences Preferences => workspace.Preferences;
         public D3D12ViewStyleCatalog StyleCatalog => workspace.StyleCatalog;
         public Func<IProjectPhysicsBackendProvider> PhysicsProviderFactory => workspace.PhysicsProviderFactory;
@@ -330,8 +331,15 @@ public sealed partial class EditorProjectWorkspace
         public long TopUndoEntryId => workspace.history.TopUndoEntryId;
         public long TopRedoEntryId => workspace.history.TopRedoEntryId;
 
+        public void ReleaseDiscardedSessions() => workspace.history.ReleaseDiscardedSessions();
+
         public void RecordPluginHistory(PluginTransactionStep step)
-            => workspace.history.Record(step);
+        {
+            // This transaction has its own checkpoint. It supersedes any prior
+            // command's rollback right, even if this edit is later rolled back.
+            workspace.history.ReleaseDiscardedSessions();
+            workspace.history.Record(step);
+        }
 
         public void RollbackRecordedPluginHistory(WorkspaceHistoryCheckpoint checkpoint)
             => workspace.history.Rollback(checkpoint);

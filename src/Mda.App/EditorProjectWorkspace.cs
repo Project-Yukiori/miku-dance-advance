@@ -73,6 +73,7 @@ public sealed partial class EditorProjectWorkspace : IDisposable
         => EditorRenderEngineBinding.Require(RenderEngine, RenderEngine.Bind(this));
 
     private PmaLoadedProject? package;
+    private PmaDocumentContext packageContext = new();
     // Existing PMAs (including current-format saves) and PMM conversions retain their export defaults.
     // Only the default policy travels with the document. Actual output choices remain local.
     internal bool UsesAutomaticExportAaDefaults => RenderEngine is EditorModernRenderEngine
@@ -374,7 +375,8 @@ public sealed partial class EditorProjectWorkspace : IDisposable
                 CameraKeyframes = [new() { Frame = 0, Interest = new(0, 10, 0), Distance = -45, ViewAngle = 30 }]
             }, "scene.vmd");
             var candidate = new SceneProjectSession(composition, lighting, motions, PhysicsProviderFactory(),
-                new ProjectSettings { BackgroundRed = 1, BackgroundGreen = 1, BackgroundBlue = 1 }, sceneMotion: sceneMotion);
+                new ProjectSettings { BackgroundRed = 1, BackgroundGreen = 1, BackgroundBlue = 1 }, sceneMotion: sceneMotion)
+            { PackageContext = packageContext };
             if (ReferenceEquals(RenderEngine, EditorModernRenderEngine.Instance))
                 candidate.DeferVertexSkinningToRenderer = true;
             IEditorProjectMetadata? metadata;
@@ -1016,6 +1018,7 @@ public sealed partial class EditorProjectWorkspace : IDisposable
         // All schemas, renderer metadata and mapping dictionaries were prepared before old owners
         // were released. Publication only transfers complete references and does no renderer binding.
         package = loaded.Package; Session = loaded.Package.Session; OpenedPoseDrafts = drafts;
+        packageContext = Session.PackageContext;
         portableUnbackedAccessories.Clear();
         foreach (var acc in Session.Accessories)
         {
@@ -1066,6 +1069,7 @@ public sealed partial class EditorProjectWorkspace : IDisposable
         ValidateProjectMetadata(candidate.Metadata, candidate.Session);
         CloseContent();
         Session = candidate.TakeSession();
+        packageContext = Session.PackageContext;
         if (ReferenceEquals(RenderEngine, EditorModernRenderEngine.Instance))
             Session.DeferVertexSkinningToRenderer = true;
         ProjectMetadata = candidate.Metadata;
@@ -1120,6 +1124,8 @@ public sealed partial class EditorProjectWorkspace : IDisposable
 
     private sealed class HistoryHostAdapter(EditorProjectWorkspace workspace) : IWorkspaceHistoryHost
     {
+        public void ReleaseDiscardedSession(SceneProjectSession session) => workspace.ReleaseDiscardedSession(session);
+
         public void RequireNoActivePluginTransaction()
             => workspace.RequireNoActivePluginTransaction();
 
@@ -1237,6 +1243,15 @@ public sealed partial class EditorProjectWorkspace : IDisposable
         cts?.Dispose();
     }
 
+    private void ReleaseDiscardedSession(SceneProjectSession session)
+    {
+        if (session == Session || session.IsEditing || !standaloneSessions.Remove(session)) return;
+        // History already advanced. A backend cleanup failure must not undo the
+        // new edit or interrupt dirty-state publication.
+        try { session.Dispose(); }
+        catch (Exception error) { System.Diagnostics.Trace.WriteLine(error); }
+    }
+
     private void RequireCloseAllowed()
     {
         foreach (var retained in standaloneSessions)
@@ -1272,6 +1287,7 @@ public sealed partial class EditorProjectWorkspace : IDisposable
         appliedRights = null;
         OpenedPoseDrafts = EditorPoseDraftPackage.Empty;
         portableUnbackedAccessories.Clear();
+        packageContext = new();
         package = null; Session = null; MaterialBindings.Clear(); StyleGlobalParameters.Clear();
         postProcessStack.Clear();
         skyEnvironment = new SkyEnvironmentConfig(Enabled: false);

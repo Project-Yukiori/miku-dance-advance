@@ -76,6 +76,6 @@ await peer.RunAsync(cancellationToken);
 - **处理断线。** 输入结束、取消或异常导致 `RunAsync` 退出时，会话关闭。重连时重新鉴别身份、创建新桥并握手。回执过期或结果未知时，先查工作区是否已发生变化，不要换号盲目重发。
 - **释放资源。** 先释放各个桥，再停止服务。默认释放桥会关闭流。上例指定了 `leaveOpen: true`，输入、输出流由接入方关闭。
 
-实际消息序列及事件、撤销的验证见 [MCP 与 IPC 联测](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/tests/Mda.Integration.Tests/Commands/HostCommandIpcEndToEndTests.Mcp.cs)和[六域读取时序验证](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/tests/Mda.Integration.Tests/Commands/HostCommandIpcEndToEndTests.ReadCapture.cs)。
+实际消息序列及事件、撤销的验证见 [MCP 与 IPC 联测](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/tests/Mda.Integration.Tests/Commands/HostCommandIpcEndToEndTests.Mcp.cs)和[六域读取时序验证](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/tests/Mda.Integration.Tests/Commands/HostCommandIpcEndToEndTests.ReadCapture.cs)。
 
 调用端和宿主都用 C# 时，也可以直接[按顺序提交批处理命令](command-batch.md)。

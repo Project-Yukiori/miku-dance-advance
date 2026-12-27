@@ -71,6 +71,6 @@ foreach (var result in results)
 
 自动重试默认关闭。只有通过通道工厂创建客户端并把 `YukioriCommandClientOptions.MaxIdempotentRetryAttempts` 设为正数，`SubmitAsync` 才会对可重试的 `TransportClosed` 或 `ServerShuttingDown` 有限重连，沿用原命令号。批次本身不会再重试。
 
-[集成测试](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/tests/Mda.Integration.Tests/Commands/HostCommandIpcEndToEndTests.Batch.cs) 使用同一宿主的真实命令、查询、事件和历史，演示撤权、断线及切档后的处理。
+[集成测试](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/tests/Mda.Integration.Tests/Commands/HostCommandIpcEndToEndTests.Batch.cs) 使用同一宿主的真实命令、查询、事件和历史，演示撤权、断线及切档后的处理。
 
 要让外部工具按各自的授权调用命令，见[在命令宿主中接入 MCP](mcp-command-host.md)。

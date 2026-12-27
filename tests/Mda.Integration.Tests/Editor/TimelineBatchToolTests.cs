@@ -107,6 +107,54 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
     }, Token);
 
     [Fact]
+    public async Task ExplicitNavigationCanReuseAnAlreadyBoundSelection() => await session.Dispatch(() =>
+    {
+        var (window, shell, _, _) = CreateEditor();
+        try
+        {
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            var key = KeyframeAddress.Bone("hand", 15);
+            shell.Animation.SelectedKeyframes = [key];
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(7, shell.CurrentFrame);
+            Assert.Equal(0, shell.Animation.SelectedBoneIndex);
+            shell.Animation.SelectTimelineKeys([key]);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(15, shell.CurrentFrame);
+            Assert.Equal(15, shell.Workspace.Session!.CurrentFrame);
+            Assert.Equal(1, shell.Browser.SelectedBoneIndex);
+            Assert.Equal(1, shell.Animation.SelectedBoneIndex);
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
+    [Fact]
+    public async Task RegisteringActiveMorphDoesNotFollowTheBrowsersPreviousBone() => await session.Dispatch(async () =>
+    {
+        var (window, shell, _, actor) = CreateEditor();
+        try
+        {
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            shell.Animation.SelectMorph(0);
+            shell.Animation.MorphWeight = .75m;
+            await shell.Animation.RegisterKeyframeAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(7, shell.CurrentFrame);
+            Assert.Equal(0, shell.Animation.SelectedMorphIndex);
+            Assert.Null(shell.Animation.SelectedBoneIndex);
+            Assert.Equal(KeyframeAddress.Morph("smile", 7), Assert.Single(shell.Animation.SelectedKeyframes));
+            var motion = shell.Workspace.Motions.Single(value => value.ObjectId == actor).Motion;
+            Assert.Equal(.75f, Assert.Single(motion.MorphKeyframes, key => key.Frame == 7).Weight);
+            Assert.DoesNotContain(motion.BoneKeyframes, key => key.Frame == 7);
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
+    [Fact]
     public async Task PointerKeySelectionStillNavigatesToItsTrackAndFrame() => await session.Dispatch(() =>
     {
         var (window, shell, _, _) = CreateEditor();

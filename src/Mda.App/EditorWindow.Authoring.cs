@@ -512,7 +512,7 @@ public partial class EditorWindow
     private async void MoveTimelineKeys(object? sender, TimelineKeysMoveRequestedEventArgs args)
     {
         if (_shell is not { IsBusy: false } shell || args.FrameDelta == 0 || args.Selection.Count == 0) return;
-        shell.Animation.SelectTimelineKeys(args.Selection);
+        shell.Animation.SelectedKeyframes = args.Selection;
         long target = args.Selection.Min(key => (long)key.Frame) + args.FrameDelta;
         if (target < 0 || target > int.MaxValue) return;
         shell.Animation.MoveTargetFrame = (int)target;

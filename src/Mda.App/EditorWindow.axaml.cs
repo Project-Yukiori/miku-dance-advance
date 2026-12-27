@@ -129,6 +129,7 @@ public partial class EditorWindow : Window
             _shell.StyleInspector.RenderingSectionsInvalidated -= OnStyleRenderingSectionsInvalidated;
             _shell.SceneInspector.PropertyChanged -= OnDockSceneTrackChanged;
             _shell.Animation.PropertyChanged -= OnCurveSelectionChanged;
+            _shell.Animation.TimelineNavigated -= OnTimelineNavigated;
             _shell.MorphDock.Detach();
             _shell.Workspace.Changed -= OnDockWorkspaceChanged;
             _shell.Workspace.Changed -= OnRecoveryWorkspaceChanged;
@@ -166,6 +167,7 @@ public partial class EditorWindow : Window
         shell.StyleInspector.RenderingSectionsInvalidated += OnStyleRenderingSectionsInvalidated;
         shell.SceneInspector.PropertyChanged += OnDockSceneTrackChanged;
         shell.Animation.PropertyChanged += OnCurveSelectionChanged;
+        shell.Animation.TimelineNavigated += OnTimelineNavigated;
         shell.Workspace.Changed += OnDockWorkspaceChanged;
         RefreshDockContext();
         shell.Workspace.Changed += OnRecoveryWorkspaceChanged;
@@ -409,6 +411,11 @@ public partial class EditorWindow : Window
         if (_shell is null || sender is not EditorTimeline timeline) return;
         if (!timeline.IsInteractiveSelection) return;
         _shell.Animation.SelectTimelineKeys(timeline.SelectedKeyframes);
+    }
+
+    private void OnTimelineNavigated(object? sender, EventArgs args)
+    {
+        if (_shell is null || !ReferenceEquals(sender, _shell.Animation)) return;
         _shell.CurrentFrame = _shell.Animation.CurrentFrame;
         if (_shell.Animation.SelectedBoneIndex is { } bone) { _shell.Browser.HierarchyTab = 0; _shell.Browser.SelectedBoneIndex = bone; }
         else if (_shell.Animation.SelectedMorphIndex is { } morph) { _shell.Browser.HierarchyTab = 1; _shell.Browser.SelectedMorphIndex = morph; }

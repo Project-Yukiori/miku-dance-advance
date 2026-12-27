@@ -22,6 +22,32 @@ public sealed class EditorBonePickingTests : IAsyncDisposable
     private static readonly SceneCamera Camera = new(new(6, 4, -12), Vector3.Zero, Vector3.UnitY, 10, .1f, 100);
 
     [Fact]
+    public async Task LargeClientDragUsesThePresentedBonePixels() => await session.Dispatch(() =>
+    {
+        var (shell, controller, frame) = Fixture();
+        try
+        {
+            var surface = new EditorPreviewSurface(8192, 6144);
+            Assert.Equal((4096, 3072), (surface.Width, surface.Height));
+            Assert.Equal((4095, 3071), surface.ToPixel(8191, 6143));
+            Assert.Equal((-1, 3072), surface.ToPixel(-1, 6144));
+            var start = surface.ToPixel(4096, 3072);
+            var end = surface.ToPixel(4144, 3084);
+            Assert.Equal((2048, 1536), start);
+            Assert.Equal((2072, 1542), end);
+            controller.IsManipulationEnabled = true;
+            controller.DecorateFrame(frame with { Width = surface.Width, Height = surface.Height });
+            Assert.False(controller.TryBeginDrag(4096, 3072, 8192, 6144, Camera));
+            Assert.True(controller.TryBeginDrag(start.X, start.Y, surface.Width, surface.Height, Camera));
+            Assert.True(controller.MoveDrag(end.X, end.Y));
+            controller.EndPointerGesture(end.X, end.Y);
+            Assert.Equal("bone 0", Assert.Single(shell.Animation.TimelineDrafts).Name);
+            return true;
+        }
+        finally { shell.Dispose(); }
+    }, TestContext.Current.CancellationToken);
+
+    [Fact]
     public async Task RepeatedClicksCycleDrawnCentersButDraggingKeepsTheSelectedBone() => await session.Dispatch(() =>
     {
         var (shell, controller, frame) = Fixture();
@@ -132,6 +158,78 @@ public sealed class EditorBonePickingTests : IAsyncDisposable
             return true;
         }
         finally { shell.Dispose(); }
+    }, TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData(100, false, false, false)]
+    [InlineData(150, false, false, false)]
+    [InlineData(150, false, false, true)]
+    [InlineData(100, true, false, false)]
+    [InlineData(150, true, false, false)]
+    [InlineData(100, false, true, false)]
+    [InlineData(150, false, true, false)]
+    public async Task PausedPickRequiresThePresentedTimeAndCamera(int ms, bool advance, bool changeCamera, bool cancel)
+        => await session.Dispatch(() =>
+    {
+        var (shell, controller, _) = Fixture();
+        using var owned = shell;
+        var id = shell.Browser.SelectedModel!.ObjectId;
+        shell.Workspace.CommitMotion(id, new VmdMotion { ModelName = "Overlap", BoneKeyframes = [
+            new() { BoneName = "bone 0", Frame = 0, Rotation = Quaternion.Identity },
+            new() { BoneName = "bone 0", Frame = 30, Rotation = Quaternion.Identity }] });
+        shell.RefreshWorkspace(id);
+        controller.IsManipulationEnabled = true;
+        long now = 0;
+        shell.PlaybackClock = () => now;
+        shell.PlayCommand.Execute(null);
+        Assert.True(shell.IsPlaying);
+        now = System.Diagnostics.Stopwatch.Frequency * ms / 1000;
+        shell.AdvancePlaybackForFrame();
+        shell.StopPlayback();
+        var project = shell.Workspace.Session!;
+        var snapshot = project.CaptureRenderSnapshot(controller.SnapshotRequests([]));
+        var frame = new PreviewFrame(800, 600, snapshot.SourceFrame, snapshot.Scene, snapshot.Camera, snapshot.Light, snapshot.SelfShadow)
+            { ResolvedCamera = Camera, SceneInputs = snapshot.SceneInputs };
+        Assert.Equal(ms * .03, frame.SourceFrame);
+        int editFrame = (int)frame.SourceFrame;
+        Assert.Equal(editFrame, shell.CurrentFrame);
+        controller.FramePresented(controller.DecorateFrame(frame, publishPicking: false));
+        if (advance) project.AdvancePreview(1d / 120);
+        double before = project.CurrentFrame;
+        Assert.Equal(frame.SourceFrame + (advance ? .25 : 0), before);
+        bool hit = controller.TryBeginDrag(400, 300, 800, 600, changeCamera ? SceneCamera.Default : Camera);
+        Assert.Equal(!advance && !changeCamera, hit);
+        if (!hit)
+        {
+            Assert.False(controller.HasPointerGesture);
+            Assert.Equal(before, project.CurrentFrame);
+            Assert.Empty(shell.Animation.TimelineDrafts);
+            return true;
+        }
+
+        Assert.True(controller.MoveDrag(424, 306));
+        Assert.Equal(editFrame, Assert.Single(shell.Animation.DraftFrames));
+        if (cancel)
+        {
+            controller.CancelDrag();
+            Assert.Empty(shell.Animation.TimelineDrafts);
+        }
+        else
+        {
+            controller.EndPointerGesture(424, 306);
+            Assert.Equal(editFrame, Assert.Single(shell.Animation.DraftFrames));
+            shell.Animation.RegisterKeyframeCommand.Execute(null);
+            Assert.Empty(shell.Animation.TimelineDrafts);
+            bool HasEdit() => shell.Workspace.Motions.Single(m => m.ObjectId == id).Motion.BoneKeyframes
+                .Any(key => key.BoneName == "bone 0" && key.Frame == editFrame);
+            Assert.True(HasEdit());
+            shell.UndoCommand.Execute(null);
+            Assert.False(HasEdit());
+            shell.RedoCommand.Execute(null);
+            Assert.True(HasEdit());
+        }
+        Assert.Equal(editFrame, shell.CurrentFrame);
+        return true;
     }, TestContext.Current.CancellationToken);
 
     private static (EditorShellViewModel Shell, EditorBoneViewportController Controller, PreviewFrame Frame) Fixture()

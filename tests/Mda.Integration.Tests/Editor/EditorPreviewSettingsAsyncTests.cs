@@ -22,6 +22,66 @@ public sealed class EditorPreviewSettingsAsyncTests : IAsyncDisposable
     private readonly HeadlessUnitTestSession session = HeadlessTestHost.Start(QualityLoadingAppBuilder.BuildAvaloniaApp);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReadOnlyPreferenceReportsFailureAndAllowsTheNextChange(bool theme)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("This test requires Windows read-only file replacement semantics.");
+            return;
+        }
+
+        await session.Dispatch(() =>
+        {
+            Mda.Testing.EditorTestHost.RequireWorkerDirectory(
+                Environment.GetEnvironmentVariable("ModernCacheRoot"), EditorPreferences.DirectoryPath);
+            string path = EditorPreferences.DefaultPath;
+            byte[]? previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            using var shell = new EditorShellViewModel();
+            var preferences = new EditorPreferences();
+            var window = new EditorWindow(true, preferences) { DataContext = shell };
+            var viewport = window.FindControl<EditorViewportHost>("SceneViewport")!;
+            viewport.IsSuspended = true;
+            viewport.IsVisible = false;
+            try
+            {
+                window.Show();
+                preferences.Save();
+                var original = File.ReadAllBytes(path);
+                var attributes = File.GetAttributes(path);
+                void Toggle()
+                {
+                    if (theme) shell.SelectedThemeIndex = 1 - shell.SelectedThemeIndex;
+                    else shell.ShowWorldGuides = !shell.ShowWorldGuides;
+                }
+
+                File.SetAttributes(path, attributes | FileAttributes.ReadOnly);
+                try { Toggle(); }
+                finally { File.SetAttributes(path, attributes); }
+
+                Assert.Equal(original, File.ReadAllBytes(path));
+                Assert.Equal(EditorActivityState.Failed, shell.ActivityState);
+                Assert.Contains(nameof(UnauthorizedAccessException), shell.ActivityDetails);
+                Toggle();
+                Toggle();
+                var loaded = EditorPreferences.Load();
+                Assert.Equal(shell.SelectedThemeIndex, loaded.ThemeIndex);
+                Assert.Equal(shell.ShowWorldGuides, loaded.ShowWorldGuides);
+                Assert.NotEqual(original, File.ReadAllBytes(path));
+            }
+            finally
+            {
+                window.DataContext = null;
+                window.Close();
+                if (previous is null) File.Delete(path);
+                else File.WriteAllBytes(path, previous);
+            }
+            return true;
+        }, Token);
+    }
+
     [Fact]
     public async Task OpensImmediatelyWhileProbingAndAppliesNonCapabilityChangesWithoutWaiting() => await session.Dispatch(() =>
     {

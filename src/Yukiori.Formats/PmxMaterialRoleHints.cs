@@ -5,6 +5,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using Yukiori.Core;
+using Evidence = Yukiori.Formats.PmxCharacterParts.Evidence;
 
 namespace Yukiori.Formats;
 
@@ -14,13 +15,48 @@ internal sealed class PmxMaterialRoleHints
 {
     private readonly record struct ShadingKey(PmxSphereMode Mode, int Sphere, PmxToonMode Ramp, int Toon);
 
+    private readonly Evidence[] parts;
     private readonly int textureCount;
     private readonly HashSet<ShadingKey> skin = [];
     private readonly HashSet<string> clothedParts = new(StringComparer.OrdinalIgnoreCase);
 
-    public PmxMaterialRoleHints(PmxModel model)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PmxModel, Lazy<PmxMaterialRoleHints>> Cache = new();
+
+    internal static PmxMaterialRoleHints From(PmxModel model) =>
+        Cache.GetValue(model, static m => new(() => new PmxMaterialRoleHints(m))).Value;
+
+    private PmxMaterialRoleHints(PmxModel model)
     {
         textureCount = model.Textures.Count;
+        IndexShading(model);
+        parts = PmxCharacterParts.Analyze(model);
+        for (int i = 0; i < parts.Length; i++)
+            parts[i] = Resolve(model.Materials[i], parts[i]);
+    }
+
+    // Both adapters consume the same completed decision, including models without
+    // usable geometry. An absent part retains the original name-first policy in Core.
+    internal Evidence For(int index, PmxMaterial material) =>
+        parts.Length == 0 ? Resolve(material, default) : parts[index];
+
+    private Evidence Resolve(PmxMaterial material, Evidence geometry)
+    {
+        var role = geometry.Role ?? ShadingHint(material);
+        if (geometry.Part == CharacterMaterialPart.Unknown)
+            return geometry with { Role = role };
+
+        bool limb = geometry.Part is CharacterMaterialPart.Leg or CharacterMaterialPart.Foot or CharacterMaterialPart.UpperBody;
+        if (limb) role ??= MaterialSemanticClassifier.Guess(material.Name);
+
+        // Infer transparency after selecting the opaque role. A filled-in skin
+        // pair must not turn a fading ornament into an opaque draw.
+        bool followAlpha = geometry.FollowAlpha || limb || (role.HasValue &&
+            MaterialSemanticClassifier.Guess(material.Name, isTransparent: true) == MaterialSemanticRole.Translucent);
+        return geometry with { Role = role, FollowAlpha = followAlpha };
+    }
+
+    private void IndexShading(PmxModel model)
+    {
         HashSet<ShadingKey> clothing = [];
         foreach (var part in model.Materials)
         {
@@ -52,7 +88,7 @@ internal sealed class PmxMaterialRoleHints
         }
     }
 
-    public MaterialSemanticRole? For(PmxMaterial part)
+    private MaterialSemanticRole? ShadingHint(PmxMaterial part)
     {
         var label = Label(part.Name);
         // A lone 面 can also be a surface. Require corroboration in the other field.

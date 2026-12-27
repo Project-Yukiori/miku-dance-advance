@@ -255,6 +255,9 @@ public sealed partial class EditorShellViewModel : IDisposable
     {
         if (refreshing) return;
         var actor = Workspace.Motions.FirstOrDefault(value => value.ObjectId == Browser.SelectedModel?.ObjectId);
+        // A synchronous motion commit refreshes the same actor. Its active channel can
+        // differ from the browser (for example a morph selected via the animation API).
+        bool keepChannel = Animation.IsCommittingMotion && Animation.ObjectId == actor?.ObjectId;
         Animation.SetActor(actor?.ObjectId, actor?.Model, actor?.Motion, Browser.SelectedModel?.Name, actor?.Detachment);
         refreshingFrame = true;
         try
@@ -263,8 +266,11 @@ public sealed partial class EditorShellViewModel : IDisposable
             SceneInspector.CurrentFrame = CurrentFrame;
         }
         finally { refreshingFrame = false; }
-        if (Browser.HierarchyTab == 0) Animation.SelectBone(Browser.SelectedBoneIndex);
-        else Animation.SelectMorph(Browser.SelectedMorphIndex);
+        if (!keepChannel)
+        {
+            if (Browser.HierarchyTab == 0) Animation.SelectBone(Browser.SelectedBoneIndex);
+            else Animation.SelectMorph(Browser.SelectedMorphIndex);
+        }
         HierarchyTab = Browser.HierarchyTab;
         // The lighting page keeps its main-light context while ordinary object selection updates page content.
         // When a project appears while that page is already open, establish the light context then.

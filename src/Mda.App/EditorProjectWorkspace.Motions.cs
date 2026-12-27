@@ -52,7 +52,7 @@ public sealed partial class EditorProjectWorkspace
                 || !ReferenceEquals(motion.OriginalModelName, fallback.ConfirmedOriginalModelName))
             ? WithModelHeader(motion, confirmedName, fallback.ConfirmedOriginalModelName)
             : motion;
-        var asset = CaptureMotion(candidateMotion, assetName, new VmdWriteOptions { AnsiCodePage = codePage });
+        var asset = CaptureMotion(actor.Model, candidateMotion, assetName, new VmdWriteOptions { AnsiCodePage = codePage }, actor.Detachment);
         return actor with
         {
             Motion = asset?.Motion ?? candidateMotion,
@@ -74,9 +74,10 @@ public sealed partial class EditorProjectWorkspace
         Diagnostics = motion.Diagnostics
     };
 
-    internal static SceneMotionAsset? CaptureMotion(VmdMotion motion, string name, VmdWriteOptions options)
+    internal static SceneMotionAsset? CaptureMotion(PmxModel model, VmdMotion motion, string name, VmdWriteOptions options,
+        SceneMotionDetachment? detachment = null)
     {
-        try { return SceneMotionAsset.FromMotion(motion, name, options); }
+        try { return SceneMotionAsset.FromActorMotion(model, motion, name, options, detachment); }
         catch (ArgumentException error) when (error.ParamName == "header.modelName" && options.ModelNameOverride is null)
         {
             // PMX/PMM display names have no VMD's twenty-byte header restriction. Keep all authored
@@ -160,10 +161,10 @@ public sealed partial class EditorProjectWorkspace
             token.ThrowIfCancellationRequested();
             // Use an empty temporary VMD header only inside the detached recovery archive;
             // OpenRecovery restores the original unconfirmed state without truncating or rewriting the model name.
-            result[actor.ObjectId] = SceneMotionAsset.FromMotion(
-                actor.Motion,
+            result[actor.ObjectId] = SceneMotionAsset.FromActorMotion(
+                actor.Model, actor.Motion,
                 MotionAssetName(actor),
-                new VmdWriteOptions { AnsiCodePage = MotionCodePage(actor), ModelNameOverride = "" });
+                new VmdWriteOptions { AnsiCodePage = MotionCodePage(actor), ModelNameOverride = "" }, actor.Detachment);
         }
         return result;
     }
@@ -202,8 +203,8 @@ public sealed partial class EditorProjectWorkspace
         RequireNoActivePluginTransaction();
         ArgumentNullException.ThrowIfNull(modelNameOverride);
         var old = Motions.Single(actor => actor.ObjectId == objectId);
-        var asset = SceneMotionAsset.FromMotion(old.Motion, MotionAssetName(old), new()
-        { AnsiCodePage = MotionCodePage(old), ModelNameOverride = modelNameOverride });
+        var asset = SceneMotionAsset.FromActorMotion(old.Model, old.Motion, MotionAssetName(old), new()
+        { AnsiCodePage = MotionCodePage(old), ModelNameOverride = modelNameOverride }, old.Detachment);
         Edit(edit =>
         {
             int index = edit.Motions.FindIndex(actor => actor.ObjectId == objectId);

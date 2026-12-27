@@ -342,7 +342,7 @@ internal sealed class WorkspacePluginStagedTransaction : IWorkspaceTransaction
         }
 
         var motion = new VmdMotion { ModelName = asset.Model.Name };
-        var captured = EditorProjectWorkspace.CaptureMotion(motion, "motion.vmd", new());
+        var captured = EditorProjectWorkspace.CaptureMotion(asset.Model, motion, "motion.vmd", new());
         edit.Motions.Add(new SceneActorMotion(item.Id, asset.Model, captured?.Motion ?? motion, Asset: captured));
 
         sceneProjectEdited = true;

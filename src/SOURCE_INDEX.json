@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-27T07:26:37.8222477Z",
+    "generatedAtUtc":  "2026-12-27T07:51:25.2501172Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -58,15 +58,15 @@
                      "cache":  "../.dev-cache"
                  },
     "coverage":  {
-                     "expectedCsharpAndProjectFiles":  2074,
-                     "indexedCsharpAndProjectFiles":  2074,
+                     "expectedCsharpAndProjectFiles":  2075,
+                     "indexedCsharpAndProjectFiles":  2075,
                      "missing":  [
 
                                  ],
                      "extra":  [
 
                                ],
-                     "srcCsharpAndProjectFiles":  1002,
+                     "srcCsharpAndProjectFiles":  1003,
                      "testCsharpAndProjectFiles":  1053,
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
@@ -222,7 +222,7 @@
                                                    ],
                          "purpose":  "Avalonia/MVVM、视口/导入/播放/镜头/截图和当前光源/Demo编排",
                          "status":  "partial-implementation; evidence-is-scoped",
-                         "sourceAndProjectFileCount":  299,
+                         "sourceAndProjectFileCount":  300,
                          "projectReferences":  [
                                                    "src/Yukiori.Core/Yukiori.Core.csproj",
                                                    "src/Yukiori.Animation/Yukiori.Animation.csproj",
@@ -1460,6 +1460,19 @@
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
+                      "path":  "src/Mda.App/EditorAnimationViewModel.ViewportBoneDraft.cs",
+                      "project":  "Mda.App",
+                      "role":  "product",
+                      "productModule":  "GUI",
+                      "relatedProductModules":  [
+                                                    "GUI"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  3920,
+                      "sha256":  "105441e79326a17ea60881fb11ea0c07d8c5e77b2ae5f6af9fc99f6507b57bbb",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
                       "path":  "src/Mda.App/EditorAssetLibrary.cs",
                       "project":  "Mda.App",
                       "role":  "product",
@@ -1520,8 +1533,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  42651,
-                      "sha256":  "57868005977f0402f1bf4ede7fc574bdb87fbb188bc23cca538ab5d1a7af0999",
+                      "bytes":  39105,
+                      "sha256":  "badf5697585d6e3be4242c98cb054dc86f8512d3f20aa0bc5221f0db346c2c3c",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {

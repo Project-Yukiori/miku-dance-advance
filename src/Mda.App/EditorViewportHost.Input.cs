@@ -14,6 +14,10 @@ namespace Mda.App;
 
 public sealed partial class EditorViewportHost
 {
+    // Gizmos keep their projection from pointer-down through release. Camera orbit, pan
+    // and context menus still operate in unscaled client coordinates.
+    private EditorPreviewSurface gestureSurface;
+
     private Avalonia.Point ViewportPoint(int x, int y)
     {
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
@@ -46,13 +50,14 @@ public sealed partial class EditorViewportHost
                 if (GetCapture() == window) ReleaseCapture();
                 ResumePathTracingAfterInteractionIfNeeded();
             }
+            var (px, py) = gestureSurface.ToPixel(x, y);
             if (MainLightViewport?.IsDragging == true)
             {
                 if (message is 0x8 or 0x1f or 0x215 || message == 0x100 && wParam.ToInt64() == 27)
                 { CancelMainLightDrag(); return nint.Zero; }
                 if (message == 0x200)
                 {
-                    MainLightViewport.Move(new(x, y));
+                    MainLightViewport.Move(new(px, py));
                     if (!MainLightViewport.IsDragging)
                     {
                         ReleaseMainLightCapture();
@@ -62,7 +67,7 @@ public sealed partial class EditorViewportHost
                 }
                 if (message == 0x202)
                 {
-                    MainLightViewport.End(new(x, y));
+                    MainLightViewport.End(new(px, py));
                     ReleaseMainLightCapture();
                     ResumePathTracingAfterInteractionIfNeeded();
                     return nint.Zero;
@@ -75,7 +80,7 @@ public sealed partial class EditorViewportHost
                 { CancelCameraGizmoDrag(); return nint.Zero; }
                 if (message == 0x200)
                 {
-                    CameraController.MoveDrag(new(x, y));
+                    CameraController.MoveDrag(new(px, py));
                     if (!CameraController.IsDragging)
                     {
                         ReleaseCameraGizmoCapture();
@@ -85,7 +90,7 @@ public sealed partial class EditorViewportHost
                 }
                 if (message == 0x202)
                 {
-                    CameraController.EndDrag(new(x, y));
+                    CameraController.EndDrag(new(px, py));
                     ReleaseCameraGizmoCapture();
                     ResumePathTracingAfterInteractionIfNeeded();
                     return nint.Zero;
@@ -98,15 +103,23 @@ public sealed partial class EditorViewportHost
             {
                 if (dragButton == 0x204) rightClick.SuppressMenu();
                 if (dragButton != 0 || LightController?.IsDragging == true || BoneController?.HasPointerGesture == true || CameraController?.IsDragging == true) return nint.Zero;
-                if (message == 0x201 && MainLightViewport is { } main && GetClientRect(window, out var mainBounds) &&
-                    main.TryBegin(new(x, y), currentCamera, mainBounds.Right, mainBounds.Bottom))
+                bool picking = false;
+                if (message == 0x201 && GetClientRect(window, out var client)
+                    && client.Right > client.Left && client.Bottom > client.Top)
+                {
+                    gestureSurface = new(client.Right - client.Left, client.Bottom - client.Top);
+                    (px, py) = gestureSurface.ToPixel(x, y);
+                    picking = true;
+                }
+                if (picking && MainLightViewport is { } main &&
+                    main.TryBegin(new(px, py), currentCamera, gestureSurface.Width, gestureSurface.Height))
                 {
                     SetFocus(window);
                     if (!ReferenceEquals(main, MainLightViewport)) main.Cancel();
                     else if (main.IsDragging) { mainLightCaptured = true; SetCapture(window); }
                     return nint.Zero;
                 }
-                if (message == 0x201 && CameraController is { } camCtrl && GetClientRect(window, out var camBounds))
+                if (picking && CameraController is { } camCtrl)
                 {
                     long nowTick = Stopwatch.GetTimestamp();
                     bool isDoubleClick = lastLeftDownTick != 0
@@ -116,7 +129,7 @@ public sealed partial class EditorViewportHost
                     lastLeftDownTick = isDoubleClick ? 0 : nowTick;
                     lastLeftDownX = x;
                     lastLeftDownY = y;
-                    if (camCtrl.TryBeginDrag(new(x, y), currentCamera, camBounds.Right, camBounds.Bottom, isDoubleClick))
+                    if (camCtrl.TryBeginDrag(new(px, py), currentCamera, gestureSurface.Width, gestureSurface.Height, isDoubleClick))
                     {
                         SetFocus(window);
                         if (!ReferenceEquals(camCtrl, CameraController)) camCtrl.CancelDrag();
@@ -124,11 +137,11 @@ public sealed partial class EditorViewportHost
                         return nint.Zero;
                     }
                 }
-                if (message == 0x201 && GetClientRect(window, out var lightBounds)
-                    && LightController?.TryBeginDrag(x, y, lightBounds.Right, lightBounds.Bottom, currentCamera, RotateLightHandle) == true)
+                if (picking
+                    && LightController?.TryBeginDrag(px, py, gestureSurface.Width, gestureSurface.Height, currentCamera, RotateLightHandle) == true)
                 { SetFocus(window); if (LightController.IsDragging) SetCapture(window); return nint.Zero; }
-                if (message == 0x201 && GetClientRect(window, out var boneBounds)
-                    && BoneController?.TryBeginDrag(x, y, boneBounds.Right, boneBounds.Bottom, currentCamera,
+                if (picking
+                    && BoneController?.TryBeginDrag(px, py, gestureSurface.Width, gestureSurface.Height, currentCamera,
                         extendSelection: (wParam.ToInt64() & (0x4 | 0x8)) != 0) == true)
                 { SetFocus(window); if (BoneController.HasPointerGesture) SetCapture(window); return nint.Zero; }
                 SetFocus(window);
@@ -137,18 +150,18 @@ public sealed partial class EditorViewportHost
                 dragButton = message; pointerX = x; pointerY = y; SetCapture(window); return nint.Zero;
             }
             if (message == 0x200 && LightController?.IsDragging == true)
-            { LightController.MoveDrag(x, y); return nint.Zero; }
+            { LightController.MoveDrag(px, py); return nint.Zero; }
             if (message == 0x200 && BoneController?.HasPointerGesture == true)
             {
                 long input = InteractionDiagnostics.IsEnabled
                     ? EditorInteractionTrace.BeginInput("pointer.move", unchecked((long)(uint)GetMessageTime())) : 0;
                 using var moveMeasure = InteractionDiagnostics.Measure("pointer.move-handler", input);
-                BoneController.MoveDrag(x, y); return nint.Zero;
+                BoneController.MoveDrag(px, py); return nint.Zero;
             }
             if (message == 0x202 && LightController?.IsDragging == true)
-            { LightController.MoveDrag(x, y); LightController.EndDrag(); ReleaseCapture(); ResumePathTracingAfterInteractionIfNeeded(); return nint.Zero; }
+            { LightController.MoveDrag(px, py); LightController.EndDrag(); ReleaseCapture(); ResumePathTracingAfterInteractionIfNeeded(); return nint.Zero; }
             if (message == 0x202 && BoneController?.HasPointerGesture == true)
-            { EditorInteractionTrace.BeginInput("pointer.release"); BoneController.EndPointerGesture(x, y); ReleaseCapture(); ResumePathTracingAfterInteractionIfNeeded(); return nint.Zero; }
+            { EditorInteractionTrace.BeginInput("pointer.release"); BoneController.EndPointerGesture(px, py); ReleaseCapture(); ResumePathTracingAfterInteractionIfNeeded(); return nint.Zero; }
             if ((message is 0x8 or 0x1f or 0x215 || message == 0x100 && wParam.ToInt64() == 27) && LightController?.IsDragging == true)
             {
                 LightController.CancelDrag();

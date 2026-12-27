@@ -159,6 +159,7 @@ public sealed partial class SceneAnimationSession
         ArgumentNullException.ThrowIfNull(binding.Model); ArgumentNullException.ThrowIfNull(binding.Motion);
         if (binding.Asset is { } asset && !ReferenceEquals(binding.Motion, asset.Motion))
             throw new ArgumentException("A persistent motion must be the motion parsed from its captured asset.");
+        binding.Asset?.ValidateBinding(binding.Model);
         var snapshot = item.Source.Surface.Snapshot; var model = binding.Model;
         if (model.Vertices.Count != snapshot.Vertices.Length || model.Faces.Count * 3L != snapshot.Indices.Length || model.Materials.Count != snapshot.Materials.Count)
             throw new ArgumentException("The bound PMX must match the static source topology.");

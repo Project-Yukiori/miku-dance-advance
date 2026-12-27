@@ -135,6 +135,7 @@ public static class SceneAnimationProjectStore
             throw new InvalidOperationException("The layout or lights changed after this animation session was created; rebuild the session before saving.");
         if (state.Motions.Any(binding => binding.Asset is null || !ReferenceEquals(binding.Motion, binding.Asset.Motion)))
             throw new NotSupportedException("Saving requires each bound motion's captured SceneMotionAsset; an unrelated file path cannot represent an in-memory motion.");
+        foreach (var actor in state.Motions) actor.Asset!.ValidateBinding(actor.Model);
         IEnumerable<SceneMotionAsset> capturedAssets = state.Motions.Select(binding => binding.Asset!);
         if (state.SceneMotion is { } capturedScene) capturedAssets = capturedAssets.Append(capturedScene);
         var unique = capturedAssets.DistinctBy(asset => asset.Sha256).ToArray();
@@ -320,7 +321,8 @@ public static class SceneAnimationProjectStore
             try
             {
                 RequireManagedDirectory(parent, create: false);
-                var asset = SceneMotionAsset.Load(sourcePath, cancellationToken, new() { AnsiCodePage = key.Item2, NameOverrides = ReadProfile(item) });
+                var asset = SceneMotionAsset.LoadCore(sourcePath, cancellationToken,
+                    new() { AnsiCodePage = key.Item2, NameOverrides = ReadProfile(item) }, allowProjectNames: item is MotionData);
                 if (asset.Sha256 != item.Sha256) throw new InvalidDataException("Copied VMD does not match its saved SHA256.");
                 if (countedHashes.Add(item.Sha256)) total += asset.Length;
                 parsedTotal += asset.Length;

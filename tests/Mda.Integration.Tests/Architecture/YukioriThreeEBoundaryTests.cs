@@ -112,6 +112,7 @@ public sealed class YukioriThreeEBoundaryTests
         "SceneAnimationSession.SharedBoundary.cs",
         "SceneAnimationSession.SharedPhysics.cs",
         "SceneModelShadingPolicy.cs",
+        "ProjectMotionNames.cs",
         "SceneMotionAsset.cs",
         "SceneMotionDetachment.cs",
         "SceneObjectMaterialInputs.cs",

@@ -9,7 +9,7 @@ using Yukiori.Formats;
 
 namespace Yukiori.Application;
 
-/// <summary>A validated VMD snapshot retained independently of its source file.</summary>
+/// <summary>A validated motion snapshot retained independently of its source file.</summary>
 public sealed class SceneMotionAsset
 {
     public const int MaxBytes = 64 * 1024 * 1024;
@@ -53,8 +53,45 @@ public sealed class SceneMotionAsset
         return FromOwnedBytes(bytes, baseName, VmdNameCompatibility.CreateReadOptions(motion, options));
     }
 
+    /// <summary>Only bound actor channels may use the project-only long name representation.
+    /// External VMD import and export continue to use the ordinary reader and writer.</summary>
+    public static SceneMotionAsset FromActorMotion(PmxModel model, VmdMotion motion, string name, VmdWriteOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(options);
+        try { return FromMotion(motion, name, options); }
+        catch (ArgumentException error) when (error.ParamName?.EndsWith(".name", StringComparison.Ordinal) == true)
+        {
+            var bytes = ProjectMotionNames.Write(motion, options);
+            var asset = FromOwnedBytes(bytes, ValidateName(name), VmdNameCompatibility.CreateReadOptions(motion, options), true);
+            if (!ProjectMotionNames.MatchesModel(asset.Motion, model)) throw;
+            return asset;
+        }
+    }
+
+    /// <summary>Reads a project history blob against the target actor, without permitting a rebind.</summary>
+    public static SceneMotionAsset FromActorBytes(PmxModel model, ReadOnlySpan<byte> bytes, string name, VmdReadOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(options);
+        ValidateLength(bytes.Length);
+        var asset = FromOwnedBytes(bytes.ToArray(), ValidateName(name), options, true);
+        asset.ValidateBinding(model);
+        return asset;
+    }
+
+    internal void ValidateBinding(PmxModel model)
+    {
+        if (ProjectMotionNames.IsNative(bytes) && !ProjectMotionNames.MatchesModel(Motion, model))
+            throw new InvalidDataException("Extended motion names must bind to unique channels of the target model.");
+    }
+
     /// <summary>Reads a fully qualified VMD path once without modifying its source.</summary>
     public static SceneMotionAsset Load(string fullyQualifiedPath, CancellationToken cancellationToken = default, VmdReadOptions? options = null)
+        => LoadCore(fullyQualifiedPath, cancellationToken, options, allowProjectNames: false);
+
+    internal static SceneMotionAsset LoadCore(string fullyQualifiedPath, CancellationToken cancellationToken,
+        VmdReadOptions? options, bool allowProjectNames)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fullyQualifiedPath);
         if (!Path.IsPathFullyQualified(fullyQualifiedPath))
@@ -84,7 +121,7 @@ public sealed class SceneMotionAsset
         byte[] ownedBytes = snapshot.ToArray();
         ValidateLength(ownedBytes.Length);
         cancellationToken.ThrowIfCancellationRequested();
-        SceneMotionAsset asset = FromOwnedBytes(ownedBytes, name, options ?? new());
+        SceneMotionAsset asset = FromOwnedBytes(ownedBytes, name, options ?? new(), allowProjectNames);
         cancellationToken.ThrowIfCancellationRequested();
         return asset;
     }
@@ -93,10 +130,12 @@ public sealed class SceneMotionAsset
     internal SceneMotionAsset WithName(string name)
         => new(bytes, ValidateName(name), Sha256, Motion, AnsiCodePage);
 
-    private static SceneMotionAsset FromOwnedBytes(byte[] bytes, string name, VmdReadOptions options)
+    private static SceneMotionAsset FromOwnedBytes(byte[] bytes, string name, VmdReadOptions options, bool allowProjectNames = false)
     {
         using var input = new MemoryStream(bytes, writable: false);
-        VmdMotion motion = VmdReader.Read(input, options);
+        VmdMotion motion = allowProjectNames && ProjectMotionNames.IsNative(bytes)
+            ? ProjectMotionNames.Read(bytes, options)
+            : VmdReader.Read(input, options);
         string sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
         return new(bytes, name, sha256, motion, options.AnsiCodePage);
     }

@@ -236,7 +236,7 @@ public static class EditorProjectInterchange
             bool headerFailed = false;
             try
             {
-                motion = SceneMotionAsset.FromMotion(prepared.Motion, $"pmm-{prepared.Source.Index}.vmd",
+                motion = SceneMotionAsset.FromActorMotion(prepared.Model, prepared.Motion, $"pmm-{prepared.Source.Index}.vmd",
                     new() { AnsiCodePage = plan.Document.AnsiCodePage, ModelNameOverride = headerOverride });
             }
             catch (ArgumentException error) when (error.ParamName == "header.modelName" && headerOverride is null)

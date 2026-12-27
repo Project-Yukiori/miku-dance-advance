@@ -97,7 +97,8 @@ internal sealed class EditorClassicPassInputs
         }
 
         var light = frame.Light;
-        var direction = light?.Direction ?? frame.Scene.Surface.Snapshot.LightDirection;
+        // PMM stores the outgoing projection direction. The surface stores the vector toward the light.
+        var direction = light?.Direction ?? -frame.Scene.Surface.Snapshot.LightDirection;
         var ambient = light?.Color ?? frame.Scene.Surface.Profile.LightAmbient;
         OriginalSelfShadowOptions? shadow = null;
         bool effectFrame = selfShadow && (frame.SelfShadow?.Mode ?? (frame.Scene.Options?.SelfShadow is null ? 0 : 1)) != 0;

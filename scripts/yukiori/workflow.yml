@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Yukiori
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'MDA main SHA (blank for latest successful build)'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    outputs:
+      digest: ${{ steps.project.outputs.digest }}
+      source: ${{ steps.project.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: project
+        shell: pwsh
+        env:
+          SOURCE_SHA: ${{ inputs.source }}
+          ACTION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'prepare' || 'check' }}
+        run: python -I -B -X utf8 .github/sync.py $env:ACTION "$env:RUNNER_TEMP/kit"
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: ${{ runner.temp }}/kit/global.json
+      - name: Build SDK and run isolated consumer
+        shell: pwsh
+        run: |
+          $dep = "$env:RUNNER_TEMP/sharpziplib.1.4.2.nupkg"
+          Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/sharpziplib/1.4.2/sharpziplib.1.4.2.nupkg -OutFile $dep
+          python -I -B -X utf8 "$env:RUNNER_TEMP/kit/standalone.py" "$env:RUNNER_TEMP/demo" $dep
+
+      - name: Build engine, bridges and independent host, then run non-device tests
+        shell: pwsh
+        run: |
+          $zigRoot = "$env:RUNNER_TEMP/zig"
+          python -m pip install --disable-pip-version-check --target $zigRoot ziglang==0.16.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B -X utf8 "$env:RUNNER_TEMP/kit/build.py" "$env:RUNNER_TEMP/engine" --zig "$zigRoot/ziglang/zig.exe" --test
+
+  sync:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: yukiori-main
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Rebuild manifest from approved blobs and push only the verified tree
+        env:
+          SOURCE_SHA: ${{ needs.verify.outputs.source }}
+          VERIFIED: ${{ needs.verify.outputs.digest }}
+        run: python3 -I -B -X utf8 .github/sync.py publish "$RUNNER_TEMP/kit"

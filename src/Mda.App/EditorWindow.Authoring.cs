@@ -74,14 +74,13 @@ public partial class EditorWindow
     {
         var viewport = this.FindControl<EditorViewportHost>("SceneViewport")!;
         double scaling = TopLevel.GetTopLevel(viewport)?.RenderScaling ?? 1;
-        int width = Math.Clamp((int)Math.Ceiling(viewport.Bounds.Width * scaling),
-            EditorPreviewCapabilities.MinDisplayDimension, EditorPreviewCapabilities.MaxDisplayDimension);
-        int height = Math.Clamp((int)Math.Ceiling(viewport.Bounds.Height * scaling),
-            EditorPreviewCapabilities.MinDisplayDimension, EditorPreviewCapabilities.MaxDisplayDimension);
+        var surface = new EditorPreviewSurface(
+            Math.Max(EditorPreviewCapabilities.MinDisplayDimension, (int)Math.Ceiling(viewport.Bounds.Width * scaling)),
+            Math.Max(EditorPreviewCapabilities.MinDisplayDimension, (int)Math.Ceiling(viewport.Bounds.Height * scaling)));
         ulong? budget = viewport.AdapterLuid != 0
             ? EditorPreviewCapabilities.QueryLocalVideoMemoryBudget(viewport.AdapterLuid, viewport.IsWarp)
             : null;
-        return new(viewport.AdapterName, viewport.IsWarp, width, height, viewport.Statistics, budget);
+        return new(viewport.AdapterName, viewport.IsWarp, surface.Width, surface.Height, viewport.Statistics, budget);
     }
 
     private async Task OpenPreviewSettingsAsync(Window owner)
@@ -516,7 +515,7 @@ public partial class EditorWindow
     private async void MoveTimelineKeys(object? sender, TimelineKeysMoveRequestedEventArgs args)
     {
         if (_shell is not { IsBusy: false } shell || args.FrameDelta == 0 || args.Selection.Count == 0) return;
-        shell.Animation.SelectTimelineKeys(args.Selection);
+        shell.Animation.SelectedKeyframes = args.Selection;
         long target = args.Selection.Min(key => (long)key.Frame) + args.FrameDelta;
         if (target < 0 || target > int.MaxValue) return;
         shell.Animation.MoveTargetFrame = (int)target;

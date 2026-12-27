@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-27T05:29:04.8976314Z",
+    "generatedAtUtc":  "2026-12-27T05:49:47.2426353Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -30529,8 +30529,8 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  47883,
-                                "sha256":  "6db5d47b40d95489e9aee326f03ef911aa0086e40ab306208dc29eb5287f77a4"
+                                "bytes":  48068,
+                                "sha256":  "990f72f28f3e07c85d854fe9cedfa56180d6dca88a1155645a4a55fb69e3b9bd"
                             },
                             {
                                 "path":  "scripts/probes/EditorStartupAnimationProbe.cs",

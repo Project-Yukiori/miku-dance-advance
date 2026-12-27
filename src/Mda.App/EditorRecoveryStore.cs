@@ -300,14 +300,7 @@ public sealed class EditorRecoveryStore
             // Atomic metadata publication is the commit point. Cancellation thereafter cannot undo it.
             committedCheckpoint = preparedCheckpoint;
             // The current session's recovery history is retained until the new checkpoint commits.
-            foreach (var old in plan.CurrentCheckpoints)
-            {
-                EnsureSafePath(old.PackagePath);
-                string oldMetadata = Path.ChangeExtension(old.PackagePath, ".json");
-                EnsureSafePath(oldMetadata);
-                File.Delete(oldMetadata);
-                File.Delete(old.PackagePath);
-            }
+            foreach (var old in plan.CurrentCheckpoints) DeleteCheckpointPair(old);
         }
         catch (Exception error) { failure = error; }
         finally
@@ -499,13 +492,7 @@ public sealed class EditorRecoveryStore
             .ThenBy(x => x.SessionId).ThenBy(x => x.CheckpointId))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            EnsureOwnedCheckpointPaths(old, out string oldMetadata);
-            // Never delete metadata first: a denied package deletion must leave a valid pair.
-            File.Delete(old.PackagePath);
-            EnsureSafePath(oldMetadata);
-            // If this fails, keep the orphan metadata as evidence and abort publication. The
-            // next scan conservatively rejects that session; it must not guess who removed a PMA.
-            File.Delete(oldMetadata);
+            DeleteCheckpointPair(old);
         }
         // Count bytes actually removed, not just the planned reclaim. Failed cleanup cannot fund
         // a new checkpoint or make repeated saves silently exceed the persistent byte budget.
@@ -527,6 +514,16 @@ public sealed class EditorRecoveryStore
                 && current.CreatedUtc == old.CreatedUtc && current.PackageSizeBytes == old.PackageSizeBytes
                 && string.Equals(current.Sha256, old.Sha256, StringComparison.OrdinalIgnoreCase))))
             throw new InvalidDataException("The clean recovery checkpoints changed before retention cleanup.");
+    }
+
+    private void DeleteCheckpointPair(EditorRecoveryCheckpoint checkpoint)
+    {
+        EnsureOwnedCheckpointPaths(checkpoint, out string metadata);
+        // A blocked package must remain discoverable for a later retention pass.
+        File.Delete(checkpoint.PackagePath);
+        // If this fails, retain orphan metadata as evidence and stop cleanup.
+        EnsureSafePath(metadata);
+        File.Delete(metadata);
     }
 
     private void EnsureOwnedCheckpointPaths(EditorRecoveryCheckpoint point, out string metadataPath)

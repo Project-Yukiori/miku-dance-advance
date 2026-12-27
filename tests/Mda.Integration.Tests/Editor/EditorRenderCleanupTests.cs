@@ -112,6 +112,87 @@ public sealed class EditorRenderCleanupTests : IAsyncDisposable
             return true;
         }, Token);
 
+    [Theory]
+    [InlineData("single")]
+    [InlineData("double")]
+    [InlineData("close")]
+    [InlineData("competing")]
+    [InlineData("retry")]
+    [InlineData("preinstalled")]
+    public async Task PluginOpeningTransfersOnlyOneHostAndCompletesCleanup(string scenario)
+        => await session.Dispatch(async () =>
+        {
+            Mda.Testing.EditorTestHost.RequireWorkerDirectory(
+                Environment.GetEnvironmentVariable("ModernCacheRoot"), EditorPreferences.DirectoryPath);
+            using var files = new Fixture();
+            var window = new EditorWindow(true, new EditorPreferences()) { DataContext = new EditorShellViewModel() };
+            var viewport = window.FindControl<EditorViewportHost>("SceneViewport")!;
+            viewport.IsSuspended = true;
+            viewport.IsVisible = false;
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+            window.Show();
+
+            EditorPluginService Create(string name) => new(files.PathFor(name), files.PathFor(name + ".json"),
+                new PluginHostInfo(new Version(0, 2, 0), 3, "en"));
+            await using var candidate = Create("candidate");
+            await using var other = Create("other");
+            var gate = (SemaphoreSlim)typeof(EditorPluginService).GetField("gate", Hidden)!.GetValue(candidate)!;
+            int creations = 0;
+            var dialogs = new List<EditorPluginService>();
+            Task Open(CancellationToken token) => window.OpenPluginsAsync(
+                () => ++creations == 1 ? candidate : other,
+                host => { dialogs.Add(host); return Task.CompletedTask; }, token);
+            async Task Close()
+            {
+                window.Close();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            }
+
+            try
+            {
+                if (scenario == "preinstalled") window.AttachPlugins(other);
+                if (scenario == "retry")
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Open(new CancellationToken(true)));
+                await gate.WaitAsync(Token);
+                Task first;
+                try
+                {
+                    first = Open(Token);
+                    if (scenario == "double") await Open(Token);
+                    if (scenario == "competing") window.AttachPlugins(other);
+                    if (scenario == "close") await Close();
+                }
+                finally { gate.Release(); }
+                await first.WaitAsync(TimeSpan.FromSeconds(10), Token);
+                Assert.Equal(scenario switch { "retry" => 2, "preinstalled" => 0, _ => 1 }, creations);
+
+                if (scenario is "close" or "competing" or "retry")
+                {
+                    Assert.Equal(1, gate.CurrentCount);
+                    await Assert.ThrowsAsync<ObjectDisposedException>(() => candidate.InitializeAsync(Token));
+                }
+                if (scenario is "close" or "competing") Assert.Empty(dialogs);
+                else Assert.Same(window.Plugins, Assert.Single(dialogs));
+
+                if (scenario != "close")
+                {
+                    var owner = scenario is "competing" or "retry" or "preinstalled" ? other : candidate;
+                    Assert.Same(owner, window.Plugins);
+                    await owner.InitializeAsync(Token);
+                    await Close();
+                    await Assert.ThrowsAsync<ObjectDisposedException>(() => owner.InitializeAsync(Token));
+                }
+                Assert.Null(window.Plugins);
+            }
+            finally
+            {
+                if (window.IsVisible) await Close();
+                await window.ReleasePluginsAsync();
+            }
+            return true;
+        }, Token);
+
     private const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Instance;
 
     [Fact]

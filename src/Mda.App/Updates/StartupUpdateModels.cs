@@ -23,7 +23,7 @@ public sealed record StartupUpdateOptions
 
 public static class StartupUpdateConfiguration
 {
-    public const string GitHubRepository = "luochenYukitsune/miku-dance-advance";
+    public const string GitHubRepository = "Project-Yukiori/miku-dance-advance";
 
     public static Uri GitHubReleasesApiEndpoint { get; } =
         new($"https://api.github.com/repos/{GitHubRepository}/releases?per_page=5");

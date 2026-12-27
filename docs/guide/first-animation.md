@@ -13,7 +13,7 @@ title: 第一段动画
 
 ## 先确认你打开的是哪个程序
 
-- **`Mmd.Modern.App.exe`** 来自 [v0.7.1-dev 预发行安装包](https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.7.1-dev)。请转到[安装版的第一段动画](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)，菜单和本页可能不同。
+- **`Mmd.Modern.App.exe`** 来自 [v0.7.1-dev 预发行安装包](https://github.com/Project-Yukiori/miku-dance-advance/releases/tag/v0.7.1-dev)。请转到[安装版的第一段动画](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)，菜单和本页可能不同。
 - **`Mda.App.exe`** 是本页使用的主线程序。如果还没有，请在 Windows x64 上按[构建指南](../development/build.md)准备编辑器、FFmpeg 和 ffprobe。下载源码压缩包后还需要编译。
 
 <a id="2-在硬盘里准备好素材"></a>

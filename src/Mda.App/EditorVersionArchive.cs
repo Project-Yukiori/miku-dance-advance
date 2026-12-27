@@ -123,7 +123,7 @@ internal sealed class EditorVersionArchive(ProjectHistoryStore store, EditorProj
             if (!store.VerifyBlobIntegrity(entry.BlobSha256, entry.ByteLength, token))
                 throw new InvalidDataException("Invalid version motion content.");
             byte[] bytes = store.ReadBlobBytes(entry.BlobSha256, token);
-            changes.Add(actor.ObjectId, SceneMotionAsset.FromBytes(bytes, name, new() { AnsiCodePage = codePage }));
+            changes.Add(actor.ObjectId, SceneMotionAsset.FromActorBytes(actor.Model, bytes, name, new() { AnsiCodePage = codePage }));
         }
 
         if (changes.Count == 0) return;

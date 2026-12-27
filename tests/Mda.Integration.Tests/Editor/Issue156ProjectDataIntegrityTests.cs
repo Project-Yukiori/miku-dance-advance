@@ -208,12 +208,35 @@ public sealed class Issue156ProjectDataIntegrityTests : IAsyncDisposable
                 ModelName = "ShortModel",
                 BoneKeyframes = [new VmdBoneKeyframe { BoneName = "BoneNameExceedingFifteenBytesLimit", Frame = 3, Translation = Vector3.One, Rotation = Quaternion.Identity }]
             });
+            var boundSave = await window.SaveRecoveryCheckpointAsync();
+            Assert.Equal(EditorAutoSaveStatus.Saved, boundSave!.Status);
+            var boundCheckpoint = Assert.IsType<EditorRecoveryCheckpoint>(boundSave.Checkpoint);
+            byte[] checkpointBytes = await File.ReadAllBytesAsync(boundCheckpoint.PackagePath, Token);
+
+            // An unbound name cannot use the native representation. Keep the last valid checkpoint.
+            shell.Workspace.CommitMotion(actorId, new VmdMotion
+            {
+                ModelName = "ShortModel",
+                BoneKeyframes =
+                [
+                    new() { BoneName = "root", Frame = 3, Translation = Vector3.One, Rotation = Quaternion.Identity },
+                    new() { BoneName = "MissingBoneExceedingFifteenBytes", Frame = 4, Translation = Vector3.One, Rotation = Quaternion.Identity }
+                ]
+            });
             var failedSave = await window.SaveRecoveryCheckpointAsync();
             Assert.NotNull(failedSave);
             Assert.Equal(EditorAutoSaveStatus.Failed, failedSave!.Status);
             Assert.IsType<NotSupportedException>(failedSave.Error);
             Assert.True(File.Exists(validCheckpoint.PackagePath));
             Assert.Contains("VMD", shell.OperationStatus, StringComparison.OrdinalIgnoreCase);
+
+            Assert.Equal(checkpointBytes, await File.ReadAllBytesAsync(boundCheckpoint.PackagePath, Token));
+            using var restored = new EditorProjectWorkspace { PackageCacheDirectory = Path.Combine(dir, "restore-cache") };
+            _ = restored.OpenRecovery(boundCheckpoint, Token);
+            var key = Assert.Single(Assert.Single(restored.Motions).Motion.BoneKeyframes);
+            Assert.Equal("BoneNameExceedingFifteenBytesLimit", key.BoneName);
+            Assert.Equal(3u, key.Frame);
+            Assert.Equal(Vector3.One, key.Translation);
 
             // Fix the motion and confirm autosave resumes
             shell.Workspace.CommitMotion(actorId, new VmdMotion

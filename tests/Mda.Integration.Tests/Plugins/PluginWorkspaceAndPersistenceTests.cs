@@ -1992,12 +1992,10 @@ public sealed class PluginWorkspaceAndPersistenceTests : IDisposable
         Assert.Contains(reloaded.Motion.MorphKeyframes, k => k.MorphName == "smile" && k.Frame == 15);
     }
 
-    [Fact]
-    public async Task TransientNullAsset_PreservesAnsiCodePageAssetNameAndConfirmedHeader_AcrossRecoveryUndoRedoAndSetMotionHeader()
+    private async Task<(IWorkspaceService Api, Guid ActorId)> AddCp936ActorAsync(EditorProjectWorkspace ws, bool bindLongBone)
     {
-        using var ws = CreateHeadlessWorkspace();
         string longModelName = new('x', 22);
-        string pmxPath = WriteTestPmx("transient_null.pmx", modelNameOverride: longModelName, extraBoneNames: ["VeryLongBoneName_16B"]);
+        string pmxPath = WriteTestPmx("motion-936.pmx", modelNameOverride: longModelName, extraBoneNames: bindLongBone ? ["VeryLongBoneName_16B"] : []);
         var api = ws.CreateScopedWorkspaceService(MakeScope("com.example.p2", PluginCapabilities.All));
 
         var addResult = await api.EditAsync("Add long-named model", async tx =>
@@ -2012,11 +2010,58 @@ public sealed class PluginWorkspaceAndPersistenceTests : IDisposable
             "custom-936.vmd",
             new VmdWriteOptions { AnsiCodePage = 936 });
         ws.BindMotion(actorId, gbkAsset);
+        return (api, actorId);
+    }
 
-        // P2: introduce a >15-byte bone name so CaptureMotion returns null -> Asset becomes null
+    [Fact]
+    public async Task BoundLongBone_PreservesCp936AssetAndConfirmedHeaderAcrossSaveAndReopen()
+    {
+        using var ws = CreateHeadlessWorkspace();
+        var (api, actorId) = await AddCp936ActorAsync(ws, bindLongBone: true);
         var overlongBoneResult = await api.EditAsync("Register >15B bone", tx =>
         {
             tx.RegisterBoneKeyframes(actorId, [new BoneKeyframeData("VeryLongBoneName_16B", 1, new Vector3(0f, 1f, 0f), Quaternion.Identity)]);
+            return ValueTask.CompletedTask;
+        }, Token);
+        Assert.True(overlongBoneResult.Succeeded, overlongBoneResult.ErrorMessage);
+
+        Assert.Empty(ws.GetMotionHeaderRequirements());
+        Assert.Empty(ws.GetMotionPersistenceErrors());
+        Check(Assert.Single(ws.Motions));
+        Assert.True(ws.Undo());
+        Assert.Empty(Assert.Single(ws.Motions).Motion.BoneKeyframes);
+        Assert.True(ws.Redo());
+        Check(Assert.Single(ws.Motions));
+        string path = Path.Combine(_directory, "bound-long.pma");
+        ws.Save(path, Token);
+        using var reopened = CreateHeadlessWorkspace();
+        reopened.Open(path, Token);
+        Check(Assert.Single(reopened.Motions));
+
+        static void Check(SceneActorMotion actor)
+        {
+            Assert.Null(actor.BindingMetadata);
+            Assert.NotNull(actor.Asset);
+            Assert.Equal(936, actor.Asset.AnsiCodePage);
+            Assert.Equal("custom-936.vmd", actor.Asset.Name);
+            Assert.Equal("简体中文", actor.Motion.ModelName);
+            var key = Assert.Single(actor.Motion.BoneKeyframes);
+            Assert.Equal("VeryLongBoneName_16B", key.BoneName);
+            Assert.Equal(1u, key.Frame);
+            Assert.Equal(Vector3.UnitY, key.Translation);
+        }
+    }
+
+    [Fact]
+    public async Task TransientNullAsset_PreservesAnsiCodePageAssetNameAndConfirmedHeader_AcrossRecoveryUndoRedoAndSetMotionHeader()
+    {
+        using var ws = CreateHeadlessWorkspace();
+        var (api, actorId) = await AddCp936ActorAsync(ws, bindLongBone: false);
+        // Only bound extended names can be captured. Keep a playable root alongside the missing channel.
+        var overlongBoneResult = await api.EditAsync("Register >15B bone", tx =>
+        {
+            tx.RegisterBoneKeyframes(actorId, [new BoneKeyframeData("VeryLongBoneName_16B", 1, Vector3.UnitY, Quaternion.Identity),
+                new BoneKeyframeData("root", 2, Vector3.UnitX, Quaternion.Identity)]);
             return ValueTask.CompletedTask;
         }, Token);
         Assert.True(overlongBoneResult.Succeeded, overlongBoneResult.ErrorMessage);

@@ -101,6 +101,53 @@ public sealed class FfmpegAudioTests
         Assert.Empty(Directory.GetFiles(directory, "*.pcm"));
     }
 
+    [Fact]
+    public async Task ValidationDeadlineKeepsMuxButPrivateAudioCleanupRemainsRetryable()
+    {
+        string? ffmpeg = Environment.GetEnvironmentVariable("MMD_FFMPEG_PATH");
+        string? ffprobe = Environment.GetEnvironmentVariable("MMD_FFPROBE_PATH");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(ffmpeg) || string.IsNullOrWhiteSpace(ffprobe), "Set the explicit FFmpeg tool paths.");
+        string directory = Directory.CreateDirectory(Path.Combine(Environment.GetEnvironmentVariable("MMD_FFMPEG_ARTIFACTS")
+            ?? Path.GetTempPath(), Guid.NewGuid().ToString("N"))).FullName;
+        var plan = new OfflineFramePlan(16, 16, new(30), 0, 2);
+        var options = new FfmpegOutputOptions(Path.Combine(directory, "audio.avi"), VideoEncoder.RawVideo)
+            { AudioInput = Input(new short[800]) };
+        var tools = new FfmpegToolchain(ffmpeg!, ffprobe!);
+        FileStream? held = null;
+        await using var sink = new FfmpegFrameSink(tools, options)
+        {
+            BeforeValidationForTesting = deadline =>
+            {
+                string pcm = Assert.Single(Directory.GetFiles(directory, "*.pcm"));
+                if (OperatingSystem.IsWindows()) held = File.OpenRead(pcm);
+                deadline.Cancel();
+            }
+        };
+        await sink.BeginAsync(new(plan), Token);
+        for (long i = 0; i < plan.FrameCount; i++)
+        {
+            using var frame = new FrameBufferLease(16, 16, 64, new byte[1024]);
+            await sink.WriteAsync(plan.GetSample(i), frame, Token);
+        }
+        string retained;
+        try
+        {
+            var error = await Assert.ThrowsAsync<TimeoutException>(() => sink.CompleteAsync(Token).AsTask());
+            retained = Assert.IsType<string>(error.Data["FfmpegUnverifiedPath"]);
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Contains(Assert.IsAssignableFrom<IReadOnlyList<Exception>>(error.Data["FfmpegCleanupErrors"]), e => e is IOException);
+                await Assert.ThrowsAnyAsync<IOException>(() => sink.AbortAsync(error, Token).AsTask());
+            }
+        }
+        finally { held?.Dispose(); }
+        await sink.DisposeAsync();
+        Assert.Equal(retained, Assert.Single(Directory.GetFiles(directory)));
+        var validation = await tools.ValidateAsync(retained, plan, options, Token);
+        Assert.True(validation.Decoded);
+        Assert.True(validation.Audio?.Decoded);
+    }
+
     private static SceneAudioExportInput Input(short[] data, long offset = 0, int sampleRate = 8000)
         => new(new(Guid.NewGuid(), SceneMediaKind.Audio, SceneMediaAsset.FromBytes(Wave(data, sampleRate), "owned.wav"), offset, true));
 

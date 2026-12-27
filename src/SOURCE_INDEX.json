@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-26T06:06:40.7163114Z",
+    "generatedAtUtc":  "2026-12-27T03:14:56.6268929Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -13490,8 +13490,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  15999,
-                      "sha256":  "b5b1bbb453382c040947cd200c229b537e4bf2dce05d46146b8381d5ff3d8ae2",
+                      "bytes":  17834,
+                      "sha256":  "f1e3a5a0e324bffeff08f038efecd821282681e502838720867a0fecb1a43a67",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13503,8 +13503,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  13393,
-                      "sha256":  "aa0e66b21141bbce7d6103590f0360d04c3cbee28dd7f34548295662bb8f548f",
+                      "bytes":  13937,
+                      "sha256":  "f0b4c77776292cc691990cd08e57d7fea077a94fc8ac6b4bbc01d48bb1a2f4e3",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -29331,8 +29331,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  8339,
-                      "sha256":  "37a3abade1fe798e5c76202279fcafe6920ac2bfa331ba6b8ed29ec0aea90e08",
+                      "bytes":  10791,
+                      "sha256":  "c4588a607e40b89ed6ad6b51f412c81f19a4133da663c45b223b640e927638a1",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -29370,8 +29370,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  23769,
-                      "sha256":  "dc05be16c0632dac8883deb6011ef48227e570dbeb485a14d8233532b61ca6bd",
+                      "bytes":  28730,
+                      "sha256":  "7e735cd8f401ee016bbf92b7fcb52dc4490af3d8ac27b06bd8519ba6409991a1",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -31276,8 +31276,8 @@
                                 "project":  "Yukiori.ViewOutput.FFmpeg",
                                 "role":  "product",
                                 "productModule":  "视图模块",
-                                "bytes":  2738,
-                                "sha256":  "01321d5eaaae50caa880cf0b3e8afe8ee5c7a50aae05e991b9c25ceda8ef55ac"
+                                "bytes":  3337,
+                                "sha256":  "d52206eb25bd280be8cb54a93570f935c77b36d5932a3ae97e2c59f76134b95e"
                             },
                             {
                                 "path":  "src/Yukiori.ViewOutput/packages.lock.json",

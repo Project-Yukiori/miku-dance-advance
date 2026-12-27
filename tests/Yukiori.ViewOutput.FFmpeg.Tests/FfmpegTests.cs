@@ -346,6 +346,94 @@ public sealed class FfmpegTests
         Assert.InRange(sink.Validation.DurationSeconds, 40.0 / 30.0 - 0.0001, 40.0 / 30.0 + 0.0001);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidationTimeoutLeavesOnlyUnverifiedVideoAcrossRepeatedCleanup(bool existing)
+    {
+        var tools = Tools();
+        string directory = Directory.CreateDirectory(Path.Combine(ArtifactDirectory(), Guid.NewGuid().ToString("N"))).FullName;
+        string path = Path.Combine(directory, "output.avi");
+        byte[] original = [1, 2, 3];
+        if (existing) await File.WriteAllBytesAsync(path, original, Token);
+        var plan = new OfflineFramePlan(16, 16, new(30), 0, 0);
+        var options = new FfmpegOutputOptions(path, VideoEncoder.RawVideo);
+        string? previous = null;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            var sink = new FfmpegFrameSink(tools, options) { BeforeValidationForTesting = deadline => deadline.Cancel() };
+            await using (sink)
+            {
+                await sink.BeginAsync(new(plan), Token);
+                using var frame = new FrameBufferLease(16, 16, 64, new byte[1024]);
+                await sink.WriteAsync(plan.GetSample(0), frame, Token);
+                var error = await Assert.ThrowsAsync<TimeoutException>(() => sink.CompleteAsync(Token).AsTask());
+                Assert.IsAssignableFrom<OperationCanceledException>(error.InnerException);
+                Assert.Null(sink.Validation);
+                string retained = Assert.IsType<string>(error.Data["FfmpegUnverifiedPath"]);
+                Assert.Equal(directory, Path.GetDirectoryName(retained));
+                Assert.EndsWith(".partial", retained);
+                Assert.Contains(retained, error.Message);
+                Assert.NotEqual(previous, retained);
+                await sink.AbortAsync(error, Token);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => sink.CompleteAsync(Token).AsTask());
+                await sink.DisposeAsync();
+                Assert.True(File.Exists(retained));
+                Assert.True((await tools.ValidateAsync(retained, plan, options, Token)).Decoded);
+                if (previous is not null) Assert.True(File.Exists(previous));
+                previous = retained;
+            }
+            if (existing) Assert.Equal(original, await File.ReadAllBytesAsync(path, Token));
+            else Assert.False(File.Exists(path));
+            Assert.Equal(attempt + 1, Directory.GetFiles(directory, "*.partial").Length);
+        }
+    }
+
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("corrupt")]
+    [InlineData("missing")]
+    public async Task ValidationFailureOrCallerCancellationNeverRetainsUnverifiedVideo(string condition)
+    {
+        var tools = Tools();
+        string directory = Directory.CreateDirectory(Path.Combine(ArtifactDirectory(), Guid.NewGuid().ToString("N"))).FullName;
+        string path = Path.Combine(directory, "output.avi");
+        byte[] original = [4, 5, 6];
+        await File.WriteAllBytesAsync(path, original, Token);
+        var plan = new OfflineFramePlan(16, 16, new(30), 0, 0);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        await using var sink = new FfmpegFrameSink(tools, new(path, VideoEncoder.RawVideo))
+        {
+            BeforeValidationForTesting = deadline =>
+            {
+                string partial = Assert.Single(Directory.GetFiles(directory, "*.partial"));
+                if (condition == "cancel") { caller.Cancel(); deadline.Cancel(); }
+                else if (condition == "missing") { File.Delete(partial); deadline.Cancel(); }
+                else File.WriteAllBytes(partial, [0]);
+            }
+        };
+        await sink.BeginAsync(new(plan), Token);
+        using var frame = new FrameBufferLease(16, 16, 64, new byte[1024]);
+        await sink.WriteAsync(plan.GetSample(0), frame, Token);
+        var error = await Record.ExceptionAsync(() => sink.CompleteAsync(caller.Token).AsTask());
+        if (condition == "cancel") Assert.IsAssignableFrom<OperationCanceledException>(error);
+        else if (condition == "missing") Assert.IsType<TimeoutException>(error);
+        else Assert.IsType<FfmpegException>(error);
+        Assert.Null(error!.Data["FfmpegUnverifiedPath"]);
+        Assert.Null(sink.Validation);
+        Assert.Equal(original, await File.ReadAllBytesAsync(path, Token));
+        Assert.Single(Directory.GetFiles(directory));
+    }
+
+    [Fact]
+    public void ValidationBudgetIncludesEncodedDurationAndCapsExtremeFrameIntervals()
+    {
+        var options = new FfmpegOutputOptions("video.avi", VideoEncoder.RawVideo) { Timeout = TimeSpan.FromSeconds(7) };
+        Assert.Equal(TimeSpan.FromSeconds(8), options.ValidationTimeout(new(16, 16, new(30), 7, 36)));
+        Assert.Equal(TimeSpan.FromMilliseconds(8001), options.ValidationTimeout(new(16, 16, new(30000, 1001), 0, 30, includeEndFrame: false)));
+        Assert.Equal(TimeSpan.FromHours(24), options.ValidationTimeout(new(16, 16, new(1, 1_000_000), 0, 0)));
+    }
+
     private static FfmpegToolchain Tools()
     {
         string? ffmpeg = Environment.GetEnvironmentVariable("MMD_FFMPEG_PATH"), probe = Environment.GetEnvironmentVariable("MMD_FFPROBE_PATH");

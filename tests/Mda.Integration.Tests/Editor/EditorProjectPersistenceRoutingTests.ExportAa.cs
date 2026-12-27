@@ -28,7 +28,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
 
     [Fact]
     public async Task AutomaticExportAa_FollowsNewDocumentAndStageRatherThanLastMachineChoice()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -99,7 +99,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
 
     [Fact]
     public async Task AutomaticExportAa_ClassicCopyOpensWithoutModernExtensionAndRoundTrips()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var modern = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("modern-cache") };
@@ -123,7 +123,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
 
     [Fact]
     public async Task AutomaticExportAa_OutputControlSeparatesOffAndExplicit4XFromAutomaticAfterReload()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -174,7 +174,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
     [InlineData(1, FrameAntialiasing.Off)]
     [InlineData(2, FrameAntialiasing.Smaa1X)]
     public async Task AutomaticExportAa_ExplicitSettingsAndOlderSnapshotsStayExplicit(int index, FrameAntialiasing? expected)
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -198,7 +198,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
 
     [Fact]
     public async Task AutomaticExportAa_HonorsSpatialSamplingMemoryAndCopyFromPreview()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -226,7 +226,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
     [Fact]
     [Trait("Category", "Gpu")]
     public async Task AutomaticExportAa_DefaultPngPreservesSubpixelCoverageAndExplicitOffDoesNot()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();

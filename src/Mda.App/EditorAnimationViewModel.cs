@@ -141,6 +141,8 @@ public sealed partial class EditorAnimationViewModel : INotifyPropertyChanged
     public Action<string>? ReportStatus { get; set; }
     public event PropertyChangedEventHandler? PropertyChanged;
     public event EventHandler? PoseDraftChanged;
+    internal event EventHandler? TimelineNavigated;
+    internal bool IsCommittingMotion { get; private set; }
 
     public ICommand RegisterKeyframeCommand { get; }
     public ICommand DeleteKeyframesCommand { get; }
@@ -399,6 +401,7 @@ public sealed partial class EditorAnimationViewModel : INotifyPropertyChanged
             if (index >= 0) SelectMorph(index);
         }
         if (address.Frame <= int.MaxValue) CurrentFrame = (int)address.Frame;
+        TimelineNavigated?.Invoke(this, EventArgs.Empty);
     }
 
     public Task RegisterKeyframeAsync() => RegisterAsync(bonesOnly: false);
@@ -526,11 +529,12 @@ public sealed partial class EditorAnimationViewModel : INotifyPropertyChanged
                 RegistrationHistory = customRegistrationHistory is not null
                     ? customRegistrationHistory(actor)
                     : registerBones is { } boneRegistration ? CreateRegistrationHistory(actor, boneRegistration) : null;
+                IsCommittingMotion = true;
                 CommitMotion(actor, candidate);
                 if (revision == contextRevision) SetActor(actor, model, candidate, actorDisplayName, detachment);
                 RegistrationHistory?.Invoke(false);
             }
-            finally { preservingRegisterDrafts = false; RegistrationHistory = null; }
+            finally { IsCommittingMotion = false; preservingRegisterDrafts = false; RegistrationHistory = null; }
             if (objectId == actor) SelectedKeyframes = selection;
             SetStatus(success);
             return true;

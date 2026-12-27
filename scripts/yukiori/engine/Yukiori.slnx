@@ -1,0 +1,26 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Solution>
+  <Project Path="src/Yukiori.Animation/Yukiori.Animation.csproj" />
+  <Project Path="src/Yukiori.Application/Yukiori.Application.csproj" />
+  <Project Path="src/Yukiori.Core/Yukiori.Core.csproj" />
+  <Project Path="src/Yukiori.Formats/Yukiori.Formats.csproj" />
+  <Project Path="src/Yukiori.Physics/Yukiori.Physics.csproj" />
+  <Project Path="src/Yukiori.Physics.Bepu/Yukiori.Physics.Bepu.csproj" />
+  <Project Path="src/Yukiori.Physics.Bullet/Yukiori.Physics.Bullet.csproj" />
+  <Project Path="src/Yukiori.Physics.Runtime/Yukiori.Physics.Runtime.csproj" />
+  <Project Path="src/Yukiori.Plugins/Yukiori.Plugins.csproj" />
+  <Project Path="src/Yukiori.Plugins.Contracts/Yukiori.Plugins.Contracts.csproj" />
+  <Project Path="src/Yukiori.Rendering.D3D12/Yukiori.Rendering.D3D12.csproj" />
+  <Project Path="src/Yukiori.ViewOutput/Yukiori.ViewOutput.csproj" />
+  <Project Path="src/Yukiori.ViewOutput.D3D12/Yukiori.ViewOutput.D3D12.csproj" />
+  <Project Path="src/Yukiori.ViewOutput.FFmpeg/Yukiori.ViewOutput.FFmpeg.csproj" />
+  <Project Path="tests/Yukiori.Application.Tests/Yukiori.Application.Tests.csproj" />
+  <Project Path="tests/Yukiori.Formats.Tests/Yukiori.Formats.Tests.csproj" />
+  <Project Path="tests/Yukiori.PluginFixture/Yukiori.PluginFixture.csproj" />
+  <Project Path="tests/Yukiori.PluginFixture.PrivateDependency/Yukiori.PluginFixture.PrivateDependency.csproj" />
+  <Project Path="tests/Yukiori.Plugins.Tests/Yukiori.Plugins.Tests.csproj" />
+  <Project Path="tests/Yukiori.ViewOutput.FFmpeg.Tests/Yukiori.ViewOutput.FFmpeg.Tests.csproj" />
+  <Project Path="tests/Yukiori.ViewOutput.Tests/Yukiori.ViewOutput.Tests.csproj" />
+  <Project Path="examples/Mda.HelloPlugin/Mda.HelloPlugin.csproj" />
+  <Project Path="examples/Mda.ShowcasePlugin/Mda.ShowcasePlugin.csproj" />
+</Solution>

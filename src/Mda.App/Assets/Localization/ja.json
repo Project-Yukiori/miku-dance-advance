@@ -1394,6 +1394,7 @@
   "Mda.Text.Classic.Import.EffectsPrompt": "このプロジェクトの EMM を選ぶか、モデルとアクセサリに付属するエフェクトだけを使います。",
   "Mda.Text.Classic.Import.EffectsTitle": "従来のエフェクト設定",
   "Mda.Text.Classic.Import.ImplicitEffects": "付属エフェクトのみ使う",
+  "Mda.Text.Texture.DecodedBudgetExceeded": "モデルのテクスチャのデコード後の合計ピクセルバイト数が上限を超えています。",
   "Mda.Text.Classic.Resources.BudgetExceeded": "選択した MMD のトゥーンテクスチャが、ファイルサイズまたは展開後データの読み込み容量上限を超えています。",
   "Mda.Text.Classic.Resources.InvalidEmbeddedImage": "MMD 内蔵テクスチャが破損しているか、未対応の形式です：{0}",
   "Mda.Text.Classic.Resources.InvalidEmbeddedSize": "MMD 内蔵テクスチャのデータ長（バイト数）が無効です：{0}",

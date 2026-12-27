@@ -64,6 +64,17 @@ public sealed class PmdWriterTests
             bytes[index + 1] = 0x90;
         }
         var read = PmdReader.Read(new MemoryStream(bytes));
+        var again = PmdReader.Read(new MemoryStream(bytes));
+        Assert.Equal(again.Materials[0].GetHashCode(), read.Materials[0].GetHashCode());
+        Assert.Equal(again.Bones[0].GetHashCode(), read.Bones[0].GetHashCode());
+        Assert.Contains(again.Materials[0], new HashSet<ModelMaterial> { read.Materials[0] });
+        Assert.Contains(again.Bones[0], new HashSet<ModelBone> { read.Bones[0] });
+        Assert.Equal(read.Materials[0], read.Materials[1]);
+        Assert.Equal(read.Bones[0], read.Bones[1]);
+        Assert.Equal(read.Materials[0] with { Texture = "edited" }, read.Materials[1] with { Texture = "edited" });
+        Assert.Equal(read.Bones[0] with { Name = "edited" }, read.Bones[1] with { Name = "edited" });
+        Assert.NotEqual(read.Materials[0], read.Materials[1] with { Texture = "edited" });
+        Assert.NotEqual(read.Bones[0], read.Bones[1] with { Name = "edited" });
         var reordered = read with { Materials = [read.Materials[1], read.Materials[0]], Bones = [read.Bones[1], read.Bones[0]] };
         var encoded = PmdWriter.ToBytes(reordered);
         Assert.Equal(0x81, encoded[texture]);

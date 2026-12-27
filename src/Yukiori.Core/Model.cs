@@ -16,6 +16,13 @@ public sealed record ModelMaterial(Vector4 Diffuse, Vector3 Specular, Vector3 Am
     public byte ToonIndex { get; init; } = 255;
     public byte EdgeFlag { get; init; }
     internal PmdSpelling? OriginalTexture { get; init; }
+
+    // Byte spelling is serialization metadata, not part of the material value.
+    private (Vector4, Vector3, Vector3, float, string, int, int, byte, byte) Value =>
+        (Diffuse, Specular, Ambient, Shininess, Texture, StartIndex, IndexCount, ToonIndex, EdgeFlag);
+
+    public bool Equals(ModelMaterial? other) => other is not null && Value.Equals(other.Value);
+    public override int GetHashCode() => Value.GetHashCode();
 }
 public sealed record ModelBone(string Name, int Parent, Vector3 Position)
 {
@@ -24,6 +31,13 @@ public sealed record ModelBone(string Name, int Parent, Vector3 Position)
     public byte Type { get; init; }
     public ushort IkParent { get; init; }
     public string EnglishName { get; init; } = "";
+
+    // Compare the authored bone independently of the PMD spelling retained for round trips.
+    private (string, int, Vector3, int, byte, ushort, string) Value =>
+        (Name, Parent, Position, TailIndex, Type, IkParent, EnglishName);
+
+    public bool Equals(ModelBone? other) => other is not null && Value.Equals(other.Value);
+    public override int GetHashCode() => Value.GetHashCode();
 }
 public sealed record PmdModel(string Name, ModelVertex[] Vertices, ushort[] Indices, ModelMaterial[] Materials, ModelBone[] Bones, long UnparsedTailBytes)
 {

@@ -72,6 +72,10 @@ internal static class EditorTextureProbe
         Save("rle24.tga", Tga(24, 2, true));
         Equal("rle24.tga", Opaque(Pattern), "TGA 24-bit RLE raw packet");
         byte[] opaqueTga = Tga(32, 2, false); opaqueTga[17] = 32;
+        Save("mixed.tga", opaqueTga);
+        Equal("mixed.tga", Pattern, "TGA zero attribute bits preserve mixed alpha");
+        // RGBX promotion only applies when all fourth bytes are zero and the image has color.
+        for (int i = 18 + 3; i < opaqueTga.Length; i += 4) opaqueTga[i] = 0;
         Save("opaque.tga", opaqueTga);
         Equal("opaque.tga", Opaque(Pattern), "TGA unused fourth byte remains opaque");
         byte[] grayHeader = Tga(24, 2, false)[..18]; grayHeader[2] = 3; grayHeader[16] = 8;

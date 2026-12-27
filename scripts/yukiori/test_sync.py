@@ -61,7 +61,7 @@ class Metadata(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, json.dumps({"source": head, "run": "11"}).encode())
 
         with (
-            patch.dict(os.environ, env),
+            patch.object(os, "environ", env),
             patch.object(sys, "argv", ["sync.py", "publish", "unused"]),
             patch.object(subprocess, "run", side_effect=git),
             patch("http.client.HTTPSConnection") as connect,

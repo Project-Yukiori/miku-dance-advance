@@ -52,6 +52,10 @@ MDA 负责时间轴、工程和撤销。在自己的应用里，你可以[收到
 - 给 MDA 增加功能，从[插件开发](development/plugins.md)和[打包第一个插件](development/plugins/quickstart.md)开始。主线使用清单 API 3 与 `Yukiori.Plugins.Contracts` 4.0.0。安装版插件请先看[迁移与排错](development/plugins/migration-and-troubleshooting.md)。
 - 按扩展目标查阅[工程与事件](development/plugins/workspace-and-storage.md)、[菜单与面板](development/plugins/ui-and-menus.md)、[D3D12 渲染](development/plugins/rendering-d3d12.md)或[格式与导出](development/plugins/io-and-export.md)。
 
+## 反馈与贡献
+
+报告普通问题或提交改动，请看[贡献指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/CONTRIBUTING.md)。涉及安全漏洞时，请先查看[安全说明](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/SECURITY.md)。
+
 ## 特别鸣谢与许可
 
 特别鸣谢浅忆QanYi（[LyaQanYi (浅忆QanYi)](https://github.com/LyaQanYi)）为本项目提供技术支持。

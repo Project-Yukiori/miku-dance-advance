@@ -6,6 +6,7 @@
 
 using System.Numerics;
 using Yukiori.Animation;
+using Yukiori.Application.MotionEditing;
 using Yukiori.Formats;
 
 namespace Yukiori.Application;
@@ -16,17 +17,20 @@ public static class MmdBoneMotionAdapter
     public static MotionClip Convert(VmdMotion motion)
     {
         ArgumentNullException.ThrowIfNull(motion);
-        BoneTrack Track(IGrouping<string,VmdBoneKeyframe> group)
+        var records = motion.BoneKeyframes;
+        BoneTrack Track(IGrouping<string, int> group)
         {
             // Original import overwrites an existing frame in file order. Every bone starts at rest on frame zero.
             var keys=new Dictionary<uint,BoneKeyframe> { [0]=new(0,Vector3.Zero,Quaternion.Identity,BoneCurves.Linear) };
-            foreach(var key in group)
+            foreach (int index in group)
             {
-                keys[key.Frame]=new(key.Frame,key.Translation,key.Rotation,DecodeBoneCurves(key.Interpolation));
+                var key = records[index];
+                keys[key.Frame] = new(key.Frame, key.Translation, key.Rotation, DecodeBoneCurves(key, index));
             }
             return new(group.Key,keys.Values);
         }
-        return new(motion.BoneKeyframes.GroupBy(k=>k.BoneName,StringComparer.Ordinal).Select(Track),SegmentCurveOwnership.Next);
+        var groups = Enumerable.Range(0, records.Count).GroupBy(i => records[i].BoneName, StringComparer.Ordinal);
+        return new(groups.Select(Track), SegmentCurveOwnership.Next);
     }
 
     // VmdBoneKeyframe snapshots the table on assignment. Keep the shared default read-only.
@@ -49,18 +53,23 @@ public static class MmdBoneMotionAdapter
 
     // Public VMD 64-byte bone interpolation layout: four 16-byte slices where slice c (0=X, 1=Y, 2=Z, 3=Rotation)
     // begins on channel c, placing its cubic Bezier controls (x1, y1, x2, y2) at offsets 16*c + {0, 4, 8, 12} in [0, 127].
-    private static BoneCurves DecodeBoneCurves(IReadOnlyList<byte> interpolation)
+    private static BoneCurves DecodeBoneCurves(VmdBoneKeyframe key, int recordIndex)
     {
-        const float ControlScale = 127f;
-        BezierCurve ReadChannel(int channel)
+        float ReadControl(BoneInterpolationChannel channel, int offset, string coordinate)
         {
-            int sliceStart = channel * 16;
-            return new(
-                interpolation[sliceStart] / ControlScale,
-                interpolation[sliceStart + 4] / ControlScale,
-                interpolation[sliceStart + 8] / ControlScale,
-                interpolation[sliceStart + 12] / ControlScale);
+            int index = (int)channel * 16 + offset;
+            byte value = key.Interpolation[index];
+            if (value > 127)
+                throw new ArgumentOutOfRangeException($"bones[{recordIndex}].interpolation[{index}]", value,
+                    $"VMD bone frame {key.Frame}, {channel}.{coordinate} must be in [0, 127].");
+            return value / 127f;
         }
-        return new(ReadChannel(0), ReadChannel(1), ReadChannel(2), ReadChannel(3));
+
+        BezierCurve ReadChannel(BoneInterpolationChannel channel) => new(
+            ReadControl(channel, 0, "x1"), ReadControl(channel, 4, "y1"),
+            ReadControl(channel, 8, "x2"), ReadControl(channel, 12, "y2"));
+
+        return new(ReadChannel(BoneInterpolationChannel.X), ReadChannel(BoneInterpolationChannel.Y),
+            ReadChannel(BoneInterpolationChannel.Z), ReadChannel(BoneInterpolationChannel.Rotation));
     }
 }

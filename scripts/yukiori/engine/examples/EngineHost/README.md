@@ -4,7 +4,9 @@
 
 ## 从源码开始
 
-使用根目录指定的 .NET SDK。以下为 PowerShell 示例。若要用 Bullet，先按根目录构建说明生成刚体桥，确保构建宿主时可找到 mmd_bullet.dll。也可以在构建前设置进程环境变量 BulletNativeLibrary，指向自己从相同源码构建的动态库绝对路径。
+已用根目录 build.py 构建的读者可直接跳到下方「回归验证」，使用那次构建的 DLL。单独构建宿主时，用根目录指定的 .NET SDK，在同一个 PowerShell 会话运行以下命令。纯托管模式可运行 animation、bepu 和 plugin。修改宿主、插件或引擎源码后，先重新构建，再用 --no-build 运行。
+
+若要用 Bullet，先按根目录构建说明生成刚体桥，确保构建宿主时可找到 mmd_bullet.dll。也可以在构建前设置进程环境变量 BulletNativeLibrary，指向自己从相同源码构建的动态库绝对路径。
 
 ```powershell
 $project = 'examples/EngineHost/EngineHost.csproj'
@@ -13,6 +15,11 @@ dotnet build $project -c Release --no-restore
 dotnet run --project $project -c Release --no-build -- animation
 dotnet run --project $project -c Release --no-build -- bepu
 dotnet run --project $project -c Release --no-build -- plugin
+```
+
+仅在对应的 Release 目录已有同源刚体桥时运行以下命令。
+
+```powershell
 dotnet run --project $project -c Release --no-build -- bullet
 ```
 
@@ -22,7 +29,7 @@ dotnet run --project $project -c Release --no-build -- bullet
 
 ## 离屏渲染与编码
 
-Windows x64 需支持 D3D12 的硬件和 DXC。将同版本 dxcompiler.dll、dxil.dll 与 dxc.exe 放在一起。视频另需可信的外置 FFmpeg 和 FFprobe，FFmpeg 需支持 libx264。按各自许可获取，以下变量填入本机工具的绝对路径。
+Windows x64 需支持 D3D12 的硬件和 DXC。将同版本 dxcompiler.dll、dxil.dll 与 dxc.exe 放在一起。视频另需可信的外置 FFmpeg 和 FFprobe，FFmpeg 需支持 libx264。按各自许可获取，以下命令沿用本页单独构建的 $project。请确认工具版本与路径。仅渲染时省去 FFmpeg、FFprobe 变量和 video 命令，每次运行都使用新目录。
 
 ```powershell
 $env:MMD_DXC_PATH = (Get-Command dxc.exe).Source
@@ -39,9 +46,30 @@ render 用 CurrentSample 的形变顶点、固定索引和红色材质构造 Mod
 
 用 Python 3 运行 check.py。默认只跑动画、Bepu 和插件。按可用能力追加参数，指定的能力失败会返回非零。完整模式还比较红色像素行、检查已有视频保持原字节，并以短一字节的首帧验证拒绝发布。两次预期异常的诊断会保留在输出中。
 
+按实际构建方式二选一。另开终端时请重新设置对应的变量，切勿混用两次构建的输出。
+
+**使用根目录 build.py 的输出**，将 $env:ModernCacheRoot 设为当时传给脚本的绝对目录，再运行
+
 ```powershell
+$dll = Join-Path $env:ModernCacheRoot 'bin/EngineHost/Release/net10.0/EngineHost.dll'
+```
+
+**使用本页单独构建的输出**，在相同构建环境运行
+
+```powershell
+$project = 'examples/EngineHost/EngineHost.csproj'
 $dll = dotnet msbuild $project -p:Configuration=Release -getProperty:TargetPath
+```
+
+先执行托管检查。
+
+```powershell
 python -B examples/EngineHost/check.py $dll
+```
+
+完整检查需要刚体桥、硬件渲染和编码器。按上节设置 $env:MMD_DXC_PATH、$ffmpeg 和 $ffprobe。无刚体桥时省去 --bullet，未配置编码器时省去 --video 及其两个参数。每次检查都重新生成目录名。
+
+```powershell
 $check = Join-Path $PWD ("check-" + [guid]::NewGuid())
 python -B examples/EngineHost/check.py $dll --bullet --render $check --video $ffmpeg $ffprobe
 ```

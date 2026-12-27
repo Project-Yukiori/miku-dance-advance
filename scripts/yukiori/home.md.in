@@ -11,7 +11,7 @@
     $env:ModernCacheRoot = Join-Path (Split-Path -Parent $PWD.Path) 'yukiori-build'
     python -I -B -X utf8 build.py $env:ModernCacheRoot --zig (Get-Command zig.exe).Source --test
 
-[构建脚本](scripts/yukiori/engine/build.py) 从源码编译刚体、软体和 MikkTSpace 桥，再锁定还原并构建 [Yukiori.slnx](scripts/yukiori/engine/Yukiori.slnx) 的 14 个库、测试工程和插件样例，另建[最小宿主](scripts/yukiori/engine/examples/EngineHost/README.md)。修改 src 后可重复同一命令重建。只要托管库时，在新的输出目录省去 --zig 和 --test。离线还原可加 --config 指向含有全部锁定依赖的 NuGet 配置。
+[构建脚本](scripts/yukiori/engine/build.py) 从源码编译刚体、软体和 MikkTSpace 桥，再锁定还原并构建 [Yukiori.slnx](scripts/yukiori/engine/Yukiori.slnx) 的 14 个库、测试工程和插件样例，另建[最小宿主](scripts/yukiori/engine/examples/EngineHost/README.md)。修改 src 后可重复同一命令重建。只构建托管项目时可省去 --zig 及其路径和 --test，无需安装 Zig。切换构建方式时，请把 $env:ModernCacheRoot 指向新的独立目录。离线还原可加 --config 指向含有全部锁定依赖的 NuGet 配置。
 
 | 想做的事 | 推荐入口 |
 | --- | --- |
@@ -33,7 +33,7 @@
     Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/sharpziplib/1.4.2/sharpziplib.1.4.2.nupkg -OutFile ../sharpziplib.1.4.2.nupkg
     python -X utf8 -B standalone.py ../demo-run ../sharpziplib.1.4.2.nupkg
 
-demo-run 必须尚不存在。脚本离线锁定还原和构建五个库，将本地包和原始依赖放入 feed，在 outside 中仅引用 Yukiori.Application 1.0.0，用空缓存还原并在独立进程运行。检查输出中 P01–P09、H01–H06、C01、C02 和 result.json。最后故意改变运行副本许可，预期 CONTROL 20，脚本会恢复该文件。失败时核对 SDK、来源摘要和原包，换新输出目录重试，不改锁或覆盖已有版本。
+重跑时请把 ../demo-run 换为尚不存在的目录。复用原包前核对上列摘要。自有项目切换到同版本的新本地包时，请给新 feed 使用独立的空包缓存。脚本离线锁定还原和构建五个库，将本地包和原始依赖放入 feed，在 outside 中仅引用 Yukiori.Application 1.0.0，用空缓存还原并在独立进程运行。检查输出中 P01–P09、H01–H06、C01、C02 和 result.json。最后故意改变运行副本许可，预期 CONTROL 20，脚本会恢复该文件。失败时核对 SDK、来源摘要和原包，换新输出目录重试，不改锁或覆盖已有版本。
 
 ## 接入应用
 

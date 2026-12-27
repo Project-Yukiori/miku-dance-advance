@@ -25,16 +25,18 @@ public sealed partial class EditorClassicToonPackageTests
     [InlineData(4)]
     public void MissingCommonToonUsesDefaultSlotAndWritesCanonicalSeparateIndex(int width)
     {
-        byte[] Encode(PmxToonMode mode, int index)
+        byte[] Encode(PmxToonMode mode, int index, bool flip = false)
         {
             var model = Model([Material(mode, index), Material(PmxToonMode.Common, 4), Material(PmxToonMode.Separate, 0)]);
             var header = new PmxHeader
             {
-                Version = 2, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 0,
+                Version = flip ? 2.1f : 2f, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 0,
                 VertexIndexSize = 1, TextureIndexSize = width, MaterialIndexSize = 1, BoneIndexSize = 1,
                 MorphIndexSize = 1, RigidBodyIndexSize = 1
             };
-            return PmxWriter.ToBytes(PmxModelCloner.CloneWith(model, header: header));
+            return PmxWriter.ToBytes(PmxModelCloner.CloneWith(model, header: header, morphs: flip
+                ? [new PmxMorph { Name = "flip", EnglishName = "", ControlPanel = 1, Type = PmxMorphType.Flip }]
+                : null));
         }
 
         var bytes = Encode(PmxToonMode.Common, 0);
@@ -54,6 +56,13 @@ public sealed partial class EditorClassicToonPackageTests
                 Assert.Throws<PmxFormatException>(() => PmxWriter.ToBytes(control));
             }
         }
+
+        // A 2.0 layout can contain both a missing common toon and a 2.1 morph.
+        var mixed = Encode(PmxToonMode.Common, 0, flip: true)[..^4];
+        System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(mixed.AsSpan(4), 2f);
+        mixed[offset] = 0xff;
+        var upgraded = PmxReader.Read(new MemoryStream(mixed));
+        Assert.Equal(Encode(PmxToonMode.Separate, -1, flip: true), PmxWriter.ToBytes(upgraded));
 
         bytes[offset] = 0xff;
         string directory = Path.Combine(MdaWorkRoot.Path("tests/toon-default"), Guid.NewGuid().ToString("N"));

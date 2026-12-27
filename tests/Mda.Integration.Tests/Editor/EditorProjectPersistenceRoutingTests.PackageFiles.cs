@@ -28,14 +28,20 @@ public sealed partial class EditorProjectPersistenceRoutingTests
     private static JsonNode CheckPackageFiles(string path, Dictionary<string, byte[]> expected, params string[] absent)
     {
         using var zip = ZipFile.OpenRead(path);
-        var manifest = ReadPackageManifest(zip);
+        return CheckPackageFiles(zip, ReadPackageManifest(zip), expected, absent);
+    }
+
+    private static JsonNode CheckPackageFiles(ZipArchive zip, JsonNode manifest,
+        Dictionary<string, byte[]> expected, params string[] absent)
+    {
         var files = manifest["files"]!.AsArray().ToDictionary(row => (string)row!["path"]!);
         foreach (var (name, bytes) in expected)
         {
             var file = files[name]!;
             Assert.Equal(bytes.LongLength, (long)file["length"]!);
-            Assert.Equal(Digest(bytes), (string)file["sha256"]!);
-            using var blob = zip.GetEntry("blobs/" + Digest(bytes))!.Open();
+            string digest = Digest(bytes);
+            Assert.Equal(digest, (string)file["sha256"]!);
+            using var blob = zip.GetEntry("blobs/" + digest)!.Open();
             using var copy = new MemoryStream();
             blob.CopyTo(copy);
             Assert.Equal(bytes, copy.ToArray());
@@ -298,8 +304,9 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         workspace.Open(copy, Token);
         Assert.Equal((byte)79, EditorMaterialReloadTests.DiffuseRed(Assert.Single(workspace.Session!.Objects).Source, 0));
         using var zip = ZipFile.OpenRead(copy);
-        Assert.Equal("assets/models/" + reference(hash), OriginalTexture(zip, ReadPackageManifest(zip), original));
-        CheckPackageFiles(copy, new() { [original] = backup, [directory + "diffuse.bmp"] = pixels },
+        var saved = ReadPackageManifest(zip);
+        Assert.Equal("assets/models/" + reference(hash), OriginalTexture(zip, saved, original));
+        CheckPackageFiles(zip, saved, new() { [original] = backup, [directory + "diffuse.bmp"] = pixels },
             directory + "model.pmx", directory + "manifest.json", directory + "extra.bin");
     }
 
@@ -360,7 +367,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
             Assert.Equal(sharedRaw ? original : "sources/original.pmx", (string)version["originalSourcePath"]!);
             Assert.Equal(original, (string)version["originalModelPath"]!);
             Assert.Equal("edited/" + name, OriginalTexture(zip, manifest, original));
-            CheckPackageFiles(copy, expected, EditedPath);
+            CheckPackageFiles(zip, manifest, expected, EditedPath);
         }
         workspace.Open(source, Token);
         SaveAndReopen();
@@ -491,12 +498,11 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         if (!readable) expected.Remove(texture);
 
         // Use the actual reader for both versions, including after the active model moves to a bundle.
-        void CheckModels(string path)
+        void CheckModels(JsonNode manifest)
         {
             var actor = Assert.Single(workspace.Session!.Objects);
             Assert.Equal((byte)41, EditorMaterialReloadTests.DiffuseRed(actor.Source, 0));
-            using var zip = ZipFile.OpenRead(path);
-            var version = Assert.Single(ReadPackageManifest(zip)["models"]!.AsArray())!;
+            var version = Assert.Single(manifest["models"]!.AsArray())!;
             Assert.Equal(original, (string)version["originalModelPath"]!);
             string root = actor.SourcePath;
             foreach (var segment in ((string)version["editedModelPath"]!).Split('/'))
@@ -529,11 +535,13 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         {
             workspace.New();
             workspace.Open(copy, Token);
-            CheckModels(copy);
-            CheckPackageFiles(copy, expected, readable ? [EditedPath] : [EditedPath, texture]);
+            using var zip = ZipFile.OpenRead(copy);
+            var manifest = ReadPackageManifest(zip);
+            CheckModels(manifest);
+            CheckPackageFiles(zip, manifest, expected, readable ? [EditedPath] : [EditedPath, texture]);
             Assert.Equal(before, File.ReadAllBytes(source));
         }
-        CheckModels(source);
+        using (var zip = ZipFile.OpenRead(source)) CheckModels(ReadPackageManifest(zip));
         if (reload && readable) await CheckConflict(null);
         workspace.Save(copy, Token);
         if (reload && readable)
@@ -644,9 +652,10 @@ public sealed partial class EditorProjectPersistenceRoutingTests
                 expected.Add("sources/original.pmx", model);
                 expected.Add("original/base.pmx", model);
             }
-            Assert.True(JsonNode.DeepEquals(note, CheckPackageFiles(copy, expected, EditedPath)));
             using var zip = ZipFile.OpenRead(copy);
-            var version = Assert.Single(ReadPackageManifest(zip)["models"]!.AsArray())!;
+            var manifest = ReadPackageManifest(zip);
+            Assert.True(JsonNode.DeepEquals(note, CheckPackageFiles(zip, manifest, expected, EditedPath)));
+            var version = Assert.Single(manifest["models"]!.AsArray())!;
             Assert.Equal(sameFile ? shared : "sources/original.pmx", (string)version["originalSourcePath"]!);
             Assert.Equal(sameFile ? shared : "original/base.pmx", (string)version["originalModelPath"]!);
         }
@@ -708,7 +717,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
             [raw] = sharedSource ? edited : PmxWriter.ToBytes(EditorRecoveryPmaIntegrationTests.Model()),
             [diffuse] = replacement
         };
-        Assert.True(JsonNode.DeepEquals(note, CheckPackageFiles(copy, expected, texture)));
+        Assert.True(JsonNode.DeepEquals(note, CheckPackageFiles(zip, manifest, expected, texture)));
     }
 
     [Theory]

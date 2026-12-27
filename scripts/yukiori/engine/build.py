@@ -37,9 +37,11 @@ def test_soft_input(zig, cache):
     folder = cache / "native/soft-input"
     folder.mkdir(parents=True, exist_ok=True)
     program = folder / "contract.exe"
-    run(zig, "c++", "-std=c++17", "-O2", "-fno-fast-math", "-ffp-contract=off",
-        "tests/native/soft_input.cpp", "-o", program,
-        env=dict(os.environ, ZIG_LOCAL_CACHE_DIR=str(folder / "local")))
+    # Reuse the soft bridge's C++ runtime cache, separate from the plugin probe.
+    run(zig, "c++", "-target", "x86_64-windows-gnu", "-mcpu=baseline", "-std=c++17",
+        "-O2", "-fno-fast-math", "-ffp-contract=off", "tests/native/soft_input.cpp", "-o", program,
+        env=dict(os.environ, ZIG_LOCAL_CACHE_DIR=str(folder / "local"),
+                 ZIG_GLOBAL_CACHE_DIR=str(cache / "native/soft/zig-global")))
     run(program)
 
 

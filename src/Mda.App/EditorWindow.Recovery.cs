@@ -26,27 +26,21 @@ public partial class EditorWindow
     {
         recoveryTimer.Tick += OnRecoveryTimer;
         Opened += (_, _) => RefreshRecoveryTimer();
-        Closed += (_, _) =>
+    }
+
+    private void DrainRecoveryOnClose()
+    {
+        recoveryWindowClosed = true; closingRecovery = true; recoveryTimer.Stop();
+        // A forced close or detached startup shell can skip CheckClosing. The workers
+        // never await the dispatcher. Drain each writer before releasing its lease.
+        foreach (var owner in recoveryOwners)
         {
-            recoveryWindowClosed = true; closingRecovery = true; recoveryTimer.Stop();
-            // A managed Closed notification is a controlled exit, including a force-close or a
-            // detached startup shell. Finish the detached writers before releasing their leases.
-            // A process interruption never reaches this hook and leaves its own sessions unclean.
-            // Coordinator shutdown and store I/O never await the dispatcher; captures already
-            // belong to their Task.Run worker, so this final drain cannot wait on this UI thread.
-            foreach (var owner in recoveryOwners)
-            {
-                try { owner.ShutdownCleanAsync().GetAwaiter().GetResult(); }
-                catch (Exception error) { System.Diagnostics.Trace.WriteLine(error); }
-                finally { owner.Dispose(); }
-            }
-            foreach (var session in reviewedRecoverySessions.Values)
-            {
-                try { session.Store.CompleteInactiveSessionStartupOfferAsync(session.SessionId).GetAwaiter().GetResult(); }
-                catch (Exception error) { System.Diagnostics.Trace.WriteLine(error); }
-            }
-            reviewedRecoverySessions.Clear();
-        };
+            RunCloseStep(() => owner.ShutdownCleanAsync().GetAwaiter().GetResult());
+            RunCloseStep(owner.Dispose);
+        }
+        foreach (var session in reviewedRecoverySessions.Values)
+            RunCloseStep(() => session.Store.CompleteInactiveSessionStartupOfferAsync(session.SessionId).GetAwaiter().GetResult());
+        reviewedRecoverySessions.Clear();
     }
 
     private void RefreshRecoveryTimer()

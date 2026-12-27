@@ -81,11 +81,12 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         var extensions = new JsonObject { [Note] = note };
         if (mixed) extensions[PmaProjectStore.ModernPluginExtensionsName] = JsonSerializer.SerializeToNode(
             new { version = 1, extensionKeys = new[] { Note }, resourcePrefixes = new[] { "render-resources/plugins/example.neutral/" } });
+        var entries = data.Select(p => new { path = p.Key, length = p.Value.Length, sha256 = Digest(p.Value) }).ToArray();
         var manifest = new
         {
             format = classic ? "mmd-classic-pmc" : "mmd-modern-pma", version = 1, minimumReaderVersion = 1,
             producer = "test", projectId = Guid.NewGuid(), projectPath = "project.mmdscene", projectSchema = version,
-            files = data.Select(p => new { path = p.Key, length = p.Value.Length, sha256 = Digest(p.Value) }),
+            files = entries,
             models = actors.Select(item => new { objectId = item.Id, originalSourcePath = "sources/original.pmx",
                 originalModelPath = layout?.SharedOriginal == true ? item.Path : "original/base.pmx",
                 editedModelPath = item.Path }),
@@ -99,8 +100,29 @@ public sealed partial class EditorProjectPersistenceRoutingTests
             output.Write(value);
         }
         Add("manifest.json", JsonSerializer.SerializeToUtf8Bytes(manifest));
-        foreach (var blob in data.Values.DistinctBy(Digest)) Add("blobs/" + Digest(blob), blob);
+        foreach (var entry in entries.DistinctBy(e => e.sha256)) Add("blobs/" + entry.sha256, data[entry.path]);
         return path;
+    }
+
+    [Fact]
+    public void EmptySceneTransitionKeepsLegacySourceProtectedAndExtensionAliasesIntact()
+    {
+        using var files = new Fixture();
+        string source = Legacy(files, classic: false);
+        byte[] original = File.ReadAllBytes(source);
+        using var editor = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
+        editor.Open(source, Token);
+        editor.RemoveModel(Assert.Single(editor.Motions).ObjectId);
+        var added = files.AddModel(editor);
+        Assert.True(editor.NeedsUpgradeCopy);
+        Assert.ThrowsAny<IOException>(() => editor.Save(source, Token));
+        string copy = files.Path("copy.pma");
+        editor.Save(copy, Token);
+        Assert.False(editor.NeedsUpgradeCopy);
+        CheckUpgrade(copy);
+        editor.Open(copy, Token);
+        Assert.Equal(added, Assert.Single(editor.Motions).ObjectId);
+        Assert.Equal(original, File.ReadAllBytes(source));
     }
 
     private static void CheckUpgrade(string path)
@@ -287,12 +309,14 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         using var files = new Fixture();
         using var workspace = classic ? files.Workspace() : new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
         var source = Legacy(files, classic);
+        byte[] original = File.ReadAllBytes(source);
         var copy = files.Path("copy" + Path.GetExtension(source));
         workspace.Open(source, Token);
         using var snapshot = workspace.CaptureRecoverySnapshot(Token);
         File.Copy(source, copy);
         Assert.ThrowsAny<IOException>(() => workspace.SaveCaptured(copy, snapshot, Token));
-        Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(copy));
+        Assert.Equal(original, File.ReadAllBytes(source));
+        Assert.Equal(original, File.ReadAllBytes(copy));
         Assert.True(workspace.IsDirty);
         Assert.Null(workspace.ProjectPath);
     }
@@ -381,7 +405,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
     [InlineData(false)]
     [InlineData(true)]
     public async Task UpgradeRecoveryStillRequiresANewFile(bool classic)
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var workspace = classic ? files.Workspace() : new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
@@ -515,6 +539,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         var engine = new InterleavingEngine(classic, writer);
         using var workspace = new EditorProjectWorkspace(engine) { PackageCacheDirectory = files.Path("cache") };
         var source = Legacy(files, classic);
+        byte[] original = File.ReadAllBytes(source);
         var copy = files.Path("copy" + Path.GetExtension(source));
         workspace.Open(source, Token);
         workspace.Save(copy, Token);
@@ -538,6 +563,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         Assert.Equal(2, engine.Validations);
         Assert.Equal(copy, workspace.ProjectPath);
         Assert.False(workspace.IsDirty);
-        Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(copy));
+        Assert.Equal(original, File.ReadAllBytes(source));
+        Assert.Equal(original, File.ReadAllBytes(copy));
     }
 }

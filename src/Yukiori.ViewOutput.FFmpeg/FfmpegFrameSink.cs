@@ -33,6 +33,7 @@ public sealed class FfmpegFrameSink(FfmpegToolchain tools, FfmpegOutputOptions o
     public VideoValidation? Validation { get; private set; }
     internal FrameBufferPool? BufferPoolForTesting => buffers;
     internal Action<CancellationToken>? BeforePipeWriteForTesting { get; set; }
+    internal Action<CancellationTokenSource>? BeforeValidationForTesting { get; init; }
 
     public async ValueTask BeginAsync(ExportRequest request, CancellationToken cancellationToken = default)
     {
@@ -97,31 +98,64 @@ public sealed class FfmpegFrameSink(FfmpegToolchain tools, FfmpegOutputOptions o
     {
         if (process is null || plan is null || temporary is null || frames is null || writer is null || ended)
             throw new InvalidOperationException("The sink cannot complete.");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(options.Timeout);
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            timeout.CancelAfter(options.Timeout);
+            try
+            {
+                if (written != plan.FrameCount) throw new InvalidOperationException($"Expected {plan.FrameCount} frames; received {written}.");
+                frames.Writer.TryComplete();
+                // The writer cannot observe this token inside a pipe write; killing the encoder releases it.
+                using (timeout.Token.Register(process.Kill)) await writer.ConfigureAwait(false);
+                timeout.Token.ThrowIfCancellationRequested();
+                if (Volatile.Read(ref writerFailure) is not null) ThrowEncoderStopped();
+                await process.FinishAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                var failure = await FailAsync(error, timeout, ReferenceEquals(error, Volatile.Read(ref writerFailure))).ConfigureAwait(false);
+                if (failure is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                    throw new TimeoutException("FFmpeg encoding did not finish before the deadline.", failure);
+                if (ReferenceEquals(failure, error)) throw;
+                throw failure;
+            }
+        }
+
         try
         {
-            if (written != plan.FrameCount) throw new InvalidOperationException($"Expected {plan.FrameCount} frames; received {written}.");
-            frames.Writer.TryComplete();
-            // The writer cannot observe this token inside a pipe write; killing the encoder releases it.
-            using (timeout.Token.Register(process.Kill)) await writer.ConfigureAwait(false);
-            timeout.Token.ThrowIfCancellationRequested();
-            if (Volatile.Read(ref writerFailure) is not null) ThrowEncoderStopped();
-            await process.FinishAsync(timeout.Token).ConfigureAwait(false);
-            Validation = await tools.ValidateAsync(temporary, plan, options, timeout.Token).ConfigureAwait(false);
-            timeout.Token.ThrowIfCancellationRequested();
+            Validation = await ValidateEncodedAsync(temporary, plan, cancellationToken).ConfigureAwait(false);
             DeletePrivateAudio();
             string destination = Path.GetFullPath(options.OutputPath);
+            cancellationToken.ThrowIfCancellationRequested();
             // Both files are in one directory. File.Replace publishes atomically and preserves the old file on failure.
             if (File.Exists(destination)) File.Replace(temporary, destination, null);
             else File.Move(temporary, destination);
             temporary = null;
             ended = true;
         }
-        catch (Exception error)
+        catch (Exception error) { await PreserveFailureAsync(error).ConfigureAwait(false); throw; }
+    }
+
+    private async Task<VideoValidation> ValidateEncodedAsync(string path, OfflineFramePlan output, CancellationToken caller)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(caller);
+        deadline.CancelAfter(options.ValidationTimeout(output));
+        try
         {
-            var failure = await FailAsync(error, timeout, ReferenceEquals(error, Volatile.Read(ref writerFailure))).ConfigureAwait(false);
-            if (ReferenceEquals(failure, error)) throw;
+            BeforeValidationForTesting?.Invoke(deadline);
+            deadline.Token.ThrowIfCancellationRequested();
+            var result = await tools.ValidateAsync(path, output, options, deadline.Token).ConfigureAwait(false);
+            deadline.Token.ThrowIfCancellationRequested();
+            return result;
+        }
+        catch (OperationCanceledException error) when (deadline.IsCancellationRequested && !caller.IsCancellationRequested)
+        {
+            // Transfer only the encoded video out of cleanup ownership. Abort and Dispose can both run again.
+            temporary = null;
+            if (!File.Exists(path))
+                throw new TimeoutException("FFmpeg validation timed out. The unpublished output could not be located.", error);
+            var failure = new TimeoutException($"FFmpeg validation timed out. Output was not published. Unverified file: {path}", error);
+            failure.Data["FfmpegUnverifiedPath"] = path;
             throw failure;
         }
     }

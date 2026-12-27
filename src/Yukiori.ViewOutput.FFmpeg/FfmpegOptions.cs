@@ -35,7 +35,17 @@ public sealed record FfmpegOutputOptions(string OutputPath, VideoEncoder Encoder
     /// <summary>One enabled frozen PCM track, trimmed to the same selected source interval as video.
     /// A null value preserves video-only output. PNG outputs do not consume this option.</summary>
     public SceneAudioExportInput? AudioInput { get; init; }
+    private static readonly TimeSpan MaximumTimeout = TimeSpan.FromHours(24);
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    // Counting and full decoding scan the finished stream. Give them a fresh timeout plus
+    // the actual output duration, bounded by the same maximum as the configured timeout.
+    internal TimeSpan ValidationTimeout(OfflineFramePlan plan)
+    {
+        double duration = (double)plan.FrameCount * plan.FrameRate.Denominator / plan.FrameRate.Numerator;
+        return TimeSpan.FromSeconds(Math.Min(MaximumTimeout.TotalSeconds, Timeout.TotalSeconds + duration));
+    }
+
     public string EncoderName => Encoder switch
     {
         VideoEncoder.RawVideo => "rawvideo", VideoEncoder.H264Software => "libx264",
@@ -96,7 +106,7 @@ public sealed record FfmpegOutputOptions(string OutputPath, VideoEncoder Encoder
                 || TargetBitrate > 50_000_000 || MaximumBitrate > 50_000_000)
                 throw new ArgumentException("H.264 level 4.1 limits dimensions, macroblocks/second and bitrate; select automatic level or compatible output.");
         }
-        if (Timeout <= TimeSpan.Zero || Timeout > TimeSpan.FromHours(24)) throw new ArgumentOutOfRangeException(nameof(Timeout));
+        if (Timeout <= TimeSpan.Zero || Timeout > MaximumTimeout) throw new ArgumentOutOfRangeException(nameof(Timeout));
         if (Encoder != VideoEncoder.RawVideo && ((plan.Width & 1) != 0 || (plan.Height & 1) != 0))
             throw new ArgumentException("YUV 4:2:0 requires even width and height. Select even dimensions explicitly; no cropping or padding is applied.");
         if (!string.Equals(Path.GetExtension(OutputPath), "." + Container, StringComparison.OrdinalIgnoreCase))

@@ -28,7 +28,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
     [InlineData("en")]
     [InlineData("ja")]
     public async Task RightsFileMenuOpensIndependentReviewAndCancellationLeavesProjectUnchanged(string language)
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -77,7 +77,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
 
     [Fact]
     public async Task RightsSameNameCreditsSurviveNormalSaveBothCopiesAndReopen()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -230,7 +230,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
     [InlineData(false)]
     [InlineData(true)]
     public async Task RightsRequireProtectedUpgradeBeforeBothExports(bool replaced)
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var other = new Fixture();
@@ -367,7 +367,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
     [InlineData("Private", "close")]
     [InlineData("Share", "close")]
     public async Task RightsRecheckDocumentWhenPickerReturns(string operation, string change)
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();

@@ -83,6 +83,42 @@ public sealed class EditorWorkspaceDisposalAggregationTests : IDisposable
     }
 
     [Fact]
+    public void DiscardedRedoReleasesOnlyTheAbandonedSession()
+    {
+        var model = CreateRigidModel("actor");
+        string path = Path.Combine(directory, "branch.pmx");
+        File.WriteAllBytes(path, PmxWriter.ToBytes(model));
+        var asset = EditorProjectWorkspace.LoadModelAsset(path, TestContext.Current.CancellationToken);
+        var backends = new List<SimpleIndependentBackend>();
+        using var workspace = new EditorProjectWorkspace
+        {
+            PhysicsProviderFactory = () => new CustomPhysicsProvider(() => new FaultySharedBackend(), backends)
+        };
+        var first = workspace.AddModel(path, asset, ModelRole.Character);
+        var retained = workspace.Session!;
+        workspace.RemoveModel(first);
+        workspace.AddModel(path, asset, ModelRole.Character);
+        var discarded = workspace.Session!;
+        var backend = backends.Last();
+        Assert.True(workspace.Undo());
+        Assert.False(discarded.IsDisposed);
+        Assert.Equal(0, backend.DisposeCount);
+        Assert.True(workspace.Redo());
+        Assert.Same(discarded, workspace.Session);
+        Assert.True(workspace.Undo());
+        workspace.AddModel(path, asset, ModelRole.Character);
+        Assert.False(workspace.CanRedo);
+        Assert.True(discarded.IsDisposed);
+        Assert.Equal(1, backend.DisposeCount);
+        Assert.False(retained.IsDisposed);
+        Assert.True(workspace.Undo());
+        Assert.True(workspace.Undo());
+        Assert.Same(retained, workspace.Session);
+        workspace.Dispose();
+        Assert.Equal(1, backend.DisposeCount);
+    }
+
+    [Fact]
     public void DisposeWorkspace_InsideEditTransactionIsRejectedWithoutOrphaningSession()
     {
         var model = CreateRigidModel("actor");
@@ -242,11 +278,17 @@ public sealed class EditorWorkspaceDisposalAggregationTests : IDisposable
         ]
     };
 
-    private sealed class CustomPhysicsProvider(Func<ICharacterPhysicsMutableBackend> sharedFactory) : IProjectPhysicsBackendProvider
+    private sealed class CustomPhysicsProvider(Func<ICharacterPhysicsMutableBackend> sharedFactory,
+        List<SimpleIndependentBackend>? backends = null) : IProjectPhysicsBackendProvider
     {
         public ProjectPhysicsBackend DefaultRigidBackend => ProjectPhysicsBackend.Bullet;
         public int PoseInitializationSubsteps => 0;
-        public ICharacterPhysicsBackend CreateIndependent(ProjectPhysicsSettings settings, EditableSceneObject item) => new SimpleIndependentBackend();
+        public ICharacterPhysicsBackend CreateIndependent(ProjectPhysicsSettings settings, EditableSceneObject item)
+        {
+            var backend = new SimpleIndependentBackend();
+            backends?.Add(backend);
+            return backend;
+        }
         public ICharacterPhysicsMutableBackend CreateShared(ProjectPhysicsSettings settings) => sharedFactory();
         public ISoftBodyBackend CreateSoftBody(ProjectPhysicsSettings settings, EditableSceneObject item)
             => throw new NotSupportedException("Soft bodies not used in this test.");
@@ -261,7 +303,8 @@ public sealed class EditorWorkspaceDisposalAggregationTests : IDisposable
         public void SetKinematicTarget(int bodyIndex, Matrix4x4 worldTransform, float deltaSeconds) { }
         public Matrix4x4 GetBodyWorldTransform(int bodyIndex) => Matrix4x4.Identity;
         public void Step(float deltaSeconds) { }
-        public void Dispose() { }
+        public int DisposeCount { get; private set; }
+        public void Dispose() => DisposeCount++;
     }
 
     private sealed class FaultySharedBackend : ICharacterPhysicsMutableBackend

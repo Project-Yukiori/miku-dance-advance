@@ -13,7 +13,8 @@ namespace Mda.App;
 
 /// <summary>Background model parsing and image decoding for one project open. The project reader still asks
 /// for every model in layout order; each request joins the prepared result or prepares it inline, so results,
-/// diagnostics and the first reported failure are those of sequential loading. Disposing cancels and joins all
+/// diagnostics and the first reported failure follow request order. The total decoded pixel limit
+/// also covers in-flight work, so the image that exceeds it may depend on scheduling. Disposing cancels and joins all
 /// background work and releases every cached entry; nothing is retained after the open returns.</summary>
 internal sealed class EditorAssetPrefetch : IDisposable
 {
@@ -23,15 +24,20 @@ internal sealed class EditorAssetPrefetch : IDisposable
     private readonly long modelMaxBytes;
     private readonly Dictionary<string, Task<PmxModel>?> models = new(PathComparer);
 
-    private EditorAssetPrefetch(long modelMaxBytes, EditorAssetPrefetch? previous)
-    { this.modelMaxBytes = modelMaxBytes; this.previous = previous; }
+    private EditorAssetPrefetch(long modelMaxBytes, long textureMaxBytes, EditorAssetPrefetch? previous)
+    {
+        this.modelMaxBytes = modelMaxBytes;
+        this.previous = previous;
+        Batch = new(new(textureMaxBytes));
+    }
 
     internal static EditorAssetPrefetch? Current => current.Value;
-    internal SceneTextureCache Textures { get; } = new();
+    internal EditorTextureBatch Batch { get; }
+    internal SceneTextureCache Textures => Batch.Cache;
 
-    internal static EditorAssetPrefetch Begin(long modelMaxBytes)
+    internal static EditorAssetPrefetch Begin(long modelMaxBytes, long textureMaxBytes = EditorTextureBudget.DefaultBytes)
     {
-        var scope = new EditorAssetPrefetch(modelMaxBytes, current.Value);
+        var scope = new EditorAssetPrefetch(modelMaxBytes, textureMaxBytes, current.Value);
         current.Value = scope;
         return scope;
     }
@@ -45,7 +51,7 @@ internal sealed class EditorAssetPrefetch : IDisposable
                     models.Add(path, Textures.Schedule(cancellation =>
                     {
                         var model = EditorProjectWorkspace.ReadModel(path, modelMaxBytes, cancellation);
-                        PrefetchTextures(Textures, model, Path.GetDirectoryName(Path.GetFullPath(path))!, cancellation);
+                        PrefetchTextures(Batch, model, Path.GetDirectoryName(Path.GetFullPath(path))!, cancellation);
                         return model;
                     }, token));
     }
@@ -75,7 +81,7 @@ internal sealed class EditorAssetPrefetch : IDisposable
         return EditorProjectWorkspace.CreateModelAsset(model, path!, token);
     }
 
-    internal static void PrefetchTextures(SceneTextureCache cache, PmxModel model, string root, CancellationToken token,
+    internal static void PrefetchTextures(EditorTextureBatch batch, PmxModel model, string root, CancellationToken token,
         Func<string, bool>? retained = null)
     {
         foreach (var relative in PmxOriginalStyleAdapter.RequestedTextures(model))
@@ -85,25 +91,25 @@ internal sealed class EditorAssetPrefetch : IDisposable
             try { path = EditorTextureLoader.ResolveLocalPath(root, relative); }
             catch (Exception) { continue; }
             if (retained?.Invoke(path) == true) continue;
-            cache.Prefetch(path, relative, cancellation => EditorTextureLoader.Load(root, relative, cancellation), token);
+            batch.Cache.Prefetch(path, relative, cancellation => EditorTextureLoader.Load(root, relative, cancellation, batch.Budget), token);
         }
     }
 
-    internal static SceneTexture? LoadTexture(SceneTextureCache cache, string root, string relative, CancellationToken token)
+    internal static SceneTexture? LoadTexture(EditorTextureBatch batch, string root, string relative, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(relative)) return null;
         string path = EditorTextureLoader.ResolveLocalPath(root, relative);
-        return cache.Load(path, relative, cancellation => EditorTextureLoader.Load(root, relative, cancellation), token);
+        return batch.Cache.Load(path, relative, cancellation => EditorTextureLoader.Load(root, relative, cancellation, batch.Budget), token);
     }
 
     /// <summary>Uses the current open's images when one is active; otherwise decodes directly.</summary>
     internal static SceneTexture? LoadTexture(string root, string relative, CancellationToken token)
-        => Current is { } scope ? LoadTexture(scope.Textures, root, relative, token) : EditorTextureLoader.Load(root, relative, token);
+        => Current is { } scope ? LoadTexture(scope.Batch, root, relative, token) : EditorTextureLoader.Load(root, relative, token);
 
     public void Dispose()
     {
         if (ReferenceEquals(current.Value, this)) current.Value = previous;
-        Textures.Dispose();
+        Batch.Dispose();
     }
 }

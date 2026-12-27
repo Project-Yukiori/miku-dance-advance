@@ -1393,6 +1393,7 @@
   "Mda.Text.Classic.Import.EffectsPrompt": "Choose this project's EMM file, or use only the effects provided with its models and accessories.",
   "Mda.Text.Classic.Import.EffectsTitle": "Classic effects",
   "Mda.Text.Classic.Import.ImplicitEffects": "Use bundled effects only",
+  "Mda.Text.Texture.DecodedBudgetExceeded": "Decoded model textures exceed the total pixel byte limit.",
   "Mda.Text.Classic.Resources.BudgetExceeded": "The selected MMD toon textures exceed the read budget for file bytes or decoded pixel data.",
   "Mda.Text.Classic.Resources.InvalidEmbeddedImage": "An embedded MMD texture is damaged or unsupported: {0}",
   "Mda.Text.Classic.Resources.InvalidEmbeddedSize": "Invalid embedded MMD texture byte length: {0}",

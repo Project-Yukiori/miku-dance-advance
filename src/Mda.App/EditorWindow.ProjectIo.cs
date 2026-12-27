@@ -51,7 +51,7 @@ public partial class EditorWindow
                 prepared = await Task.Run(() =>
                 {
                     libraryModel?.Verify(token);
-                    return EditorProjectWorkspace.LoadModelAssetWithLimits(path, _preferences.PmxMaxBytes, token);
+                    return EditorProjectWorkspace.LoadModelAssetWithLimits(path, _preferences, token);
                 }, token));
             if (!ReferenceEquals(shell, _shell) || shell.Workspace.DocumentId != document) return committed;
             if (prepared is not { } model) continue;

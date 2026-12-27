@@ -18,7 +18,12 @@ internal sealed class PmxMaterialRoleHints
     private readonly HashSet<ShadingKey> skin = [];
     private readonly HashSet<string> clothedParts = new(StringComparer.OrdinalIgnoreCase);
 
-    public PmxMaterialRoleHints(PmxModel model)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PmxModel, Lazy<PmxMaterialRoleHints>> Cache = new();
+
+    internal static PmxMaterialRoleHints From(PmxModel model) =>
+        Cache.GetValue(model, static m => new(() => new PmxMaterialRoleHints(m))).Value;
+
+    private PmxMaterialRoleHints(PmxModel model)
     {
         textureCount = model.Textures.Count;
         HashSet<ShadingKey> clothing = [];

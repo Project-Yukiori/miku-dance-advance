@@ -160,7 +160,8 @@ public static class PmxSceneAdapter
             int mapped = textures.Count; textures.Add(loaded); cache[index] = mapped; return mapped;
         }
         int next = 0;
-        var roleHints = new PmxMaterialRoleHints(model);
+        var roleHints = PmxMaterialRoleHints.From(model);
+        var parts = PmxCharacterParts.Analyze(model);
         var materials = new SceneMaterial[model.Materials.Count];
         for (int i = 0; i < materials.Length; i++)
         {
@@ -190,7 +191,8 @@ public static class PmxSceneAdapter
             {
                 UseVertexColor = (m.DrawMode & PmxDrawModeFlags.VertexColor) != 0,
                 ToonRamp = toonRamp,
-                InferredRole = roleHints.For(m),
+                InferredRole = parts.Length == 0 ? roleHints.For(m) : parts[i].Role ?? roleHints.For(m),
+                InferredPart = parts.Length == 0 ? default : parts[i].Part,
             };
             next += m.FaceVertexCount;
         }

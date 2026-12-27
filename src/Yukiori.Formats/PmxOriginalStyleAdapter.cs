@@ -87,7 +87,8 @@ public static class PmxOriginalStyleAdapter
             if(image is null) return -1;
             int result=textures.Count;textures.Add(image);bound[index]=result;return result;
         }
-        var roleHints = new PmxMaterialRoleHints(model);
+        var roleHints = PmxMaterialRoleHints.From(model);
+        var parts = PmxCharacterParts.Analyze(model);
         var materials=new SceneMaterial[model.Materials.Count]; var bindings=new OriginalStyleMaterialBinding[materials.Length]; int next=0;
         bool subTextureAdditive=initialSubTextureAdditive;
         for(int i=0;i<materials.Length;i++) {
@@ -143,7 +144,8 @@ public static class PmxOriginalStyleAdapter
                         ?new(SceneToonSourceKind.AuthoredSeparate,-1,toon,new Vector4(0,-1,0,1),null)
                         :SceneToonRampMetadata.None;
             materials[i]=new(m.Name,next,m.FaceVertexCount,m.Diffuse,m.Specular,m.Ambient,m.SpecularPower,diffuse,toonTexture)
-                { UseVertexColor=useVertexColor, ToonRamp=toonRamp, InferredRole=roleHints.For(m) };
+                { UseVertexColor=useVertexColor, ToonRamp=toonRamp, InferredRole=parts.Length == 0 ? roleHints.For(m) : parts[i].Role ?? roleHints.For(m),
+                    InferredPart=parts.Length == 0 ? default : parts[i].Part };
             // The original effect's ToonColor remains white for reference -1, independently
             // of the slot-0 image consumed by the fixed-function pass.
             bindings[i]=new(shadowOverride??Vector3.One,sphere,mode,(m.DrawMode&PmxDrawModeFlags.BothFaces)!=0) {SubTextureAdditive=subTextureAdditive};

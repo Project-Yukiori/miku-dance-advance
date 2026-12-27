@@ -559,17 +559,84 @@ public sealed class MaterialSemanticRoleClassificationTests
         Assert.Equal(StyleMaterialRole.Body, RenderingStyleDefinitionBase.GuessMaterialRole(materialName));
     }
 
+    private static PmxMaterial Part(string name, int sphere = 1, int toon = 2, string alias = "",
+        PmxSphereMode mode = PmxSphereMode.Multiply, PmxToonMode ramp = PmxToonMode.Common, float alpha = 1f) => new()
+    {
+        Name = name, EnglishName = alias, Diffuse = new Vector4(Vector3.One, alpha), Specular = Vector3.Zero, SpecularPower = 1,
+        Ambient = Vector3.Zero, DrawMode = PmxDrawModeFlags.None, EdgeColor = Vector4.Zero, EdgeSize = 0,
+        TextureIndex = 0, SphereTextureIndex = sphere, SphereMode = mode, ToonMode = ramp, ToonTextureIndex = toon,
+        Memo = "", FaceVertexCount = 3
+    };
+
+    [Theory]
+    [InlineData(.0078125f)]
+    [InlineData(1f)]
+    [InlineData(128f)]
+    public void PmxParts_UseDistinctVerticesRespectSharedOrnamentsAndIgnoreRoundoff(float scale)
+    {
+        PmxBone Bone(string label, float x) => new()
+        {
+            Name = label, EnglishName = "", Position = new(x * scale, 0, 0), ParentIndex = -1,
+            Flags = 0, DeformDepth = 0
+        };
+        PmxVertex Point(int joint, float y) => new()
+        {
+            Position = new(scale, y * scale, 0), Normal = Vector3.UnitZ, Uv = Vector2.Zero, AdditionalUvs = [],
+            WeightType = PmxVertexWeightType.Bdef1, BoneIndices = [joint, -1, -1, -1],
+            BoneWeights = [1, 0, 0, 0], EdgeScale = 1
+        };
+        PmxMorph Action(byte panel, float amount, params int[] ids) => new()
+        {
+            Name = "", EnglishName = "", ControlPanel = panel, Type = PmxMorphType.Position,
+            PositionOffsets = ids.Select(id => new PmxMorph.PositionOffset(id, new(0, scale * amount, 0))).ToArray()
+        };
+        PmxModel Model(bool speaking) => new()
+        {
+            Header = new() { Version = 2, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 0,
+                VertexIndexSize = 1, TextureIndexSize = 1, MaterialIndexSize = 1, BoneIndexSize = 1, MorphIndexSize = 1, RigidBodyIndexSize = 1 },
+            Name = "", EnglishName = "", Comment = "", EnglishComment = "", Textures = ["hair.png", "shade.png"],
+            Bones = [Bone("頭", 0), Bone("左目", 1), Bone("右目", -1), Bone("hair1", 0), Bone("hair2", 0), Bone("hair3", 0)],
+            Vertices = [Point(0, 0), Point(0, -3), Point(0, 1), Point(0, .1f), Point(0, .2f), Point(0, .3f),
+                Point(3, 0), Point(4, -2), Point(5, -4)],
+            Faces = [new(0, 1, 2), new(3, 4, 5), new(6, 7, 8), new(8, 7, 6), new(8, 7, 6), new(8, 7, 6)],
+            Materials = [Part("001"), Part("001"), Part("001"), Part("Ribbon"), Part("リボン"), Part("Buckle")],
+            Morphs = [Action(2, .1f, 0, 0, 3, 4, 5), Action(3, speaking ? .2f : 0, 1),
+                Action(1, .1f, 3, 4), Action(3, .1f, 3), Action(3, 1e-10f, 0, 1, 2, 3, 4, 5, 6, 7, 8)],
+            DisplayFrames = [], RigidBodies = [], Joints = [], SoftBodies = []
+        };
+
+        var model = Model(true);
+        var surface = PmxOriginalStyleAdapter.FromRestPose(model).Scene;
+        var frame = new OriginalFrameScene(surface, null, null, D3D12OriginalFrameTests.Options() with { ModernV2 = ModernV2Options.Default },
+            PmxOriginalFrameAdapter.FromMaterials(model));
+        var actual = ModernV2SceneAnalyzer.Analyze(frame);
+        Assert.Equal(MaterialSemanticRole.Face, actual[0].CoreRole);
+        Assert.Equal(MaterialSemanticRole.Eyebrow, actual[1].CoreRole);
+        Assert.Equal([2], actual.Where(m => MaterialSemanticClassifier.CastsHairOnFaceShadow(m.CoreRole)).Select(m => m.Index));
+        var detail = surface.Snapshot.Materials[1] with { InferredPart = CharacterMaterialPart.Mouth };
+        var scene = new SceneSnapshot(surface.Snapshot.Vertices, surface.Snapshot.Indices,
+            [surface.Snapshot.Materials[0], detail, .. surface.Snapshot.Materials.Skip(2)], surface.Snapshot.Textures);
+        List<int> group = [1, 0];
+        ModernV2SceneAnalyzer.PreferMainFace(group, scene, frame.Materials, null, null);
+        Assert.Equal([0], group);
+        group = [1, 0];
+        var manual = frame.Materials.ToArray();
+        manual[1] = manual[1] with { SemanticRole = MaterialSemanticRole.Face };
+        ModernV2SceneAnalyzer.PreferMainFace(group, scene, manual, null, null);
+        Assert.Equal([1, 0], group);
+        var disabled = frame.Materials.ToArray();
+        disabled[0] = disabled[0] with { SurfaceEnabled = false };
+        ModernV2SceneAnalyzer.PreferMainFace(group, scene, disabled, null, null);
+        Assert.Equal([1, 0], group);
+        var first = PmxSceneAdapter.FromRestPose(model).Snapshot.Materials[0];
+        Assert.Equal(CharacterMaterialPart.Face, first.InferredPart);
+        Assert.Equal(MaterialSemanticRole.Metal, MaterialSemanticClassifier.Resolve(first, new(true, true, false) { SemanticRole = MaterialSemanticRole.Metal }));
+        Assert.NotEqual(CharacterMaterialPart.Face, PmxSceneAdapter.FromRestPose(Model(false)).Snapshot.Materials[0].InferredPart);
+    }
+
     [Fact]
     public void PmxRoleHints_RequireLocalEvidenceAndRemainBelowManualAndStageRoles()
     {
-        static PmxMaterial Part(string name, int sphere = 1, int toon = 2, string alias = "",
-            PmxSphereMode mode = PmxSphereMode.Multiply, PmxToonMode ramp = PmxToonMode.Common, float alpha = 1f) => new()
-        {
-            Name = name, EnglishName = alias, Diffuse = new Vector4(Vector3.One, alpha), Specular = Vector3.Zero, SpecularPower = 1,
-            Ambient = Vector3.Zero, DrawMode = PmxDrawModeFlags.None, EdgeColor = Vector4.Zero, EdgeSize = 0,
-            TextureIndex = 0, SphereTextureIndex = sphere, SphereMode = mode, ToonMode = ramp, ToonTextureIndex = toon,
-            Memo = "", FaceVertexCount = 3
-        };
         static PmxModel Model(params PmxMaterial[] parts) => new()
         {
             Header = new() { Version = 2, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 0,

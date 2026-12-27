@@ -155,7 +155,7 @@ public static class EditorPluginInterchangeService
         SceneAnimationModelAsset asset;
         try
         {
-            asset = EditorProjectWorkspace.LoadModelAssetWithLimits(pmxPath, workspace.Preferences.PmxMaxBytes, cancellationToken);
+            asset = EditorProjectWorkspace.LoadModelAssetWithLimits(pmxPath, workspace.Preferences, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
         }
         catch (Exception loadError)

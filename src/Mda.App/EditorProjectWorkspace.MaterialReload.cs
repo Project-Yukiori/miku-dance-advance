@@ -32,6 +32,7 @@ public sealed partial class EditorProjectWorkspace
         public IReadOnlyDictionary<Guid, D3D12MaterialBindingProfile> MaterialBindings => workspace.MaterialBindings;
         public D3D12ViewStyleCatalog StyleCatalog => workspace.StyleCatalog;
         public long PmxMaxBytes => workspace.Preferences.PmxMaxBytes;
+        public long ModelTextureMaxBytes => workspace.Preferences.ModelTextureMaxBytes;
         public PmaLoadOptions PackageLimits => workspace.PackageLimits;
         public Func<Task>? BeforeMaterialReloadCommitHook => workspace.BeforeMaterialReloadCommitHook;
 

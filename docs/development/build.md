@@ -6,14 +6,14 @@ title: 从源码构建
 
 先编出 `Mda.App.exe` 并跑一组不使用 GPU 的插件测试。要打开编辑器制作动画，再准备下文的原生组件。只想在自己的程序里读取姿态，可直接按[接入第一个角色](first-character.md)生成本地 SDK。
 
-如果你要使用现成的安装包，请到 [v0.7.1-dev 预发行页](https://github.com/luochenYukitsune/miku-dance-advance/releases/tag/v0.7.1-dev) 选 `MDA-0.7.1-dev-win-x64-setup.exe`，核对 `SHA256SUMS.txt` 后读[同版教程](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)。该版运行 `Mmd.Modern.App.exe`，插件清单 API 2。下面的步骤针对主线源码。
+如果你要使用现成的安装包，请到 [v0.7.1-dev 预发行页](https://github.com/Project-Yukiori/miku-dance-advance/releases/tag/v0.7.1-dev) 选 `MDA-0.7.1-dev-win-x64-setup.exe`，核对 `SHA256SUMS.txt` 后读[同版教程](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/guide/first-animation.md)。该版运行 `Mmd.Modern.App.exe`，插件清单 API 2。下面的步骤针对主线源码。
 
 <a id="1-开发环境与仓库组成"></a>
 
 ## 准备源码和工具
 
-1. 在 Windows x64 获取[本页对应的完整源码](https://github.com/luochenYukitsune/miku-dance-advance/tree/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8)。解压到新目录，保留 `src`、`scripts`、`native` 和 `tests` 等子目录。仓库及其上级目录都要可写。
-2. 准备 x64 .NET SDK 10.0.102。按 [global.json](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/global.json) 的 `latestPatch`，可以用同一特性带的新补丁。校验与打包脚本还需 Python 3.10 以上。首次还原需要可访问的 NuGet 源。
+1. 在 Windows x64 获取[本页对应的完整源码](https://github.com/Project-Yukiori/miku-dance-advance/tree/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8)。解压到新目录，保留 `src`、`scripts`、`native` 和 `tests` 等子目录。仓库及其上级目录都要可写。
+2. 准备 x64 .NET SDK 10.0.102。按 [global.json](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/global.json) 的 `latestPatch`，可以用同一特性带的新补丁。校验与打包脚本还需 Python 3.10 以上。首次还原需要可访问的 NuGet 源。
 3. 在 `Yukiori.slnx` 所在目录打开 PowerShell。后面的命令在同一终端按顺序执行。先为这份源码选一个新的绝对缓存路径。
 
 ```powershell
@@ -76,9 +76,9 @@ $mikkOut = Join-Path $env:ModernCacheRoot 'mikk-out'
 $env:MikktspaceNativeLibrary = (Resolve-Path -LiteralPath (Join-Path $mikkOut 'mmd_mikktspace.dll')).Path
 ```
 
-重新运行前面的 Release 构建，确认应用输出中有 `mmd_mikktspace.dll`。实现和校验见 [MikkTSpace 源码](https://github.com/luochenYukitsune/miku-dance-advance/tree/main/native/Mmd.Modern.Mikktspace)。
+重新运行前面的 Release 构建，确认应用输出中有 `mmd_mikktspace.dll`。实现和校验见 [MikkTSpace 源码](https://github.com/Project-Yukiori/miku-dance-advance/tree/main/native/Mmd.Modern.Mikktspace)。
 
-Classic 还涉及 D3D9、D3DX9 和[传统兼容组件](https://github.com/luochenYukitsune/miku-dance-advance/tree/main/native/Mmd.Modern.D3D9.Compatibility)。资源完整的 `.pmc` 可直接打开，新建传统工程或导入 PMM 时按提示选择自备的原版 MMD 文件夹。原版 Toon 资源不随源码提供。仅验证 Classic 托管宿主冷构建和回退时，用 PowerShell 7 运行 `./scripts/test-classic-host.ps1 -CacheRoot $fresh`，其中 `$fresh` 为新的绝对目录。
+Classic 还涉及 D3D9、D3DX9 和[传统兼容组件](https://github.com/Project-Yukiori/miku-dance-advance/tree/main/native/Mmd.Modern.D3D9.Compatibility)。资源完整的 `.pmc` 可直接打开，新建传统工程或导入 PMM 时按提示选择自备的原版 MMD 文件夹。原版 Toon 资源不随源码提供。仅验证 Classic 托管宿主冷构建和回退时，用 PowerShell 7 运行 `./scripts/test-classic-host.ps1 -CacheRoot $fresh`，其中 `$fresh` 为新的绝对目录。
 
 <a id="41-编译-bullet-兼容物理库"></a>
 
@@ -107,7 +107,7 @@ if ($LASTEXITCODE) { throw 'Bullet soft build failed' }
 
 主线清单 API 3，画风插件需引用 `Yukiori.Plugins.Contracts` 4.0.0。检查应用 `plugins/` 下的 `mda.style.star-rail`、`mda.style.wuthering-waves` 和 `mda.style.endfield`。命令、工作区和渲染示例见[插件手册](plugins.md)，旧工程请先查[迁移与排错](plugins/migration-and-troubleshooting.md)。
 
-如要单独验证可信的自包含发布输出，在能找到相应 .NET SDK 的终端将 `$published` 设为该输出的绝对路径，运行 `./scripts/verify-bundled-plugins.ps1 -AppDirectory $published`。默认会构建并加载探针，`-SkipRuntimeLoad` 仅检查静态内容，不能证明插件能运行。单角色应用独立打包，见 [SDK 说明](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/README.md)。
+如要单独验证可信的自包含发布输出，在能找到相应 .NET SDK 的终端将 `$published` 设为该输出的绝对路径，运行 `./scripts/verify-bundled-plugins.ps1 -AppDirectory $published`。默认会构建并加载探针，`-SkipRuntimeLoad` 仅检查静态内容，不能证明插件能运行。单角色应用独立打包，见 [SDK 说明](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/README.md)。
 
 <a id="3-本地测试与校验脚本"></a>
 <a id="31-常规校验脚本"></a>
@@ -138,9 +138,11 @@ if ($LASTEXITCODE) { throw 'Documentation failed' }
 
 ## 从 CI 日志追查失败
 
-[构建工作流](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/.github/workflows/build.yml) 在 Linux 检查三语资源和清单，在 Windows 核对矩阵、源码索引、原生组件和编译。独立的 SDK 作业从仓库外使用本地生成的包，不发布 SDK。
+[文档检查](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/.github/workflows/docs.yml)在拉取请求和推送到 `main` 时独立运行。只改 Markdown 或只删除被引用的源码、图片，也会触发检查。打开“链接与站点导航”作业，按日志中的文件名和行号找到失效引用。移动页面后同步修改导航和指向旧位置的链接，保留仍在使用的锚点。如果提示缺少站点配置、导航或默认布局，先恢复对应文件，再在仓库根目录运行 `python scripts/check-docs.py`，确认报告为 0 错。
 
-检查九组必跑的非 GPU 作业及各项目的 TRX。集成测试在公共条件 `Category!=Gpu&Category!=SlowShaderCompile` 下分核心和两组编辑器，插件端到端测试按 Tier1 拆分。实际表达式以工作流和[矩阵检查脚本](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/check-ci-test-matrix.ps1)为准。缺少报告、零执行或分组交叠都需要处理。
+[构建工作流](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/.github/workflows/build.yml) 在 Linux 检查三语资源和清单，在 Windows 核对矩阵、源码索引、原生组件和编译。独立的 SDK 作业从仓库外使用本地生成的包，不发布 SDK。
+
+检查九组必跑的非 GPU 作业及各项目的 TRX。集成测试在公共条件 `Category!=Gpu&Category!=SlowShaderCompile` 下分核心和两组编辑器，插件端到端测试按 Tier1 拆分。实际表达式以工作流和[矩阵检查脚本](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/check-ci-test-matrix.ps1)为准。缺少报告、零执行或分组交叠都需要处理。
 
 ### 区分发布目录、安装器和开发附件
 
@@ -152,10 +154,10 @@ if ($LASTEXITCODE) { throw 'Documentation failed' }
 
 ### 发行工作流
 
-[发行工作流](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/.github/workflows/release.yml) 单独处理版本、安装器、FFmpeg 对应源码材料和校验清单。构建产物与公开发布的附件分开看，实际可获取的版本以[发布页](https://github.com/luochenYukitsune/miku-dance-advance/releases)为准。
+[发行工作流](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/.github/workflows/release.yml) 单独处理版本、安装器、FFmpeg 对应源码材料和校验清单。构建产物与公开发布的附件分开看，实际可获取的版本以[发布页](https://github.com/Project-Yukiori/miku-dance-advance/releases)为准。
 
 <a id="6-开源许可与第三方声明"></a>
 
 ## 许可与声明
 
-核对 [LICENSE](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/LICENSE)、[LICENSING.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/LICENSING.md) 和 [THIRD_PARTY_NOTICES.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/THIRD_PARTY_NOTICES.md)。第三方组件保留各自条款。主线获授权改授的原创内容采用 MPL-2.0（不附 Exhibit B），历史预发行版沿用发布时的许可。
+核对 [LICENSE](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/LICENSE)、[LICENSING.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/LICENSING.md) 和 [THIRD_PARTY_NOTICES.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/THIRD_PARTY_NOTICES.md)。第三方组件保留各自条款。主线获授权改授的原创内容采用 MPL-2.0（不附 Exhibit B），历史预发行版沿用发布时的许可。

@@ -8,13 +8,13 @@ title: 用 Yukiori 接入第一个角色
 
 在仓库外编译一个 .NET 10 控制台程序 `Reader`。它读入自制的 PMX 模型和 VMD 动作，把角色从第 1 帧推进到第 1.5 帧，输出根骨位置、显隐和材质变化。全程使用 CPU，无需启动编辑器或另找素材。
 
-这条路线用[主线源码](https://github.com/luochenYukitsune/miku-dance-advance/tree/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8)生成本地单角色 SDK。`v0.7.1-dev` 安装版没有这个 SDK，公共 NuGet 也没有对应的包。要做动画请看[第一段动画](../guide/first-animation.md)，给 MDA 加功能请看[插件开发](plugins.md)。
+这条路线用[主线源码](https://github.com/Project-Yukiori/miku-dance-advance/tree/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8)生成本地单角色 SDK。`v0.7.1-dev` 安装版没有这个 SDK，公共 NuGet 也没有对应的包。要做动画请看[第一段动画](../guide/first-animation.md)，给 MDA 加功能请看[插件开发](plugins.md)。
 
 <a id="准备工作"></a>
 
 ## 准备环境
 
-在 Windows x64 确认 `dotnet` 和 `python` 可用。需要 .NET SDK 10.0.102（[global.json](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/global.json) 允许同一特性带的新补丁）和 Python 3.10 以上。首次还原需要可用的包源。
+在 Windows x64 确认 `dotnet` 和 `python` 可用。需要 .NET SDK 10.0.102（[global.json](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/global.json) 允许同一特性带的新补丁）和 Python 3.10 以上。首次还原需要可用的包源。
 
 将源码放在上级也可写的目录，在含 `Yukiori.slnx` 的仓库根目录打开新的 PowerShell。下面四步用同一个终端，逐块执行。任何一步失败都先停下来，保留原输出。从第一步重新开始时另开终端，避免沿用打包时改过的缓存位置。
 
@@ -108,7 +108,7 @@ Get-Content -Encoding UTF8 -LiteralPath (Join-Path $reader 'NuGet.Config')
 
 ### 写两个源文件
 
-在 `$reader` 中新建 UTF-8 的 `Quickstart.cs`。以下摘自[仓库示例](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Quickstart.cs)。它只借用输入流，调用方仍负责关闭它们。
+在 `$reader` 中新建 UTF-8 的 `Quickstart.cs`。以下摘自[仓库示例](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Quickstart.cs)。它只借用输入流，调用方仍负责关闭它们。
 
 ```csharp
 using System.IO;
@@ -200,7 +200,7 @@ Yukiori（`Yukiori.*`，C# / `.NET 10`，首批面向 Windows x64）是底层角
 
 ### 推进、定位、暂停与片尾
 
-对照 [CONTRACT.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/CONTRACT.md) 与 [CharacterHost.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/CharacterHost.cs) 组织主循环：
+对照 [CONTRACT.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/CONTRACT.md) 与 [CharacterHost.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/CharacterHost.cs) 组织主循环：
 
 - **未钳位源帧与连续推进**：宿主自己保存未钳位的 `sourceFrame`。每帧按 `target = sourceFrame + elapsedSeconds * FramePlaybackClock.FramesPerSecond`（VMD 每秒 `30` 帧）计算目标帧，调用 `Advance(target, elapsedSeconds)`。`target` 须为有限非负数，`elapsedSeconds` 须有限且在 `0` 到 `86400` 之间。`Advance` 默认施加冲量（`Quickstart.cs` 显式传 `applyImpulses: false`）。**只在 `Advance` 成功后才把宿主时钟提交为 `target`**。
 - **绝对定位与复位**：跳帧或倒播使用 `SampleAt(frame)`（支持小数绝对帧，范围 `0` 到 `uint.MaxValue`），它会重建该帧的物理起点，相同的复位姿态可复用；强制从零复位可调用 `ResetPhysics(0)`（整数帧）。两者默认启用 IK 与表情。开启刚体时不能用 `Advance` 倒播，回跳一律走绝对定位。
@@ -236,7 +236,7 @@ Yukiori（`Yukiori.*`，C# / `.NET 10`，首批面向 Windows x64）是底层角
 
 ### 可选刚体接管、故障恢复与关闭顺序
 
-需要独立刚体时，先在打包 `kit` 阶段加入对应后端，再按 [Physics.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Physics.cs) 挂接：
+需要独立刚体时，先在打包 `kit` 阶段加入对应后端，再按 [Physics.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Physics.cs) 挂接：
 
 1. 检查 `actor.SupportsPhysics`，确认后为该控制器构造一个**全新后端实例**，再调用 `actor.EnablePhysicsAt(backend, frame)`：
    - Bepu 托管后端（引用 `Yukiori.Physics.Bepu` `[1.0.0]`）：`new Yukiori.Physics.Bepu.MmdBepuPhysicsBackend(gravity, groundY: null)`；
@@ -277,19 +277,19 @@ Yukiori（`Yukiori.*`，C# / `.NET 10`，首批面向 Windows x64）是底层角
 
 ### 按需选跑扩展后端与插件样例
 
-在步骤 2 的 `pack.py` 末尾追加对应参数打包后，即可在步骤 3 的 `verify.py` 末尾追加 `--also` 选跑。**同时验证多项时只能写一次 `--also`**，后面以空格分隔多个消费名称（例如 `--also Bepu Bullet`；重复写多个 `--also` 会导致后者静默覆盖前者），且仅能指定当前 `kit` 已包含的包。完整参数见 [scripts/sdk/README.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/README.md)。
+在步骤 2 的 `pack.py` 末尾追加对应参数打包后，即可在步骤 3 的 `verify.py` 末尾追加 `--also` 选跑。**同时验证多项时只能写一次 `--also`**，后面以空格分隔多个消费名称（例如 `--also Bepu Bullet`；重复写多个 `--also` 会导致后者静默覆盖前者），且仅能指定当前 `kit` 已包含的包。完整参数见 [scripts/sdk/README.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/README.md)。
 
 | `pack.py` 参数 | `--also` 消费名称 | 说明与前提 |
 |---|---|---|
 | `--bepu` | `Bepu` | 托管 Bepu 独立刚体后端（双实例反向重力、骨骼、复位与释放） |
 | `--bullet <mmd_bullet.dll>` | `Bullet` | 按[从源码构建](build.md)编译的匹配 x64 `mmd_bullet.dll` 刚体桥（独立于 Bepu 与软体桥） |
-| `--plugin` | `Plugin` | 宿主引用 `Yukiori.Plugins`，运行 [NotesPlugin.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/NotesPlugin.cs) 与 [Plugin.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Plugin.cs) |
-| `--dxc <解压根目录>` | `Modern` | **实验性**：需要 DXC 与 D3D12 硬件，须串行运行；[Modern.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Modern.cs) 以自制材质离屏采集 65×65 RGBA8 |
+| `--plugin` | `Plugin` | 宿主引用 `Yukiori.Plugins`，运行 [NotesPlugin.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/NotesPlugin.cs) 与 [Plugin.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Plugin.cs) |
+| `--dxc <解压根目录>` | `Modern` | **实验性**：需要 DXC 与 D3D12 硬件，须串行运行；[Modern.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Modern.cs) 以自制材质离屏采集 65×65 RGBA8 |
 
 **关于插件权限与宿主直调的区别**：
 
 - 你在自己程序里直接调用 `PmxCharacterLoader.Load` 和 `CharacterAnimationController` 属于普通 `.NET` 类库直调，不经过 MDA 插件权限系统。
-- MDA 插件的权限声明、授权与撤回仅适用于 MDA 插件体系（见[插件开发总览（API 3）](plugins.md)与[从 API 1、2 迁移与排错](plugins/migration-and-troubleshooting.md)）。在 `--also Plugin` 样例中，[notes.json](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/notes.json) 声明 `editor.commands` 和 `storage.project`，[NotesPlugin.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/NotesPlugin.cs) 仅传入相对键与相对路径并由宿主按插件 ID 限定范围；样例先取消再执行，停用后核对 JSON 与二进制资源、服务关闭与命令撤回（使用内存后端，写资源与写扩展为两个独立调用）；[Plugin.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Plugin.cs) 展示执行、停用与卸载请求，验证进程在关闭时丢弃插件对象引用并仅在验证进程内强制 GC 以检查可回收性。
+- MDA 插件的权限声明、授权与撤回仅适用于 MDA 插件体系（见[插件开发总览（API 3）](plugins.md)与[从 API 1、2 迁移与排错](plugins/migration-and-troubleshooting.md)）。在 `--also Plugin` 样例中，[notes.json](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/notes.json) 声明 `editor.commands` 和 `storage.project`，[NotesPlugin.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/NotesPlugin.cs) 仅传入相对键与相对路径并由宿主按插件 ID 限定范围；样例先取消再执行，停用后核对 JSON 与二进制资源、服务关闭与命令撤回（使用内存后端，写资源与写扩展为两个独立调用）；[Plugin.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Plugin.cs) 展示执行、停用与卸载请求，验证进程在关闭时丢弃插件对象引用并仅在验证进程内强制 GC 以检查可回收性。
 
 <a id="第四步确认构建输出自动带出了离线许可通知"></a>
 
@@ -302,7 +302,7 @@ Yukiori（`Yukiori.*`，C# / `.NET 10`，首批面向 Windows x64）是底层角
 - 含 Bullet 的 CPU 组合：`20` 个文件，额外带出 `LICENSE.Bullet.txt`、`LICENSE.BulletCredits.txt`、`LICENSE.Nanoem.txt`、`GIMPACT-LICENSE-ZLIB.TXT` 及 `src/Yukiori.Physics.Bullet/` 下对应原件；
 - `THIRD_PARTY_NOTICES.md` 中指向 PMM 的 `3` 份链接对应 `third_party/nanoem-pmm/` 子目录下的 `LICENSE.MIT`、`LICENSE.md` 与 `LICENSE.MPL`。
 
-分发与通知条款以 [LICENSE](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/LICENSE)、[LICENSING.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/LICENSING.md)、[THIRD_PARTY_NOTICES.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/THIRD_PARTY_NOTICES.md) 及对应组件原件为准。保留整个通知目录和相对路径。当前本地包供验证与集成测试，请勿上传包源或作为发行附件分发。
+分发与通知条款以 [LICENSE](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/LICENSE)、[LICENSING.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/LICENSING.md)、[THIRD_PARTY_NOTICES.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/THIRD_PARTY_NOTICES.md) 及对应组件原件为准。保留整个通知目录和相对路径。当前本地包供验证与集成测试，请勿上传包源或作为发行附件分发。
 
 <a id="第五步契约支持范围与实验限制一览"></a>
 
@@ -310,10 +310,10 @@ Yukiori（`Yukiori.*`，C# / `.NET 10`，首批面向 Windows x64）是底层角
 
 | 层次 | 包含内容 | 边界与兼容说明 |
 |---|---|---|
-| **支持 · 单角色直调** | `Yukiori.Application.PmxCharacterLoader.Load` 流入口，以及 `CharacterAnimationController` 在 [CONTRACT.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/CONTRACT.md) 与 [ContractV1.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/ContractV1.cs) 列出的成员、参数与默认值 | 以列出的 C# 源码调用、签名和可观察行为作为本地 `1.0.0` 基线；升级时替换整套包并在干净目录重新编译验证。不承诺免重编替换任意程序集或全部公开类型的二进制兼容 |
-| **支持 · 可选独立刚体** | 刚体接管、禁用、失败恢复与释放（`Yukiori.Physics.Bepu` 或 `Yukiori.Physics.Bullet`，见 [Physics.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Physics.cs)） | 每个控制器独占一个全新后端，禁止借用或共享；不承诺跨后端逐位一致 |
-| **仅限样例代码** | [CharacterHost.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/CharacterHost.cs) 的 `Pose`、`Switch`、源帧、拷贝与暂停策略，以及夹具生成、部署检查与插件演示宿主 | 仅存在于样例代码，不属于 NuGet 契约 API |
-| **实验 / 不在兼容范围** | [Modern.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Modern.cs) 的 D3D12 离屏采集、程序化构造模型、软体与刚柔双向耦合、共享世界多人物理、特殊绑定及其他未列明的公开成员 | 不纳入单角色 `1.0.0` 兼容范围 |
+| **支持 · 单角色直调** | `Yukiori.Application.PmxCharacterLoader.Load` 流入口，以及 `CharacterAnimationController` 在 [CONTRACT.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/CONTRACT.md) 与 [ContractV1.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/ContractV1.cs) 列出的成员、参数与默认值 | 以列出的 C# 源码调用、签名和可观察行为作为本地 `1.0.0` 基线；升级时替换整套包并在干净目录重新编译验证。不承诺免重编替换任意程序集或全部公开类型的二进制兼容 |
+| **支持 · 可选独立刚体** | 刚体接管、禁用、失败恢复与释放（`Yukiori.Physics.Bepu` 或 `Yukiori.Physics.Bullet`，见 [Physics.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Physics.cs)） | 每个控制器独占一个全新后端，禁止借用或共享；不承诺跨后端逐位一致 |
+| **仅限样例代码** | [CharacterHost.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/CharacterHost.cs) 的 `Pose`、`Switch`、源帧、拷贝与暂停策略，以及夹具生成、部署检查与插件演示宿主 | 仅存在于样例代码，不属于 NuGet 契约 API |
+| **实验 / 不在兼容范围** | [Modern.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Modern.cs) 的 D3D12 离屏采集、程序化构造模型、软体与刚柔双向耦合、共享世界多人物理、特殊绑定及其他未列明的公开成员 | 不纳入单角色 `1.0.0` 兼容范围 |
 | **尚未验证的宿主场景** | Native AOT、裁剪（trimming）、原生常驻宿主跨线程回调与动态加载；可收集插件加载上下文的即时 GC 回收与崩溃隔离 | 如需硬隔离，请自行验证独立进程与进程间通信边界 |
 | **内部实现** | MDA 编辑器服务、场景调度、求解器绑定与缓存、渲染管线内部对象、打包与核验脚本 | 不作为角色 API；扩展编辑器请走 API 3 插件接口 |
 
@@ -321,7 +321,7 @@ Yukiori（`Yukiori.*`，C# / `.NET 10`，首批面向 Windows x64）是底层角
 
 ## 进一步阅读
 
-- **单角色契约全文与精确签名**：[scripts/sdk/CONTRACT.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/CONTRACT.md) ｜ [ContractV1.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/ContractV1.cs)
-- **打包、核验与选跑参数**：[scripts/sdk/README.md](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/README.md)
-- **参考样例源码**：[Quickstart.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Quickstart.cs) ｜ [CharacterHost.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/CharacterHost.cs) ｜ [Physics.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Physics.cs) ｜ [Modern.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Modern.cs) ｜ [Plugin.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/Plugin.cs) ｜ [NotesPlugin.cs](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/NotesPlugin.cs) ｜ [notes.json](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/sdk/sample/notes.json)
+- **单角色契约全文与精确签名**：[scripts/sdk/CONTRACT.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/CONTRACT.md) ｜ [ContractV1.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/ContractV1.cs)
+- **打包、核验与选跑参数**：[scripts/sdk/README.md](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/README.md)
+- **参考样例源码**：[Quickstart.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Quickstart.cs) ｜ [CharacterHost.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/CharacterHost.cs) ｜ [Physics.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Physics.cs) ｜ [Modern.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Modern.cs) ｜ [Plugin.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/Plugin.cs) ｜ [NotesPlugin.cs](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/NotesPlugin.cs) ｜ [notes.json](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/scripts/sdk/sample/notes.json)
 - **相关站内文档**：[从源码构建](build.md) ｜ [插件开发总览（API 3）](plugins.md) ｜ [从 API 1、2 迁移与排错](plugins/migration-and-troubleshooting.md) ｜ [做出第一段动画](../guide/first-animation.md)

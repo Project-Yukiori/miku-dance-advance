@@ -248,8 +248,8 @@ public sealed class StartupUpdateDownloadUpgradeHandler : IStartupUpdateUpgradeH
         using var response = await client.GetAsync(candidateUrl, HttpCompletionOption.ResponseHeadersRead,
             token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        if (response.RequestMessage?.RequestUri is { } finalUri && !StartupUpdateService.IsHttps(finalUri))
-            throw new InvalidDataException("The installer response must use HTTPS.");
+        if (response.RequestMessage?.RequestUri is { } finalUri && !GitHubUpdateRepository.MatchesResponse(candidateUrl, finalUri))
+            throw new InvalidDataException("The installer response came from an unexpected source.");
         var declaredLength = response.Content.Headers.ContentLength;
         if (declaredLength > maximumPackageBytes ||
             (package.Size is { } expectedSize && declaredLength is { } actualSize && expectedSize != actualSize))

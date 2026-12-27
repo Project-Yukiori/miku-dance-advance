@@ -1,9 +1,9 @@
 title: MDA 使用文档
 description: MikuDance Advance
 lang: zh-CN
-url: https://luochenyukitsune.github.io
+url: https://project-yukiori.github.io
 baseurl: /miku-dance-advance
-repository: luochenYukitsune/miku-dance-advance
+repository: Project-Yukiori/miku-dance-advance
 theme: jekyll-theme-minimal
 show_downloads: false
 plugins:

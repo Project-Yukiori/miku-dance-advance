@@ -20,6 +20,7 @@ public sealed partial class EditorProjectWorkspace
         var session = Session ?? throw new InvalidOperationException(EditorLocalization.Text("请先载入模型。"));
         var old = Motions.Single(actor => actor.ObjectId == objectId);
         var captured = CaptureActorMotion(old, motion);
+        // Modern bindings depend on models, materials and bone indices, which actor track edits preserve.
         Edit(edit =>
         {
             int index = edit.Motions.FindIndex(actor => actor.ObjectId == objectId);
@@ -30,7 +31,8 @@ public sealed partial class EditorProjectWorkspace
                 Asset = captured.Asset,
                 BindingMetadata = captured.BindingMetadata
             };
-        }, null, poseDraftHistory: poseDraftHistory);
+        }, null, preserveRenderBinding: ReferenceEquals(RenderEngine, EditorModernRenderEngine.Instance),
+            poseDraftHistory: poseDraftHistory);
         PluginService?.EventBus.Publish(new AnimationChangedEvent(DateTimeOffset.UtcNow, DocumentId, objectId, "commit-motion"));
     }
 

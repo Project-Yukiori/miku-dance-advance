@@ -226,6 +226,36 @@ public sealed class EditorRecoveryCleanRetentionTests : IDisposable
         Assert.Equal("original", await File.ReadAllTextAsync(outside, Token));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommittedCheckpointKeepsBlockedHistoryRecoverableAndCanPruneItOnRetry(bool retry)
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows sharing violations are required for this check.");
+        var store = new EditorRecoveryStore(Path.Combine(directory, "recovery"), new RecoveryRetentionPolicy(1, 4));
+        using var current = await store.CreateSessionAsync(null, "Current", Token);
+        var old = await Write(store, current, 1, "old1");
+        string metadata = Path.ChangeExtension(old.PackagePath, ".json");
+        var original = File.ReadAllBytes(metadata);
+        EditorRecoveryCheckpoint latest;
+        using (var blocked = new FileStream(old.PackagePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var failure = await Assert.ThrowsAsync<EditorRecoveryCommittedException>(() => Write(store, current, 2, "new2"));
+            latest = failure.Checkpoint;
+            Assert.IsAssignableFrom<IOException>(failure.InnerException);
+            Assert.Equal("new2", File.ReadAllText(latest.PackagePath));
+            Assert.Equal("old1", File.ReadAllText(old.PackagePath));
+            Assert.Equal(original, File.ReadAllBytes(metadata));
+        }
+        if (retry) latest = await Write(store, current, 3, "new3");
+        current.Dispose();
+        var points = Assert.Single(await store.ListRecoverableAsync(Token)).Checkpoints;
+        Assert.Equal(latest.PackagePath, points[0].PackagePath);
+        Assert.Equal(retry ? 1 : 2, points.Count);
+        Assert.Equal(!retry, File.Exists(old.PackagePath));
+        Assert.Equal(!retry, File.Exists(metadata));
+    }
+
     [Fact]
     public async Task ASharingFailureDuringCleanMaintenancePreservesTheBlockedPairAndDoesNotPublish()
     {

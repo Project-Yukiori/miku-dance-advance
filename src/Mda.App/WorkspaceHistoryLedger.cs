@@ -18,6 +18,7 @@ namespace Mda.App;
 internal interface IWorkspaceHistoryHost
 {
     void RequireNoActivePluginTransaction();
+    void ReleaseDiscardedSession(SceneProjectSession session);
     bool TryReplaySessionEdit(SceneProjectSession session, bool undoing);
     SceneProjectSession? Session { set; }
     IEditorProjectMetadata? ProjectMetadata { set; }
@@ -524,6 +525,7 @@ internal sealed class WorkspaceHistoryLedger
     private readonly Stack<WorkspaceHistoryEntry> undo = [];
     private readonly Stack<WorkspaceHistoryEntry> redo = [];
     private long version;
+    private List<SceneProjectSession>? pendingRelease;
 
     internal WorkspaceHistoryLedger(IWorkspaceHistoryHost host)
     {
@@ -546,8 +548,30 @@ internal sealed class WorkspaceHistoryLedger
     {
         ArgumentNullException.ThrowIfNull(entry);
         undo.Push(entry);
+        // Only a null -> scene transition owns a newly created session. A removal
+        // in this same redo branch can still refer to a session needed by undo.
+        foreach (var step in redo)
+        {
+            var introduced = step switch
+            {
+                EmptySceneTransitionStep { BeforeSession: null } add => add.AfterSession,
+                PluginTransactionStep { State.BeforeSession: null } plugin => plugin.State.AfterSession,
+                _ => null
+            };
+            if (introduced is not null) (pendingRelease ??= []).Add(introduced);
+        }
         redo.Clear();
         version++;
+        // A plugin commit can still restore its checkpoint. An observed command
+        // retains that right until the history version changes.
+        if (entry is not PluginTransactionStep) ReleaseDiscardedSessions();
+    }
+
+    internal void ReleaseDiscardedSessions()
+    {
+        if (pendingRelease is not { } sessions) return;
+        pendingRelease = null;
+        foreach (var session in sessions) host.ReleaseDiscardedSession(session);
     }
 
     internal WorkspaceHistoryCheckpoint CaptureCheckpoint()
@@ -563,6 +587,7 @@ internal sealed class WorkspaceHistoryLedger
             undo.Pop();
 
         redo.Clear();
+        pendingRelease = null;
         var beforeRedoSnapshot = checkpoint.RedoSnapshot;
         for (int i = beforeRedoSnapshot.Length - 1; i >= 0; i--)
             redo.Push(beforeRedoSnapshot[i]);
@@ -574,6 +599,7 @@ internal sealed class WorkspaceHistoryLedger
 
     internal void Clear()
     {
+        pendingRelease = null; // CloseContent disposes all remaining owners.
         undo.Clear();
         redo.Clear();
         version++;
@@ -605,6 +631,7 @@ internal sealed class WorkspaceHistoryLedger
         from.Pop();
         to.Push(entry);
         version++;
+        ReleaseDiscardedSessions();
 
         // Phase 6: Numeric draft edits replay in-place and notify without triggering MarkChanged or SceneChangedEvent.
         if (entry is NumberEditStep numberStep)

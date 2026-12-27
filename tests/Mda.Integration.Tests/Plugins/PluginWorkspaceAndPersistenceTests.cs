@@ -845,6 +845,37 @@ public sealed class PluginWorkspaceAndPersistenceTests : IDisposable
     }
 
     [Fact]
+    public async Task EmptySceneTransitionKeepsIdentityAcrossSeparatePluginEdits()
+    {
+        using var ws = CreateHeadlessWorkspace();
+        string first = WriteTestPmx("First.pmx"), second = WriteTestPmx("Next.pmx");
+        var old = ws.AddModel(first, EditorProjectWorkspace.LoadModelAsset(first, Token), ModelRole.Character);
+        using var before = ws.CaptureRecoverySnapshot(Token, true);
+        var api = ws.CreateScopedWorkspaceService(MakeScope("com.example.transition", PluginCapabilities.All));
+        var removed = await api.EditAsync("Remove", tx =>
+        {
+            tx.RemoveModel(old);
+            return ValueTask.CompletedTask;
+        }, Token);
+        Assert.True(removed.Succeeded, removed.ErrorMessage);
+        Assert.Null(ws.Session);
+        var add = await api.EditAsync("Add", async tx =>
+        {
+            await tx.AddModelAsync(new WorkspaceAddModelRequest(second, Role: WorkspaceModelRole.Character), Token);
+        }, Token);
+        Assert.True(add.Succeeded, add.ErrorMessage);
+        using var after = ws.CaptureRecoverySnapshot(Token, true);
+        Assert.Equal(before.ProjectId, after.ProjectId);
+        var abandoned = ws.Session!;
+        Assert.True(ws.Undo());
+        Assert.True(ws.Undo());
+        Assert.Equal(old, Assert.Single(ws.Motions).ObjectId);
+        ws.AddModel(second, EditorProjectWorkspace.LoadModelAsset(second, Token), ModelRole.Character);
+        Assert.True(abandoned.IsDisposed);
+        Assert.False(ws.CanRedo);
+    }
+
+    [Fact]
     public async Task EditAsync_SoleModelRemoveAndReplace_DoesNotResurrectOrThrow_AndSupportsUndoRedo()
     {
         using var ws = CreateHeadlessWorkspace();

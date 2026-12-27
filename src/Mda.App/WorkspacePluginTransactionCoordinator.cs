@@ -34,6 +34,7 @@ internal interface IEditorWorkspacePluginHost
     EditorPluginService? PluginService { get; }
     EditorProjectFormat ProjectFormat { get; }
     IEditorRenderEngine RenderEngine { get; }
+    PmaDocumentContext PackageContext { get; }
     EditorPreferences Preferences { get; }
     D3D12ViewStyleCatalog StyleCatalog { get; }
     Func<IProjectPhysicsBackendProvider> PhysicsProviderFactory { get; }
@@ -75,6 +76,7 @@ internal interface IEditorWorkspacePluginHost
     long TopUndoEntryId { get; }
     long TopRedoEntryId { get; }
     void RecordPluginHistory(PluginTransactionStep step);
+    void ReleaseDiscardedSessions();
     void RollbackRecordedPluginHistory(WorkspaceHistoryCheckpoint checkpoint);
     void MarkChanged(bool preservePoseDrafts, bool preserveRenderBinding, bool suppressSelectionEvent);
 }
@@ -1029,7 +1031,8 @@ internal sealed class WorkspacePluginTransactionCoordinator : IDisposable
                             Host.HostBridge?.CurrentFrame ?? coordinator.headlessCurrentFrame,
                             cancellationToken,
                             edit.PmmControls,
-                            edit.Accessories);
+                            edit.Accessories)
+                        { PackageContext = Host.PackageContext };
                         if (ReferenceEquals(Host.RenderEngine, EditorModernRenderEngine.Instance))
                             candidateNewSession.DeferVertexSkinningToRenderer = true;
                         if (edit.HasSupportedRenderingStyles)
@@ -1272,6 +1275,7 @@ internal sealed class WorkspacePluginTransactionCoordinator : IDisposable
                                 committedTopRedoEntryId,
                                 rollbackCheckpoint));
                         }
+                        else Host.ReleaseDiscardedSessions();
                         return new WorkspaceEditResult(true, null, coordinator.pluginEditRevision);
                     }
                     catch (Exception commitError)

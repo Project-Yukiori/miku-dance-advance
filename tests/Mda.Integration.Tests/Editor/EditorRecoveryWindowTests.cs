@@ -60,7 +60,10 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
             shell.Workspace.AddModel(source, EditorProjectWorkspace.CreateModelAsset(model, source), Yukiori.Application.ModelRole.Prop);
             var document = shell.Workspace.DocumentId;
             Assert.True(shell.Workspace.IsDirty);
-            Assert.False(await window.RestoreRecoveryCheckpointAsync(copy with { ProjectFormat = EditorProjectFormat.Classic }));
+            Assert.False(await window.RestoreRecoveryCheckpointAsync(new EditorRecoveryCheckpoint(
+                copy.SessionId, copy.CheckpointId, copy.CreatedUtc, copy.PackagePath, copy.PackageSizeBytes,
+                copy.Sha256, copy.OriginalProjectPath, copy.DisplayName, copy.ContentRevision, copy.EditorState,
+                copy.EditorStateSchemaVersion, EditorProjectFormat.Classic)));
             Assert.Equal(document, shell.Workspace.DocumentId);
             Assert.True(shell.Workspace.IsDirty);
             var menu = window.FindControl<MenuItem>("ReviewRecoveryMenuItem");

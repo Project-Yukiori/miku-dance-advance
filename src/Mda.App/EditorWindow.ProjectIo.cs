@@ -412,13 +412,16 @@ public partial class EditorWindow
 
     private async void CheckClosing(object? sender, WindowClosingEventArgs args)
     {
-        if (_closingConfirmed || _shell is null) return;
+        if (_closingConfirmed) return;
+        // ReleasePluginsAsync clears Plugins before the host finishes shutting down.
+        // A second close must not take the fast path during that wait.
+        if (_closingPrompt) { args.Cancel = true; return; }
+        if (_shell is null) return;
         if (_shell.IsBusy || IsFileDropInProgress) { args.Cancel = true; _shell.OperationStatus = EditorLocalization.Text("操作进行中，请先取消或等待完成。"); return; }
         if (!CommitPendingInlineLighting()) { args.Cancel = true; return; }
         if (!_shell.Workspace.IsDirty && !_shell.SceneInspector.HasCameraDraft && !_shell.SceneInspector.HasLightDraft && !_shell.SceneInspector.HasAnySelfShadowDraft && !EditorNumericUpDown.HasInvalidInputs(this)
             && recoveryOwners.Count == 0 && reviewedRecoverySessions.Count == 0 && !_shell.HasAudioPlaybackOwner && Plugins is null) return;
         args.Cancel = true;
-        if (_closingPrompt) return;
         _closingPrompt = true;
         try
         {

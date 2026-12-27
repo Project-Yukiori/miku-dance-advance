@@ -32,14 +32,16 @@ namespace Mda.Integration.Tests;
 [Collection(QualityLoadingCollection.Name)]
 public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposable
 {
-    private readonly HeadlessUnitTestSession dispatcher = HeadlessTestHost.Start(QualityLoadingAppBuilder.BuildAvaloniaApp);
+    // Package-only cases need no UI worker. Keep the session local to each xUnit case that dispatches.
+    private HeadlessUnitTestSession? headlessSession;
+    private HeadlessUnitTestSession Headless => headlessSession ??= HeadlessTestHost.Start(QualityLoadingAppBuilder.BuildAvaloniaApp);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StandaloneCameraVmdRoutesToSceneAndSurvivesUndoSaveAndExport(bool classic)
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var compatible = files.Workspace();
@@ -96,7 +98,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task SceneVmdReplacesOnlySuppliedChannelsAndExportsSceneRecordsWithOriginalHeader()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             var previous = new VmdMotion
@@ -148,7 +150,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ClearingTheLastMaterialMappingIsSavedAndReopensWithoutIt()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var workspace = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("modern-cache") };
@@ -207,7 +209,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task SavingWithMissingTextureEmptyReopensInWorkspaceWithMissingImageFallback()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             string modelDir = files.Path("missing-tex-model");
@@ -291,7 +293,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData(false)]
     [InlineData(true)]
     public async Task ReopenedPackageWithDeletedExtractedTextureSavesEmptyOnOptInAndReopensDegraded(bool classic)
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             string modelDir = files.Path(classic ? "reopen-missing-classic" : "reopen-missing-modern");
@@ -365,8 +367,11 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData(SceneMediaKind.Audio, "secret.txt")]
     [InlineData(SceneMediaKind.Video, "secrets.json")]
     [InlineData(SceneMediaKind.BackgroundImage, "private.key")]
+    [InlineData(SceneMediaKind.Audio, "wrong.wav")]
+    [InlineData(SceneMediaKind.Video, "wrong.avi")]
+    [InlineData(SceneMediaKind.BackgroundImage, "wrong.bmp")]
     public async Task CreatePmmCandidateRejectsDisallowedMediaFilesEndToEnd(SceneMediaKind kind, string fileName)
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var workspace = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("pmm-media-cache") };
@@ -377,7 +382,8 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
             }, Token);
             string pmmPath = files.Path("media.pmm");
             EditorProjectInterchange.ExportPmm(pmmPath, workspace.Session, token: Token);
-            File.WriteAllText(files.Path(fileName), "not a media file");
+            const string contents = "not a media file";
+            File.WriteAllText(files.Path(fileName), contents);
 
             PmmDocument original;
             using (var input = File.OpenRead(pmmPath))
@@ -420,7 +426,9 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
                 AccessoryNames = original.AccessoryNames, Accessories = original.Accessories, CurrentFrame = original.CurrentFrame,
                 Settings = updatedSettings, Gravity = original.Gravity, SelfShadow = original.SelfShadow, UnknownTail = original.UnknownTail
             };
-            File.WriteAllBytes(pmmPath, PmmWriter.ToBytes(modified));
+            var sourceBytes = PmmWriter.ToBytes(modified);
+            File.WriteAllBytes(pmmPath, sourceBytes);
+            var session = workspace.Session;
 
             var plan = EditorProjectInterchange.PreparePmm(pmmPath, token: Token)
                 .ConfirmRoles(new Dictionary<int, ModelPurpose> { [0] = new(ModelRole.Prop) });
@@ -430,8 +438,66 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
                 workspace.PhysicsProviderFactory(),
                 token: Token));
             Assert.Equal(EditorLocalization.Format("Mda.Text.Pmm.UnsupportedMediaType", fileName), error.Message);
+            Assert.Same(session, workspace.Session);
+            Assert.Equal(sourceBytes, File.ReadAllBytes(pmmPath));
+            Assert.Equal(contents, File.ReadAllText(files.Path(fileName)));
             return true;
         }, Token);
+
+    [Fact]
+    public void PmmMediaPreservesMatchingPayloadsAndRejectsMismatchedContainers()
+    {
+        using var files = new Fixture();
+        byte[] wave = SyntheticCreatorCorpus.CreateDeterministicWav(0.05);
+        byte[] bitmap = EditorClassicToonPackageTests.Bitmap();
+        Check(SceneMediaKind.Audio, "sound.WAV", wave, bitmap);
+        Check(SceneMediaKind.BackgroundImage, "image.bmp", bitmap, wave);
+
+        string video = files.Path("video.avi");
+        File.WriteAllBytes(video, wave);
+        Assert.Null(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, video, Token));
+
+        void Check(SceneMediaKind kind, string name, byte[] expected, byte[] other)
+        {
+            string path = files.Path(name);
+            File.WriteAllBytes(path, expected);
+            var asset = PmmMediaImport.LoadIfSupported(kind, path, Token);
+            Assert.NotNull(asset);
+            File.WriteAllBytes(path, other);
+            Assert.Null(PmmMediaImport.LoadIfSupported(kind, path, Token));
+            Assert.Equal(expected, asset.CopyBytes());
+        }
+    }
+
+    [Theory]
+    [InlineData("clip.avi", "RIFF....AVI LIST....strlstrh....", "auds", "vids")]
+    [InlineData("clip.mp4", "\0\0\0\0moovhdlr........", "soun", "vide")]
+    public void PmmVideoRequiresVideoStreamDescriptor(string name, string header, string audio, string video)
+    {
+        using var files = new Fixture();
+        string path = files.Path(name);
+        File.WriteAllBytes(path, Encoding.ASCII.GetBytes(header + audio));
+        Assert.Null(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, path, Token));
+        File.WriteAllBytes(path, Encoding.ASCII.GetBytes(header + video));
+        Assert.NotNull(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, path, Token));
+    }
+
+    [Fact]
+    public void PmmTransportStreamRequiresVideoPacketsEvenWithMpgExtension()
+    {
+        using var files = new Fixture();
+        string path = files.Path("clip.mpg");
+        const int packetSize = 188;
+        var packets = new byte[packetSize * 3];
+        for (int i = 0; i < packets.Length; i += packetSize) packets[i] = 0x47;
+        packets[6] = 1;
+        packets[7] = 0xc0; // Audio PES.
+        File.WriteAllBytes(path, packets);
+        Assert.Null(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, path, Token));
+        packets[7] = 0xe0; // Video PES.
+        File.WriteAllBytes(path, packets);
+        Assert.NotNull(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, path, Token));
+    }
 
     private static string[] ReadPackageFiles(string packagePath)
     {
@@ -468,12 +534,12 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData(SceneMediaKind.BackgroundImage, "private.key", false)]
     public void PmmMediaAllowlistAcceptsOnlyMatchingMediaExtensions(SceneMediaKind kind, string fileName, bool expected)
     {
-        Assert.Equal(expected, EditorProjectInterchange.IsAllowedMedia(kind, fileName));
+        Assert.Equal(expected, PmmMediaImport.SupportsPath(kind, fileName));
     }
 
     [Fact]
     public async Task ConversionMenuTargetsTheOtherFormatAndRequiresAnOpenDocument()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var modern = new EditorShellViewModel();
@@ -504,7 +570,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ConvertedCopiesBindInProductionClassicAndRestoreModernAuthoringAfterOrdinarySave()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var modern = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("modern-cache") };
@@ -582,7 +648,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData("TOON01.BMP")]
     [InlineData(null)]
     public async Task ClassicConversionUsesCanonicalPmdToonFromThePackageBeforeOriginalMmd(string? packagedName)
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             string source = files.Path("source.pma"), copy = files.Path("copy.pmc");
@@ -664,7 +730,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [Fact]
     [Trait("Category", "Gpu")]
     public async Task ConvertedModernProjectExportsVisibleGeometryThroughNativeClassic()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             string? runtimeDirectory = Environment.GetEnvironmentVariable("MMD_CLASSIC_RUNTIME_DIRECTORY");
             Assert.SkipWhen(string.IsNullOrWhiteSpace(runtimeDirectory), "Set MMD_CLASSIC_RUNTIME_DIRECTORY to a portable Classic runtime.");
@@ -705,7 +771,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ClassicCaptureProjectsModernLightsWithoutChangingLiveContentAndLoadsOnAWorker()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var classic = files.Workspace();
@@ -735,7 +801,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ModernMaterialMappingRoundTripKeepsItsObjectIdentityAndFingerprint()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var workspace = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("modern-cache") };
@@ -757,7 +823,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData(D3D9EmmPma.ExtensionName)]
     [InlineData(D3D9EffectResourceTree.ExtensionName)]
     public async Task MalformedTraditionalSchemaIsRejectedBeforeReplacingActiveContent(string extension)
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var workspace = files.Workspace();
@@ -783,7 +849,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ClassicUnknownOpaqueDataSurvivesDetachedSaveAfterClosingLoadedDocument()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var workspace = files.Workspace();
@@ -824,7 +890,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData(false)]
     [InlineData(true)]
     public async Task ConfiguredTraditionalDataLoadsOnWorkerButOrdinarySurfaceBindingRejectsIt(bool tree)
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var workspace = files.Workspace();
@@ -858,7 +924,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ClassicRecoveryProjectionPreservesOriginalLightCameraAndNumericDrafts()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var workspace = files.Workspace();
@@ -885,7 +951,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task CanceledOpenPreservesCurrentDocumentAndHistory()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var workspace = files.Workspace(); files.AddModel(workspace);
@@ -900,7 +966,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task MotionDigestFailurePreservesDocumentUntilNextOpenPublishesTargetFrame()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
 
@@ -1010,7 +1076,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ForeignPackageOrWrongSuffixLeavesTheCurrentDocumentUntouched()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             string source = files.Path("model.pmx");
@@ -1033,7 +1099,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ClassicRecoveryRoundTripKeepsOriginalDraftsAndRejectsAModernWorkspace()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var workspace = files.Workspace();
@@ -1085,7 +1151,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ConvertedCopyCarriesUnregisteredDraftsAndUsesLatestClassicEditOnReturn()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             var camera = new PmmCameraPose(new(0, 10, 0), default, -45, 30, true);
@@ -1132,7 +1198,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData(false)]
     [InlineData(true)]
     public async Task PendingMainLightSurvivesPlaybackAndProjectSave(bool playBeforeSave)
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -1184,7 +1250,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task EnvironmentFillAimsAtSelectedWorldSurfacePastForegroundObjectsAndRejectsHiddenTargets()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var workspace = new EditorProjectWorkspace();
@@ -1228,7 +1294,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task EnvironmentFillPreservesAuthoredSceneTracksDuringPlaybackAndProjectReopen()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -1306,7 +1372,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task ClassicEnvironmentFillIsHiddenAndCannotEditEvenAnEnvironmentSelection()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var source = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("source-cache") };
@@ -1354,7 +1420,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task SwitchingProjectCanCancelOrSavePendingMainLightWithoutAnotherDraftPrompt()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -1400,7 +1466,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task PlaybackKeepsEditedLightWhenExistingKeyOverwriteIsDeclined()
-        => await dispatcher.Dispatch(() =>
+        => await Headless.Dispatch(() =>
         {
             using var files = new Fixture();
             using var shell = new EditorShellViewModel();
@@ -1431,7 +1497,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData(false)]
     [InlineData(true)]
     public async Task NativeSaveKeepsMultiFramePoseDraftsSeparateFromKeysAndSupportsRegisterUndo(bool classic)
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             using var compatible = files.Workspace();
@@ -1544,7 +1610,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
 
     [Fact]
     public async Task HostBusyBlocksAnimationDraftMutationsAndBoneSelectNarrowsAndMorphShortcutRegisters()
-        => await dispatcher.Dispatch(async () =>
+        => await Headless.Dispatch(async () =>
         {
             using var files = new Fixture();
             var basis = EditorRecoveryPmaIntegrationTests.Model();
@@ -1668,5 +1734,9 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
         public void Dispose() => Directory.Delete(directory, recursive: true);
     }
 
-    public async ValueTask DisposeAsync() => await Task.Run(dispatcher.Dispose).ConfigureAwait(false);
+    public async ValueTask DisposeAsync()
+    {
+        if (headlessSession is not null)
+            await Task.Run(headlessSession.Dispose).ConfigureAwait(false);
+    }
 }

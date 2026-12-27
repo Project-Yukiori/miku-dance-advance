@@ -41,7 +41,9 @@ internal sealed class FfmpegVideoDecodePipe : IAsyncDisposable
         Process process = new() { StartInfo = FfmpegProcess.StartInfo(executable,
             ["-hide_banner", "-nostdin", "-loglevel", "info", "-noautorotate", "-i", path,
                 "-map", "0:v:0", "-an", "-sn", "-dn", "-filter_threads", "1", "-vf",
-                "settb=1/10000000,setpts=PTS-STARTPTS,format=rgba,showinfo=checksum=0",
+                // Subtract the origin in source units before rescaling. Rounding both endpoints
+                // separately can move a relative presentation timestamp by one tick.
+                "setpts=PTS-STARTPTS,settb=1/10000000,format=rgba,showinfo=checksum=0",
                 "-fps_mode", "passthrough", "-threads", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"]) };
         try
         {
@@ -55,27 +57,43 @@ internal sealed class FfmpegVideoDecodePipe : IAsyncDisposable
     {
         using var registration = cancellationToken.Register(Kill);
         byte[] pixels = new byte[frameBytes];
-        int length = 0;
-        while (length < pixels.Length)
-        {
-            int count = await process.StandardOutput.BaseStream.ReadAsync(pixels.AsMemory(length), cancellationToken).ConfigureAwait(false);
-            if (count == 0) break;
-            length += count;
-        }
-        if (length == 0)
+        if (!await ReadPixelsAsync(process.StandardOutput.BaseStream, pixels, cancellationToken).ConfigureAwait(false))
         {
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            await readDiagnostic.ConfigureAwait(false);
+            await readDiagnostic.WaitAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (process.ExitCode != 0) throw new FfmpegException($"Video decoder exited with code {process.ExitCode}.", diagnostic.ToString());
             if (timestamps.Reader.TryRead(out _)) throw new FfmpegException("Video timestamp has no corresponding RGBA frame.", diagnostic.ToString());
             return null;
         }
-        if (length != pixels.Length) throw new FfmpegException("Video decoder returned a truncated RGBA frame.", "");
         long pts;
         try { pts = await timestamps.Reader.ReadAsync(cancellationToken).ConfigureAwait(false); }
-        catch (ChannelClosedException error) { throw new FfmpegException("Video decoder omitted presentation metadata.", diagnostic.ToString(), error); }
+        catch (ChannelClosedException error)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new FfmpegException("Video decoder omitted presentation metadata.", diagnostic.ToString(), error);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
         return new(pixels, pts);
+    }
+
+    internal static async ValueTask<bool> ReadPixelsAsync(Stream source, byte[] pixels, CancellationToken cancellationToken)
+    {
+        int length;
+        try
+        {
+            length = await source.ReadAtLeastAsync(pixels, pixels.Length, throwOnEndOfStream: false, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (IOException error) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("Video read canceled.", error, cancellationToken);
+        }
+        // Killing the decoder can close stdout between a partial read and cancellation delivery.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (length == 0) return false;
+        if (length != pixels.Length) throw new FfmpegException("Video decoder returned a truncated RGBA frame.", "");
+        return true;
     }
 
     private async Task ReadDiagnosticAsync()

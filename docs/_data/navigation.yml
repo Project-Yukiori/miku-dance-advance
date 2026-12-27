@@ -30,5 +30,7 @@
       url: /development/command-batch.html
     - title: 在命令宿主中接入 MCP
       url: /development/mcp-command-host.html
+    - title: 背景视频的取帧与超时
+      url: /development/background-video-decoding.html
     - title: 从源码构建
       url: /development/build.html

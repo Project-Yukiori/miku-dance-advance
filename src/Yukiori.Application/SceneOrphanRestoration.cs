@@ -167,8 +167,8 @@ public sealed partial class SceneProjectSession
     {
         // Capture both resulting streams before publication. Encoding failures must leave the
         // original project intact rather than publishing a motion that can no longer be saved.
-        var asset = SceneMotionAsset.FromMotion(motion, actor.Asset?.Name ?? actor.BindingMetadata?.AssetName ?? "motion.vmd", new()
-            { AnsiCodePage = actor.Asset?.AnsiCodePage ?? actor.BindingMetadata?.AnsiCodePage ?? 932 });
+        var asset = SceneMotionAsset.FromActorMotion(actor.Model, motion, actor.Asset?.Name ?? actor.BindingMetadata?.AssetName ?? "motion.vmd", new()
+            { AnsiCodePage = actor.Asset?.AnsiCodePage ?? actor.BindingMetadata?.AnsiCodePage ?? 932 }, actor.Detachment);
         return actor with { Motion = asset.Motion, Asset = asset, BindingMetadata = null };
     }
 }

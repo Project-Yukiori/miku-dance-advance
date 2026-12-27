@@ -9,9 +9,9 @@ import sys
 ROOT = Path(__file__).resolve().parent
 
 
-def run(*command):
+def run(*command, env=None):
     print("+", subprocess.list2cmdline(command), flush=True)
-    subprocess.run(command, cwd=ROOT, check=True)
+    subprocess.run(command, cwd=ROOT, check=True, env=env)
 
 
 def bridges(zig, cache):
@@ -33,6 +33,17 @@ def bridges(zig, cache):
         source / "upstream/mikktspace.c", "-o", folder / "mmd_mikktspace.dll")
 
 
+def warm_plugin_compiler(zig, cache):
+    # Mikk targets a baseline CPU. The plugin fixture uses Zig's host defaults,
+    # which can need a different runtime even with the same global cache.
+    folder = cache / "native/probe-warmup"
+    folder.mkdir(parents=True, exist_ok=True)
+    source = folder / "warmup.c"
+    source.write_bytes(b"__declspec(dllexport) int warmup(void) { return 0; }\n")
+    run(zig, "cc", "-shared", "-O2", "-o", folder / "warmup.dll", source,
+        env=dict(os.environ, ZIG_LOCAL_CACHE_DIR=str(folder / "local")))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("cache", type=Path, help="dedicated build directory outside checkout")
@@ -51,7 +62,10 @@ def main():
                       MMD_FFMPEG_ARTIFACTS=str(cache / "video"))
     if args.zig:
         os.environ["MDA_REQUIRE_NATIVE_PROBE"] = "1"
-        bridges(args.zig.resolve(strict=True), cache)
+        zig = args.zig.resolve(strict=True)
+        bridges(zig, cache)
+        if args.test and os.name == "nt":
+            warm_plugin_compiler(zig, cache)
     options = ["--disable-build-servers", "-p:Configuration=Release"]
     for prop, name in [("BulletNativeLibrary", "rigid/mmd_bullet.dll"),
                        ("SoftBodyNativeLibrary", "soft/mmd_bullet_soft.dll"),

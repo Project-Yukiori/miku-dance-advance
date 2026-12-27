@@ -74,7 +74,7 @@ public sealed class D3D12FrameLatencyPermitTests
     [Fact]
     public async Task HiddenNativeSwapchainKeepsWaitableFlagAndLatencyAcrossResize()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var token = Token;
         await Task.Run(() => CheckHiddenNativeSwapchain(token), token);
     }

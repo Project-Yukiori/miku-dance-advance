@@ -20,7 +20,7 @@ public sealed partial class SharedRigidPlaybackTests
     [Fact]
     public async Task ParallelPreviewOverlapsWhenCaptureRunsOnExclusiveScheduler()
     {
-        if (Environment.ProcessorCount < 2) return;
+        Assert.SkipUnless(Environment.ProcessorCount >= 2, "Requires at least two logical processors.");
         AppContext.TryGetSwitch(PreviewParallelSwitch, out bool old);
         AppContext.SetSwitch(PreviewParallelSwitch, true);
         var testToken = TestContext.Current.CancellationToken;
@@ -47,7 +47,7 @@ public sealed partial class SharedRigidPlaybackTests
     [Fact]
     public void ParallelPreviewCompletesOnlyLeavesAndPreservesPublishedOrderAndGeometry()
     {
-        if (Environment.ProcessorCount < 2) return;
+        Assert.SkipUnless(Environment.ProcessorCount >= 2, "Requires at least two logical processors.");
         WithParallelPreview(() =>
         {
             using var expected = ParallelFixture(out var expectedActors);

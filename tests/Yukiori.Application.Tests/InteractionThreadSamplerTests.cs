@@ -32,7 +32,7 @@ public sealed class InteractionThreadSamplerTests : IDisposable
     [Fact]
     public async Task WorkerBoundsEachSamplingBatchAndCompletionAllowsAQuiescentStop()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var observed = new TaskCompletionSource<InteractionThreadSamplingBatch>(TaskCreationOptions.RunContinuationsAsynchronously);
         int callbackCount = 0;
         var sampler = InteractionThreadSampler.Start(_ => Interlocked.Increment(ref callbackCount),
@@ -59,7 +59,7 @@ public sealed class InteractionThreadSamplerTests : IDisposable
     [Fact]
     public async Task EnabledSessionLabelsPeriodicSamplesWithoutClaimingAnEtwSchedulingTrace()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         InteractionDiagnostics.Start(new() { Capacity = 4096, CaptureSlowWindows = false, SampleThreads = true });
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
         InteractionDiagnosticsReport report;
@@ -81,7 +81,7 @@ public sealed class InteractionThreadSamplerTests : IDisposable
     [Fact]
     public async Task StoppingARecordingCannotSendOldSamplerCallbacksIntoTheNextSession()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         InteractionDiagnostics.Start(new() { CaptureSlowWindows = false, SampleThreads = true });
         await Task.Delay(150, TestContext.Current.CancellationToken);
         InteractionDiagnostics.Stop();

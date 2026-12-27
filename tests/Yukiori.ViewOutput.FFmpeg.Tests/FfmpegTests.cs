@@ -51,6 +51,42 @@ public sealed class FfmpegTests
             Assert.True(hardware.Executed || !string.IsNullOrWhiteSpace(hardware.Failure));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task BackgroundVideoUsesPresentationTicksAcrossGapsOffsetsAndRewinds(int firstPts)
+    {
+        var tools = Tools();
+        string directory = Path.Combine(ArtifactDirectory(), $"background-{firstPts}");
+        Directory.CreateDirectory(directory);
+        string raw = Path.Combine(directory, "background.rgba"), path = Path.Combine(directory, "background.nut");
+        static byte[] Pixels(int n) => Enumerable.Range(0, 16).SelectMany(_ => new byte[] { (byte)(20 + n), 80, 30, 255 }).ToArray();
+        await File.WriteAllBytesAsync(raw, Enumerable.Range(0, 6).SelectMany(Pixels).ToArray(), Token);
+        // Silence anchors the container at zero even when video starts one frame late.
+        // Relative video PTS are 0, 1, 2, 4, 5, 6 thirtieths. No frame at 3/30.
+        await FfmpegToolchain.RunTextAsync(tools.FfmpegPath,
+            ["-nostdin", "-v", "error", "-y", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size", "4x4",
+             "-framerate", "30", "-i", raw, "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono:d=0.3",
+             "-vf", $"setpts=N+floor(N/3)+{firstPts}", "-fps_mode", "passthrough", "-c:v", "rawvideo", "-c:a", "pcm_u8", path], Token);
+        var video = new SceneMediaTrack(Guid.NewGuid(), SceneMediaKind.Video, SceneMediaAsset.Load(path, Token), 0, true);
+        await using var session = await new FfmpegSceneVideoDecoder(tools).OpenAsync(video.Asset, directory, Token);
+        var clock = new SceneMediaClock(new(30));
+        foreach (var (index, offset, expectedFrame, expectedPts) in new[]
+        {
+            (0, 0, 0, 0), (1, 0, 1, 333333), (2, 0, 2, 666667), (3, 0, 2, 666667),
+            (4, 0, 3, 1333333), (5, 0, 4, 1666667), (7, 0, 5, 2000000),
+            (2, 1, 1, 333333), (2, 0, 2, 666667), (2, -1, 2, 666667), (0, 0, 0, 0)
+        })
+        {
+            clock.SeekOutputFrame(index);
+            long request = clock.Sample(video with { OffsetTicks = offset }).MediaTicks;
+            using var frame = await session.DecodeAsync(request, Token);
+            Assert.Equal(expectedPts, frame.PresentationTicks);
+            Assert.True(frame.PresentationTicks <= request);
+            Assert.Equal(Pixels(expectedFrame), frame.Pixels.ToArray());
+        }
+    }
+
     [Fact]
     public async Task StrideAndStraightAlphaProduceExpectedRawPixels()
     {

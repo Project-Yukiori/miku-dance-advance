@@ -41,7 +41,9 @@ internal sealed class FfmpegVideoDecodePipe : IAsyncDisposable
         Process process = new() { StartInfo = FfmpegProcess.StartInfo(executable,
             ["-hide_banner", "-nostdin", "-loglevel", "info", "-noautorotate", "-i", path,
                 "-map", "0:v:0", "-an", "-sn", "-dn", "-filter_threads", "1", "-vf",
-                "settb=1/10000000,setpts=PTS-STARTPTS,format=rgba,showinfo=checksum=0",
+                // Subtract the origin in source units before rescaling. Rounding both endpoints
+                // separately can move a relative presentation timestamp by one tick.
+                "setpts=PTS-STARTPTS,settb=1/10000000,format=rgba,showinfo=checksum=0",
                 "-fps_mode", "passthrough", "-threads", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"]) };
         try
         {
@@ -65,7 +67,7 @@ internal sealed class FfmpegVideoDecodePipe : IAsyncDisposable
         if (length == 0)
         {
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            await readDiagnostic.ConfigureAwait(false);
+            await readDiagnostic.WaitAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (process.ExitCode != 0) throw new FfmpegException($"Video decoder exited with code {process.ExitCode}.", diagnostic.ToString());
             if (timestamps.Reader.TryRead(out _)) throw new FfmpegException("Video timestamp has no corresponding RGBA frame.", diagnostic.ToString());

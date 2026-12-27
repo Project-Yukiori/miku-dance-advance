@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-26T06:06:40.7163114Z",
+    "generatedAtUtc":  "2026-12-27T03:23:39.5233851Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -58,8 +58,8 @@
                      "cache":  "../.dev-cache"
                  },
     "coverage":  {
-                     "expectedCsharpAndProjectFiles":  2065,
-                     "indexedCsharpAndProjectFiles":  2065,
+                     "expectedCsharpAndProjectFiles":  2066,
+                     "indexedCsharpAndProjectFiles":  2066,
                      "missing":  [
 
                                  ],
@@ -67,7 +67,7 @@
 
                                ],
                      "srcCsharpAndProjectFiles":  999,
-                     "testCsharpAndProjectFiles":  1047,
+                     "testCsharpAndProjectFiles":  1048,
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
                      "toolProjectCount":  2,
@@ -444,7 +444,7 @@
                                                    ],
                          "purpose":  "实际编码矩阵、参数与输出事务验证",
                          "status":  "first-milestone-verified; limited scope",
-                         "sourceAndProjectFileCount":  5,
+                         "sourceAndProjectFileCount":  6,
                          "projectReferences":  [
                                                    "src/Yukiori.ViewOutput.FFmpeg/Yukiori.ViewOutput.FFmpeg.csproj"
                                                ],
@@ -8160,8 +8160,8 @@
                                                     "MMD核心"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  6072,
-                      "sha256":  "62fd063e6a0a6aa2be34aba5c7a8246cdd33994b2f701bfe9af1408356416cda",
+                      "bytes":  6438,
+                      "sha256":  "62d7dff3c951480a5713115a92323a7217b9b67aa22c526571f2748f99d323f6",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13529,8 +13529,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  7142,
-                      "sha256":  "22bcf19db90bbc67297c49fab66714580a7834e041f7d8454f52b0931207b9d4",
+                      "bytes":  9918,
+                      "sha256":  "b674aefe899b91c07540d3b792030de0aba5ef9c00b06ecb06f2bb508aa2f62e",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13555,8 +13555,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  6297,
-                      "sha256":  "b3c0f99339dd38905f9a84b8be632246981bc9cc0e89547729dd4b152b0d43f3",
+                      "bytes":  6509,
+                      "sha256":  "628a509f7d3d3a5ca182590fc6f5dd690e518867de3054f9d8aa48da25c7e383",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -27381,8 +27381,8 @@
                                                     "MMD核心"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  21022,
-                      "sha256":  "2fd34a781c8ff30412a38bf08382d7083050694c94b7fc2ddb4e229bbe371454",
+                      "bytes":  22933,
+                      "sha256":  "b37baba4d6953eb445afa8442f74de415da4bb2c311113e7a0b17d29ee9aa5ca",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -29370,8 +29370,21 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  23769,
-                      "sha256":  "dc05be16c0632dac8883deb6011ef48227e570dbeb485a14d8233532b61ca6bd",
+                      "bytes":  26071,
+                      "sha256":  "04d2d76b9a6a74599e116893163bd0fbfad43352c282230d61cf557d18ba857d",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
+                      "path":  "tests/Yukiori.ViewOutput.FFmpeg.Tests/FfmpegVideoCursorTests.cs",
+                      "project":  "Yukiori.ViewOutput.FFmpeg.Tests",
+                      "role":  "test",
+                      "productModule":  "视图模块",
+                      "relatedProductModules":  [
+                                                    "视图模块"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  3128,
+                      "sha256":  "5be393b74685ea6723537922202e2d03e5366da4c9015060bda23bf0fcac56c3",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {

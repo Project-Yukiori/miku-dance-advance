@@ -71,8 +71,8 @@ public sealed class FfmpegSceneVideoDecoder : ISceneVideoDecoder
     {
         private readonly SemaphoreSlim gate = new(1, 1);
         private FfmpegVideoDecodePipe? pipe;
-        private FfmpegDecodedVideoFrame? current, next;
-        private bool ended, disposed;
+        private FfmpegVideoCursor? cursor;
+        private bool disposed;
         public string SourceSha256 => sha256;
         public int Width => width;
         public int Height => height;
@@ -88,20 +88,18 @@ public sealed class FfmpegSceneVideoDecoder : ISceneVideoDecoder
                 timeout.CancelAfter(operationTimeout);
                 try
                 {
-                    if (current is not null && mediaTicks < current.PresentationTicks) await ResetAsync().ConfigureAwait(false);
+                    if (cursor?.NeedsRestart(mediaTicks) == true) await ResetAsync().ConfigureAwait(false);
                     pipe ??= FfmpegVideoDecodePipe.Start(executable, path, width, height);
-                    current ??= await pipe.ReadAsync(timeout.Token).ConfigureAwait(false)
-                        ?? throw new FfmpegException("Captured media produced no image/video frames.", "");
-                    while (!ended)
-                    {
-                        next ??= await pipe.ReadAsync(timeout.Token).ConfigureAwait(false);
-                        if (next is null) { ended = true; break; }
-                        if (next.PresentationTicks < current.PresentationTicks)
-                            throw new FfmpegException("Decoded presentation timestamps are not monotonic.", "");
-                        if (next.PresentationTicks > mediaTicks) break;
-                        current = next; next = null;
-                    }
-                    return new(width, height, current.Pixels, current.PresentationTicks, ended, transfer, primaries, colorSpace);
+                    cursor ??= new FfmpegVideoCursor(pipe.ReadAsync, operationTimeout);
+                    var frame = await cursor.AdvanceAsync(mediaTicks, timeout.Token).ConfigureAwait(false);
+                    return new(width, height, frame.Pixels, frame.PresentationTicks, cursor.Ended, transfer, primaries, colorSpace);
+                }
+                catch (OperationCanceledException) when (timeout.IsCancellationRequested
+                    && !cancellationToken.IsCancellationRequested && cursor?.CanResume == true)
+                {
+                    // The caller still gets its deadline. A forward retry can finish this same read,
+                    // including partial pixels and their matching PTS, without replaying the prefix.
+                    throw;
                 }
                 catch
                 {
@@ -114,8 +112,8 @@ public sealed class FfmpegSceneVideoDecoder : ISceneVideoDecoder
 
         private async ValueTask ResetAsync()
         {
+            if (cursor is not null) { await cursor.DisposeAsync().ConfigureAwait(false); cursor = null; }
             if (pipe is not null) { await pipe.DisposeAsync().ConfigureAwait(false); pipe = null; }
-            current = next = null; ended = false;
         }
 
         public async ValueTask DisposeAsync()
@@ -131,5 +129,70 @@ public sealed class FfmpegSceneVideoDecoder : ISceneVideoDecoder
             }
             finally { gate.Release(); }
         }
+    }
+}
+
+/// <summary>One serialized, forward-only RGBA/PTS stream. The session owns rewind and cancellation.</summary>
+internal sealed class FfmpegVideoCursor(Func<CancellationToken, ValueTask<FfmpegDecodedVideoFrame?>> read,
+    TimeSpan readTimeout) : IAsyncDisposable
+{
+    private FfmpegDecodedVideoFrame? current, next;
+    private Task<FfmpegDecodedVideoFrame?>? pending;
+    private readonly CancellationTokenSource lifetime = new();
+    private bool progressed;
+    internal bool Ended { get; private set; }
+    internal bool NeedsRestart(long ticks) => pending is { IsCanceled: true }
+        || (current is not null && ticks < current.PresentationTicks);
+    internal bool CanResume => progressed && (pending is null or { IsCanceled: false, IsFaulted: false });
+
+    internal async ValueTask<FfmpegDecodedVideoFrame> AdvanceAsync(long ticks, CancellationToken request)
+    {
+        progressed = false;
+        current ??= await read(request).ConfigureAwait(false)
+            ?? throw new FfmpegException("Captured media produced no image/video frames.", "");
+        while (!Ended)
+        {
+            bool buffered = next is not null;
+            next ??= await ReadNextAsync(request).ConfigureAwait(false);
+            if (next is null) { Ended = true; break; }
+            if (next.PresentationTicks < current.PresentationTicks)
+                throw new FfmpegException("Decoded presentation timestamps are not monotonic.", "");
+            if (next.PresentationTicks > ticks) break;
+            // Advancing over an already buffered frame alone is not fresh progress.
+            progressed |= !buffered && next.PresentationTicks > current.PresentationTicks;
+            current = next;
+            next = null;
+        }
+        return current;
+    }
+
+    private async ValueTask<FfmpegDecodedVideoFrame?> ReadNextAsync(CancellationToken request)
+    {
+        request.ThrowIfCancellationRequested();
+        if (pending is null && !progressed) return await read(request).ConfigureAwait(false);
+
+        // One in-flight read can span requests. Give it its own deadline even if nobody retries.
+        pending ??= ReadBoundedAsync();
+        var result = await pending.WaitAsync(request).ConfigureAwait(false);
+        request.ThrowIfCancellationRequested();
+        pending = null;
+        return result;
+    }
+
+    private async Task<FfmpegDecodedVideoFrame?> ReadBoundedAsync()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        timeout.CancelAfter(readTimeout);
+        return await read(timeout.Token).ConfigureAwait(false);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (pending is not null)
+        {
+            lifetime.Cancel();
+            await ((Task)pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+        lifetime.Dispose();
     }
 }

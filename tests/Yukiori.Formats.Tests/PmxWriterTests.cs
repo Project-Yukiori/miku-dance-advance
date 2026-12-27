@@ -215,6 +215,43 @@ public sealed class PmxWriterTests
         }
     }
 
+    [Theory]
+    [InlineData("header.version", 4, 1)]
+    [InlineData("vertices[0].position", 37, 3)]
+    [InlineData("vertices[0].uv", 61, 2)]
+    [InlineData("vertices[0].edgeScale", 71, 1)]
+    [InlineData("materials[0].diffuse", 174, 4)]
+    public void FloatFieldsRejectNonFiniteComponentsAfterReadingTheWholeField(string field, int start, int count)
+    {
+        var model = Copy(Read(EmptyLiteral), vertices: [Vertex(0), Vertex(0), Vertex(0)], faces: [new(0, 1, 2)],
+            materials: [Material()], bones: [Bone()]);
+        var bytes = PmxWriter.ToBytes(model);
+        Assert.Equal(bytes, PmxWriter.ToBytes(Read(bytes)));
+        for (int c = 0; c < count; c++)
+        foreach (float value in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+        {
+            var input = bytes.ToArray();
+            int offset = start + c * sizeof(float);
+            BinaryPrimitives.WriteSingleLittleEndian(input.AsSpan(offset), value);
+            var error = Assert.Throws<PmxFormatException>(() => Read(input));
+            Assert.Equal(field, error.Field);
+            Assert.Equal(offset, error.Offset);
+        }
+
+        BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(start), float.NaN);
+        using var shortRead = new ShortFieldStream(bytes, start + count * sizeof(float) - 1);
+        var truncated = Assert.Throws<PmxFormatException>(() => PmxReader.Read(shortRead));
+        Assert.Equal(field, truncated.Field);
+        Assert.Equal(start, truncated.Offset);
+        Assert.IsType<EndOfStreamException>(truncated.InnerException);
+    }
+
+    private sealed class ShortFieldStream(byte[] bytes, int available)
+        : MemoryStream(bytes, 0, available, writable: false)
+    {
+        public override long Length { get; } = bytes.Length;
+    }
+
     private static PmxModel Read(byte[] bytes)
     {
         using var input = new MemoryStream(bytes, writable: false);

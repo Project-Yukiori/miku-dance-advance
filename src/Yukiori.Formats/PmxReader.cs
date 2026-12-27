@@ -1427,12 +1427,19 @@ public static class PmxReader
             return BinaryPrimitives.ReadInt32LittleEndian(buffer);
         }
 
+        private float ReadFinite(ReadOnlySpan<byte> buffer, string field, long offset)
+        {
+            float value = BinaryPrimitives.ReadSingleLittleEndian(buffer);
+            if (!float.IsFinite(value)) throw Error(field, offset, "expected a finite floating-point value");
+            return value;
+        }
+
         public float ReadSingle(string field)
         {
             long offset = _position;
             Span<byte> buffer = stackalloc byte[4];
             ReadExact(buffer, field, offset);
-            return BinaryPrimitives.ReadSingleLittleEndian(buffer);
+            return ReadFinite(buffer, field, offset);
         }
 
         public Vector2 ReadVector2(string field)
@@ -1441,8 +1448,8 @@ public static class PmxReader
             Span<byte> buffer = stackalloc byte[8];
             ReadExact(buffer, field, offset);
             return new Vector2(
-                BinaryPrimitives.ReadSingleLittleEndian(buffer),
-                BinaryPrimitives.ReadSingleLittleEndian(buffer[4..]));
+                ReadFinite(buffer, field, offset),
+                ReadFinite(buffer[4..], field, offset + 4));
         }
 
         public Vector3 ReadVector3(string field)
@@ -1451,9 +1458,9 @@ public static class PmxReader
             Span<byte> buffer = stackalloc byte[12];
             ReadExact(buffer, field, offset);
             return new Vector3(
-                BinaryPrimitives.ReadSingleLittleEndian(buffer),
-                BinaryPrimitives.ReadSingleLittleEndian(buffer[4..]),
-                BinaryPrimitives.ReadSingleLittleEndian(buffer[8..]));
+                ReadFinite(buffer, field, offset),
+                ReadFinite(buffer[4..], field, offset + 4),
+                ReadFinite(buffer[8..], field, offset + 8));
         }
 
         public Vector4 ReadVector4(string field)
@@ -1462,10 +1469,10 @@ public static class PmxReader
             Span<byte> buffer = stackalloc byte[16];
             ReadExact(buffer, field, offset);
             return new Vector4(
-                BinaryPrimitives.ReadSingleLittleEndian(buffer),
-                BinaryPrimitives.ReadSingleLittleEndian(buffer[4..]),
-                BinaryPrimitives.ReadSingleLittleEndian(buffer[8..]),
-                BinaryPrimitives.ReadSingleLittleEndian(buffer[12..]));
+                ReadFinite(buffer, field, offset),
+                ReadFinite(buffer[4..], field, offset + 4),
+                ReadFinite(buffer[8..], field, offset + 8),
+                ReadFinite(buffer[12..], field, offset + 12));
         }
 
         // Only vertex indices use unsigned byte/ushort encodings. In particular,

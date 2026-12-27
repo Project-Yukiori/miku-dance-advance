@@ -740,17 +740,28 @@ public sealed class MaterialSemanticRoleClassificationTests
     [InlineData("右足首", true)]
     [InlineData("右足首", false)]
     public void LimbMorph_TracksCurrentAlphaWithoutInventingSkinPairs(string joint, bool startsOpaque)
+        => CheckMorph(joint, startsOpaque, reverse: false);
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void HeadAccessory_ResolvesPairedSkinWithCurrentAlpha(bool reverse, bool startsOpaque)
+        => CheckMorph("髪飾", startsOpaque, reverse);
+
+    private static void CheckMorph(string joint, bool startsOpaque, bool reverse)
     {
         float alpha = startsOpaque ? 1f : .6f;
-        var shift = new PmxMorph
+        PmxMorph Shift(int index) => new()
         {
             Name = "fade", EnglishName = "", Type = PmxMorphType.Material, ControlPanel = 0,
-            MaterialOffsets = [new(0, PmxMaterialMorphOperation.Add, new(0, 0, 0, startsOpaque ? -.4f : .4f),
+            MaterialOffsets = [new(index, PmxMaterialMorphOperation.Add, new(0, 0, 0, startsOpaque ? -.4f : .4f),
                 default, 0, default, default, 0, default, default, default)]
         };
         static PmxBone Bone(string name, float x) => new()
         {
-            Name = name, EnglishName = "", Position = new(x, 1, 0), ParentIndex = -1, Flags = 0, DeformDepth = 0
+            Name = name, EnglishName = "", Position = new(x, 1, 0), ParentIndex = name == "髪飾" ? 1 : -1, Flags = 0, DeformDepth = 0
         };
         PmxBone[] bones = [Bone(joint, 0), Bone("頭", 0), Bone("左目", 1), Bone("右目", -1)];
         var body = Part("body", alpha: alpha);
@@ -760,6 +771,12 @@ public sealed class MaterialSemanticRoleClassificationTests
         Check(false, body, Part("face", toon: 3));
         Check(false, Part("body", sphere: -1, alpha: alpha), Part("face"));
         Check(false, Part("001", alpha: alpha));
+        if (joint == "髪飾")
+        {
+            Check(startsOpaque, Part("體", alpha: alpha), Part("skin"));
+            Check(false, Part("體", alpha: alpha), Part("skin"), Part("pants"));
+            return;
+        }
         Check(true, Part("skin", alpha: alpha));
 
         bool foot = joint == "右足首";
@@ -773,26 +790,29 @@ public sealed class MaterialSemanticRoleClassificationTests
 
         void CheckTexture(bool skinWhenOpaque, string diffuse, params PmxMaterial[] materials)
         {
-            var model = ModelWithMorphs(bones, [shift], diffuse, materials);
+            int index = reverse ? materials.Length - 1 : 0;
+            if (reverse) Array.Reverse(materials);
+            var model = ModelWithMorphs(bones, [Shift(index)], diffuse, materials);
             var surface = PmxOriginalStyleAdapter.FromRestPose(model).Scene;
             var outline = PmxOriginalOutlineAdapter.FromRestPose(model);
             var adapter = new PmxMaterialMorphAdapter(model);
             var flags = PmxOriginalFrameAdapter.FromMaterials(model);
-            var plain = PmxSceneAdapter.FromRestPose(model).Snapshot.Materials[0];
-            Assert.Equal(MaterialSemanticClassifier.Resolve(plain), MaterialSemanticClassifier.Resolve(surface.Snapshot.Materials[0]));
+            var plain = PmxSceneAdapter.FromRestPose(model).Snapshot.Materials[index];
+            if (joint == "髪飾") Assert.Equal(CharacterMaterialPart.HeadAccessory, plain.InferredPart);
+            Assert.Equal(MaterialSemanticClassifier.Resolve(plain), MaterialSemanticClassifier.Resolve(surface.Snapshot.Materials[index]));
             foreach (int weight in new[] { 0, 1, 0 })
             {
                 var state = adapter.Apply(surface, outline, new Dictionary<int, float> { [0] = weight });
                 var frame = new OriginalFrameScene(state.Surface, null, null,
                     D3D12OriginalFrameTests.Options() with { ModernV2 = ModernV2Options.Default }, flags);
-                var draw = ModernV2SceneAnalyzer.Analyze(frame)[0];
+                var draw = ModernV2SceneAnalyzer.Analyze(frame)[index];
                 bool transparent = startsOpaque == (weight == 1);
                 Assert.Equal(transparent ? MaterialSemanticRole.Translucent :
                     skinWhenOpaque ? MaterialSemanticRole.Skin : MaterialSemanticRole.Body, draw.CoreRole);
                 Assert.Equal(transparent, draw.IsTranslucent);
                 Assert.Equal(transparent ? 0f : .75f, draw.AoWeight);
                 Assert.Equal(!transparent, draw.SemanticFlags.HasFlag(ModernV2SemanticFlags.AllowRimLight));
-                var current = state.Surface.Snapshot.Materials[0];
+                var current = state.Surface.Snapshot.Materials[index];
                 var plainFrame = plain with { Diffuse = current.Diffuse };
                 Assert.Equal(draw.CoreRole, MaterialSemanticClassifier.Resolve(plainFrame));
                 if (skinWhenOpaque)
@@ -801,8 +821,10 @@ public sealed class MaterialSemanticRoleClassificationTests
                     Assert.Equal(MaterialSurfaceClass.Skin, draw.SurfacePbr.SurfaceClass);
                     Assert.Equal(MaterialSurfaceClass.Skin, MaterialSemanticClassifier.ClassifySurfaceClass(plainFrame, draw.CoreRole));
                 }
+                Assert.Equal(MaterialSemanticRole.Stage, MaterialSemanticClassifier.Resolve(current,
+                    flags[index] with { PhysicalStage = true }));
                 Assert.Equal(MaterialSemanticRole.Metal, MaterialSemanticClassifier.Resolve(current,
-                    flags[0] with { SemanticRole = MaterialSemanticRole.Metal }));
+                    flags[index] with { SemanticRole = MaterialSemanticRole.Metal }));
             }
         }
     }

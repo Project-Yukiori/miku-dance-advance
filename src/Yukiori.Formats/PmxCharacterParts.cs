@@ -5,7 +5,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using Yukiori.Core;
 
 namespace Yukiori.Formats;
@@ -21,12 +20,7 @@ internal static class PmxCharacterParts
         int Vertices, int Blink, int Speech, int Brow, float Head, float Eye, float Hair, float Lower, float NearEye, float Chain, float Ornament, int Close, int NearBlink, int FarSpeech,
         bool FollowAlpha = false);
 
-    private static readonly ConditionalWeakTable<PmxModel, Lazy<Evidence[]>> Cache = new();
-
     internal static Evidence[] Analyze(PmxModel model)
-        => Cache.GetValue(model, static m => new(() => Build(m))).Value;
-
-    private static Evidence[] Build(PmxModel model)
     {
         // Optional inference must never multiply vertices by materials or by morph count.
         // One byte per vertex, linear scratch per bone, and at most one compact result per material.
@@ -74,7 +68,6 @@ internal static class PmxCharacterParts
             }
         }
 
-        var roleHints = PmxMaterialRoleHints.From(model);
         var results = new Evidence[model.Materials.Count];
         int start = 0;
         for (int i = 0; i < results.Length; i++)
@@ -97,7 +90,7 @@ internal static class PmxCharacterParts
                 motions[face.C] &= ~Motion.Seen;
             }
             start += count;
-            if (stats.Count > 0) results[i] = stats.Resolve(part, model.Textures, span, roleHints);
+            if (stats.Count > 0) results[i] = stats.Resolve(part, model.Textures, span);
 
             bool Visit(int index)
             {
@@ -234,8 +227,7 @@ internal static class PmxCharacterParts
             return true;
         }
 
-        public readonly Evidence Resolve(PmxMaterial material, IReadOnlyList<string> textures, float span,
-            PmxMaterialRoleHints roleHints)
+        public readonly Evidence Resolve(PmxMaterial material, IReadOnlyList<string> textures, float span)
         {
             var stats = new Evidence(CharacterMaterialPart.Unknown, null, Count, blink, speech, brow,
                 (float)(head / Count), (float)(eye / Count), (float)(hair / Count),
@@ -253,12 +245,8 @@ internal static class PmxCharacterParts
             Evidence AlphaDependent(CharacterMaterialPart part, MaterialSemanticRole opaqueRole) =>
                 stats with { Part = part, Role = opaqueRole, FollowAlpha = true };
             bool generic = named == MaterialSemanticRole.Body;
-            // Geometry can refine an opaque label, but it must not suppress the
-            // existing transparent priority of anonymous draws and eye surrounds.
-            Evidence Result(CharacterMaterialPart part, MaterialSemanticRole role) =>
-                MaterialSemanticClassifier.Guess(material.Name, isTransparent: true) == MaterialSemanticRole.Translucent
-                    ? AlphaDependent(part, role)
-                    : stats with { Part = part, Role = role };
+            Evidence Result(CharacterMaterialPart part, MaterialSemanticRole? role = null) =>
+                stats with { Part = part, Role = role };
 
             // Majority support prevents a small shared seam from naming a whole draw.
             if (eye > Count / 2d && near > Count / 2d && (generic || named == MaterialSemanticRole.Eye))
@@ -299,7 +287,7 @@ internal static class PmxCharacterParts
                 if (IsOrnament(material.Name) || IsOrnament(material.EnglishName) || (ornament > hair && ornament >= chain))
                     return named == MaterialSemanticRole.Hair
                         ? AlphaDependent(CharacterMaterialPart.HeadAccessory, MaterialSemanticRole.Body)
-                        : stats with { Part = CharacterMaterialPart.HeadAccessory };
+                        : Result(CharacterMaterialPart.HeadAccessory);
                 bool supportedStrands = strandGroup && ((hair > Count / 4d || hair > 0 && near > 0)
                     || (chainRoot > 0 && chain > Count * .75 && high - low > span * 4));
                 if (secondStrand != 0 && high - low > span && (named == MaterialSemanticRole.Hair ||
@@ -311,14 +299,12 @@ internal static class PmxCharacterParts
                 bool bare = material.Name is "体" or "體" || stem.Contains("裸足", StringComparison.Ordinal)
                     || stem.Contains("barefoot", StringComparison.OrdinalIgnoreCase);
                 var region = foot > Count / 8d ? CharacterMaterialPart.Foot : CharacterMaterialPart.Leg;
-                // Use the original sphere/toon pair both for generic body skin and for
-                // the clothing veto. A later fade-in cannot create an authored pair.
-                var opaque = bare && region == CharacterMaterialPart.Foot && generic
-                    ? MaterialSemanticRole.Skin : roleHints.For(material) ?? named;
-                return AlphaDependent(region, opaque);
+                return bare && region == CharacterMaterialPart.Foot && generic
+                    ? AlphaDependent(region, MaterialSemanticRole.Skin)
+                    : Result(region);
             }
             if (upper > Count / 2d && generic)
-                return AlphaDependent(CharacterMaterialPart.UpperBody, roleHints.For(material) ?? named);
+                return Result(CharacterMaterialPart.UpperBody);
             return stats;
         }
     }

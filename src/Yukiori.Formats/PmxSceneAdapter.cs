@@ -161,11 +161,11 @@ public static class PmxSceneAdapter
         }
         int next = 0;
         var roleHints = PmxMaterialRoleHints.From(model);
-        var parts = PmxCharacterParts.Analyze(model);
         var materials = new SceneMaterial[model.Materials.Count];
         for (int i = 0; i < materials.Length; i++)
         {
             var m = model.Materials[i];
+            var hint = roleHints.For(i, m);
             int diffuse = Resolve(m.TextureIndex, "diffuse");
             int toon;
             SceneToonRampMetadata toonRamp;
@@ -191,9 +191,9 @@ public static class PmxSceneAdapter
             {
                 UseVertexColor = (m.DrawMode & PmxDrawModeFlags.VertexColor) != 0,
                 ToonRamp = toonRamp,
-                InferredRole = parts.Length == 0 ? roleHints.For(m) : parts[i].Role ?? roleHints.For(m),
-                InferredPart = parts.Length == 0 ? default : parts[i].Part,
-                InferredRoleFollowsAlpha = parts.Length != 0 && parts[i].FollowAlpha,
+                InferredRole = hint.Role,
+                InferredPart = hint.Part,
+                InferredRoleFollowsAlpha = hint.FollowAlpha,
             };
             next += m.FaceVertexCount;
         }

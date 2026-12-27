@@ -29,7 +29,7 @@ SUPPORT = ("third_party/nuget-notices/", "third_party/fsr1/", "third_party/smaa/
 # Any edit falls back to the normal privacy gate until reviewed.
 REDACTION_TESTS = {
     "tests/Yukiori.Formats.Tests/Rights/AssetRightsHelperTests.cs":
-        "2f5f83b74f8ab2b19f8c5102c03f6ee5dd8017ed41906a0c50144da071cc79ce",
+        "9cd3efc5dcb8b06cac13c23d367de3b2512e59b48b523ef129622579e8ea7825",
     "tests/Yukiori.Formats.Tests/Rights/AssetRightsMetadataReaderTests.cs":
         "e63921709ec5a3ea2b198fb9d8a85ac607c285d0802d0f772c920bc23f86ae0a",
 }

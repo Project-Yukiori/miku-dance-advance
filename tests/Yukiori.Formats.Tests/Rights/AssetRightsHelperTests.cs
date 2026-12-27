@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 using Yukiori.Formats.Rights;
 using Yukiori.Formats.Vrm;
@@ -633,6 +634,15 @@ public sealed class AssetRightsHelperTests
         Assert.False(RightsTextSanitizer.ContainsLocalPathLeak(missing.DisplayName));
     }
 
+    [Theory]
+    [InlineData("RoundtripAvatar", "RoundtripAvatar")]
+    [InlineData("folder/Z:", "fallback")]
+    [InlineData("folder/A:mesh", "A:mesh")]
+    [InlineData("FiLe:///avatar%20one.pmx", "avatar one.pmx")]
+    [InlineData("file:///Z%3A", "fallback")]
+    public void DisplayNamePreservesLeavesAndRejectsBareDrives(string raw, string expected)
+        => Assert.Equal(expected, RightsTextSanitizer.SanitizeDisplayName(raw, "fallback"));
+
     [Fact]
     public void ArchiveJson_StrictRoundtripIsByteIdenticalAndRejectsInvalidPayloads()
     {
@@ -699,8 +709,14 @@ public sealed class AssetRightsHelperTests
         string integerEnum = json1.Replace("\"assetKind\": \"Model\"", "\"assetKind\": 0", StringComparison.Ordinal);
         Assert.Throws<JsonException>(() => RightsExportFormatter.DeserializeArchiveJson(integerEnum));
 
-        // Local path injected into JSON payload
-        string leakingJson = json1.Replace("\"RoundtripAvatar\"", "\"C:\\\\Users\\\\Alice\\\\a.pmx\"", StringComparison.Ordinal);
+        // Mutate the actual field, even if aggregation chose a fallback name.
+        var archive = JsonNode.Parse(json1)!;
+        var asset = archive["assets"]![0]!;
+        RightsExportFormatter.DeserializeArchiveJson(archive.ToJsonString());
+        Assert.Equal(doc.Assets[0].DisplayName, asset["displayName"]!.GetValue<string>());
+        asset["displayName"] = @"C:\Users\Alice\a.pmx";
+        string leakingJson = archive.ToJsonString();
+        Assert.NotEqual(doc.Assets[0].DisplayName, asset["displayName"]!.GetValue<string>());
         Assert.Throws<InvalidDataException>(() => RightsExportFormatter.DeserializeArchiveJson(leakingJson));
 
         // Empty / whitespace payload

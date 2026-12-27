@@ -48,11 +48,6 @@ public static class RightsTextSanitizer
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
         RegexTimeout);
 
-    private static readonly Regex BareDriveTokenRegex = new(
-        @"^[A-Za-z]:$",
-        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        RegexTimeout);
-
     private static readonly HashSet<string> SensitiveQueryKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "token",
@@ -88,7 +83,9 @@ public static class RightsTextSanitizer
         string cleaned = StripControlAndBidi(raw, preserveLineBreaks: false).Trim();
         if (cleaned.Length == 0) return safeFallback;
 
-        bool? fileUri = TryMatch(FileUriRegex, cleaned);
+        bool? fileUri = cleaned.Contains("file:", StringComparison.OrdinalIgnoreCase)
+            ? TryMatch(FileUriRegex, cleaned)
+            : false;
         if (fileUri is null) return safeFallback;
         if (fileUri.Value)
         {
@@ -99,7 +96,7 @@ public static class RightsTextSanitizer
             string[] uncParts = cleaned.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
             cleaned = uncParts.Length >= 3 ? uncParts[^1] : string.Empty;
         }
-        else if (cleaned.IndexOfAny(['\\', '/']) >= 0 || (cleaned.Length >= 2 && char.IsAsciiLetter(cleaned[0]) && cleaned[1] == ':'))
+        else if (HasPathSeparator(cleaned) || HasDrivePrefix(cleaned))
         {
             string[] parts = cleaned.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
             cleaned = parts.Length > 0 ? parts[^1] : string.Empty;
@@ -108,7 +105,7 @@ public static class RightsTextSanitizer
         cleaned = CollapseInlineWhitespace(cleaned);
         if (cleaned.Length == 0 ||
             cleaned is "." or ".." ||
-            TryMatch(BareDriveTokenRegex, cleaned) is not false ||
+            (cleaned.Length == 2 && HasDrivePrefix(cleaned)) ||
             ContainsLocalPathLeak(cleaned))
         {
             return safeFallback;
@@ -209,6 +206,9 @@ public static class RightsTextSanitizer
     /// <summary>Returns true for embedded HTTP/HTTPS userinfo credentials or a match timeout.</summary>
     public static bool ContainsUrlCredentials(string? text)
         => !string.IsNullOrEmpty(text) && TryMatch(InlineUrlCredentialsRegex, text) is not false;
+
+    private static bool HasDrivePrefix(string value)
+        => value.Length >= 2 && char.IsAsciiLetter(value[0]) && value[1] == ':';
 
     // All local path patterns require a separator. Keys and fallbacks reject
     // any separator, so they never need a second, regex-based check.

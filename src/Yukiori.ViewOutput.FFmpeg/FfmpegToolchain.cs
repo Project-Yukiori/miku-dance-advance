@@ -49,11 +49,21 @@ public sealed class FfmpegToolchain
     {
         using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream));
     }
+    // ffprobe writes machine-readable data to stdout. A successful probe may still log to stderr.
+    internal async Task<string> RunProbeAsync(IEnumerable<string> args, CancellationToken cancellationToken)
+        => (await RunAsync(FfprobePath, args, cancellationToken).ConfigureAwait(false)).Output;
+
     internal static async Task<string> RunTextAsync(string executable, IEnumerable<string> args, CancellationToken cancellationToken)
     {
-        await using var process = FfmpegProcess.Start(executable, args);
-        var result = await process.FinishAsync(cancellationToken).ConfigureAwait(false);
+        var result = await RunAsync(executable, args, cancellationToken).ConfigureAwait(false);
         return result.Output + result.Diagnostic;
+    }
+
+    private static async Task<(string Output, string Diagnostic)> RunAsync(string executable, IEnumerable<string> args,
+        CancellationToken cancellationToken)
+    {
+        await using var process = FfmpegProcess.Start(executable, args);
+        return await process.FinishAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Executes each explicitly requested encoder with a real clip, probes and fully decodes it.
@@ -99,7 +109,7 @@ public sealed class FfmpegToolchain
         CancellationToken cancellationToken = default)
     {
         options.Validate(plan);
-        string json = await RunTextAsync(FfprobePath, ["-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", path], cancellationToken).ConfigureAwait(false);
+        string json = await RunProbeAsync(["-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", path], cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(json);
         var streams = document.RootElement.GetProperty("streams").EnumerateArray().ToArray();
         var videoStreams = streams.Where(item => item.GetProperty("codec_type").GetString() == "video").ToArray();

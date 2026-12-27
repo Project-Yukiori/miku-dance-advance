@@ -1,10 +1,32 @@
-# Yukiori · 单角色 SDK
+# Yukiori · 引擎源码与示例
 
 [唯一开发源与贡献入口](https://github.com/Project-Yukiori/miku-dance-advance) · [对应主线提交](https://github.com/Project-Yukiori/miku-dance-advance/commit/@SOURCE@) · [构建记录](@RUN@) · [来源与逐件摘要](SOURCE.json)
 
-此仓库自动同步可独立使用的托管 CPU 底座。请在上游提交问题与修复。Core 提供模型数据，Formats 读写格式，Animation 求值动作，Physics 提供物理接口，Application 提供角色与场景入口。当前支持单角色流式加载、定位与实时推进。原生求解器、GPU、插件、视频与 MDA 编辑器不在这套 SDK 内。完整产品集成和可选后端见[上游契约](https://github.com/Project-Yukiori/miku-dance-advance/blob/@SOURCE@/scripts/sdk/CONTRACT.md)。
+这里提供可独立构建和修改的 Yukiori 源码。克隆本仓即可开发自己的宿主，无需再检出 MDA。开发主线在 MDA，请把修复提交到上游。目标仓主线由工作流维护，自己的改动请保存在分支或独立仓库。
 
-## 运行
+## 从源码运行
+
+使用 Windows x64、Python 3.10+、[global.json](global.json) 对应的 .NET 10 SDK 和 [Zig 0.16.0](https://ziglang.org/download/)。在源码根目录用 PowerShell 运行以下命令，首次还原需要能访问 NuGet。使用独立、可信的输出目录，避免继承其他项目的构建文件或原生库。
+
+    $env:ModernCacheRoot = Join-Path (Split-Path -Parent $PWD.Path) 'yukiori-build'
+    python -I -B -X utf8 build.py $env:ModernCacheRoot --zig (Get-Command zig.exe).Source --test
+
+[构建脚本](build.py) 从源码编译刚体、软体和 MikkTSpace 桥，再锁定还原并构建 [Yukiori.slnx](Yukiori.slnx) 的 14 个库、测试工程和插件样例，另建[最小宿主](examples/EngineHost/README.md)。修改 src 后可重复同一命令重建。只要托管库时，在新的输出目录省去 --zig 和 --test。离线还原可加 --config 指向含有全部锁定依赖的 NuGet 配置。
+
+| 想做的事 | 推荐入口 |
+| --- | --- |
+| 读模型、动作、驱动场景 | [Core](src/Yukiori.Core/README.md)、[Formats](src/Yukiori.Formats/README.md)、[Animation](src/Yukiori.Animation/README.md)、[Application](src/Yukiori.Application/README.md) |
+| 选择物理后端 | [Physics](src/Yukiori.Physics/README.md)、[Bepu](src/Yukiori.Physics.Bepu/README.md)、[Bullet](src/Yukiori.Physics.Bullet/README.md) 与 Physics.Runtime，见 [Ball.cs](examples/EngineHost/Ball.cs) |
+| 接入自定义插件 | Plugins.Contracts 与 Plugins，见 [Info](examples/EngineHost/Info/Info.cs) 和[插件文档](docs/development/plugins.md) |
+| 改着色器、生成画面、输出视频 | [Rendering.D3D12](src/Yukiori.Rendering.D3D12/README.md)、[ViewOutput](src/Yukiori.ViewOutput/README.md)、[ViewOutput.D3D12](src/Yukiori.ViewOutput.D3D12/README.md)、[ViewOutput.FFmpeg](src/Yukiori.ViewOutput.FFmpeg/README.md) |
+
+--test 会执行动画、Bepu、插件和五个测试工程。有 --zig 时还运行 Bullet。插件原生测试需要编译器。渲染和视频另按[实帧检查](examples/EngineHost/README.md)运行，检查五帧像素、编码、解码和失败时的文件保护。请给检查脚本传入构建目录下 bin/EngineHost/Release/net10.0/EngineHost.dll。测试工程中需要外部素材或编解码器的用例在缺少输入时可能跳过，跳过不证明该能力可用。
+
+硬件渲染需要 D3D12 和 [DXC](tools/dxc/README.md)，可按 [manifest](tools/dxc/manifest.json) 从上游获取对应版本并校验。FFmpeg 与 FFprobe 需从 [FFmpeg](https://ffmpeg.org/download.html) 获取带 libx264 的可信版本。可选超分运行时请按供应商许可另行获取，缺失时选原生分辨率。没有 GPU 或编码器仍可单独验证动画、物理和插件。仓库不附送第三方运行时、用户模型、MDA 编辑器或专属 Classic 后端。插件文档中由编辑器提供的菜单和面板需自己的宿主接入。
+
+## 轻量入口 · 单角色 CPU SDK
+
+只需要模型加载与动作求值时，可用五库独立消费示例。见[单角色契约及再分发说明](scripts/sdk/CONTRACT.md)。
 
 准备 Windows x64、Python 3.10+、[global.json](global.json) 对应的 .NET 10 SDK 和原始 [SharpZipLib 1.4.2](https://www.nuget.org/packages/SharpZipLib/1.4.2) NuGet 包。包 SHA-256 为 fe0895aa2930a2b1b65caa9f37db8bca35125ebdf9cc1b99d855f6afc5ff5946。使用不含上级自定义构建文件的独立目录。若同级位置已有原包则跳过下载，在此页所在目录用 PowerShell 运行
 
@@ -17,9 +39,15 @@ demo-run 必须尚不存在。脚本离线锁定还原和构建五个库，将�
 
 [最小调用](scripts/sdk/sample/Quickstart.cs) 用 PmxCharacterLoader.Load 借入 PMX、VMD 流。用 SampleAt 按绝对帧定位，用 Advance 同时传目标帧和经过的秒数。VMD 每秒 30 帧，从第 1 帧起推进 1/60 秒到 1.5 帧。[自制输入](scripts/sdk/sample/Fixtures.cs) 对应的根平移为 (3,0,0)，显隐为 false，纹理通道加量 X 为 0.625。完整检查见 [Cpu.cs](scripts/sdk/sample/Cpu.cs)。各实例串行驱动，先释放角色，再由调用方释放流。暂停、换片、失败和释放后的状态见 [CharacterHost.cs](scripts/sdk/sample/CharacterHost.cs)。后者是宿主示例。自己的工程参考 [包引用](sample.csproj)，只使用 feed 还原，避免引用生产者输出。
 
+## 自愿致谢
+
+如果你的应用或游戏使用了 Yukiori，欢迎在「关于」页、制作人员名单或启动画面中写上 **Powered by Yukiori**。感谢你让更多人认识这个项目！
+
+**展示这行文字完全自愿。** 无论项目开源、闭源，免费或收费，不展示都不影响你依照适用许可证使用、修改和分发 Yukiori 的权利。展示这行文字也不能替代许可证要求的版权声明、源码获取说明或第三方通知。
+
 ## 来源与许可
 
-[许可说明](LICENSING.md)、[MPL-2.0](LICENSE) 和 [第三方声明](THIRD_PARTY_NOTICES.md) 随附。声明保留源仓完整组件背景，未包含的组件指向原始版本，清单以本目录实际文件为准。保留文件头、各组件许可和 [CP932 映射说明](src/Yukiori.Formats/Resources/README.md)。[nanoem 声明](src/Yukiori.Physics.Bullet/LICENSE.Nanoem.txt) 仅用于署名，不包含 Bullet 后端。对外再分发前须另核对应源码提供方式和第三方条款。本地包不上传包源。
+[许可说明](LICENSING.md)、[MPL-2.0](LICENSE) 和 [第三方声明](THIRD_PARTY_NOTICES.md) 随附。声明保留源仓完整组件背景，未包含的组件指向原始版本，清单以本目录实际文件为准。保留文件头、各组件许可和 [CP932 映射说明](src/Yukiori.Formats/Resources/README.md)。[nanoem 声明](src/Yukiori.Physics.Bullet/LICENSE.Nanoem.txt) 与 [Bullet 许可](src/Yukiori.Physics.Bullet/LICENSE.Bullet.txt)、[MikkTSpace 许可](native/Mmd.Modern.Mikktspace/LICENSE.MikkTSpace.txt) 及随源声明均应按实际使用范围核对。对外再分发前须另核对应源码提供方式和第三方条款。本地包不上传包源。
 
 ## 同步与恢复
 

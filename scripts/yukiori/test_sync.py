@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 """Offline tests over the actual commit. No credentials or network required."""
+import json
 import unittest
+import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
@@ -30,6 +32,52 @@ class Projection(unittest.TestCase):
         other = self.changed("src/Mda.App/Edit.cs")
         self.assertNotEqual(other["SOURCE.json"], self.original["SOURCE.json"])
         self.assertIs(sync.plan(self.original, other), self.original)
+
+    def test_engine_closure(self):
+        files = self.original
+        record = json.loads(files["SOURCE.json"])
+        upstream = {name for name, _, _ in sync.objects(self.repo, self.head)}
+        libraries = {p for p in upstream if p.startswith("src/Yukiori.") and p.endswith(".csproj")}
+        self.assertEqual(len(libraries), 14)
+        solution = ET.fromstring(files["Yukiori.slnx"])
+        declared = {item.attrib["Path"] for item in solution.iter("Project")}
+        self.assertEqual({p for p in declared if p.startswith("src/")}, libraries)
+        self.assertEqual(set(record["dependencies"]), {Path(p).stem for p in libraries})
+        for project in declared:
+            self.assertIn(project, files)
+            self.assertIn(str(Path(project).with_name("packages.lock.json").as_posix()), files)
+        for name in upstream:
+            if name.startswith("src/Yukiori."):
+                self.assertIn(name, files)
+        for name in ("examples/EngineHost/Info/mda-plugin.json", "scripts/setup-dxc.ps1",
+                     "native/Mmd.Modern.Mikktspace/upstream/mikktspace.c",
+                     "native/Mmd.Modern.Bullet/mmd_bullet.cpp",
+                     "native/Mmd.Modern.Bullet.SoftBody/mmd_bullet_soft.cpp",
+                     "third_party/smaa/SMAA.hlsl", "third_party/fsr1/ffx_fsr1.h"):
+            self.assertIn(name, files)
+        for name in ("src/Mda.Rendering.D3D9.Compatibility/A.cs", "src/Mda.App/UI.cs",
+                     "native/Mmd.Modern.D3D9.Compatibility/host.cpp", "third_party/fsr-api/fsr.dll",
+                     "tests/Yukiori.Formats.Tests/Fixtures/other.pmx", "tools/dxc/dxc.exe"):
+            self.assertNotIn(name, files)
+            self.assertFalse(sync.selected(name))
+
+    def test_review_new_inputs(self):
+        for path in sync.FIXTURES:
+            with self.assertRaisesRegex(ValueError, "fixture"):
+                sync.audit({path: b"changed"})
+        for path in sync.REDACTION_TESTS:
+            with self.assertRaisesRegex(ValueError, "private"):
+                sync.audit({path: self.original[path] + b"\n"})
+        for path in sync.ENGINE_NOTICES:
+            with self.assertRaisesRegex(ValueError, "empty notice"):
+                sync.audit({path: b""})
+        with self.assertRaisesRegex(ValueError, "unresolved reference"):
+            self.changed("src/Yukiori.Plugins/Yukiori.Plugins.csproj",
+                         value=b'<!-- SPDX-License-Identifier: MPL-2.0 -->'
+                               b'<Project><ProjectReference Include="Other.csproj"/></Project>')
+        for path in ("src/Yukiori.Rendering.D3D12/Shaders/New.hlsl",
+                     "src/Yukiori.Physics.Runtime/Driver.cs"):
+            self.assertIn(path, sync.plan(self.original, self.changed(path)))
 
     def test_file_lifecycle(self):
         name = "src/Yukiori.Core/Test.cs"

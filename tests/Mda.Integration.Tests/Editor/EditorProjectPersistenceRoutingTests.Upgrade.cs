@@ -103,6 +103,27 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         return path;
     }
 
+    [Fact]
+    public void EmptySceneTransitionKeepsLegacySourceProtectedAndExtensionAliasesIntact()
+    {
+        using var files = new Fixture();
+        string source = Legacy(files, classic: false);
+        byte[] original = File.ReadAllBytes(source);
+        using var editor = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
+        editor.Open(source, Token);
+        editor.RemoveModel(Assert.Single(editor.Motions).ObjectId);
+        var added = files.AddModel(editor);
+        Assert.True(editor.NeedsUpgradeCopy);
+        Assert.ThrowsAny<IOException>(() => editor.Save(source, Token));
+        string copy = files.Path("copy.pma");
+        editor.Save(copy, Token);
+        Assert.False(editor.NeedsUpgradeCopy);
+        CheckUpgrade(copy);
+        editor.Open(copy, Token);
+        Assert.Equal(added, Assert.Single(editor.Motions).ObjectId);
+        Assert.Equal(original, File.ReadAllBytes(source));
+    }
+
     private static void CheckUpgrade(string path)
     {
         using var zip = ZipFile.OpenRead(path);

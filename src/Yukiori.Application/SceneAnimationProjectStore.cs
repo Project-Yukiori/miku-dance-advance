@@ -135,7 +135,7 @@ public static class SceneAnimationProjectStore
             throw new InvalidOperationException("The layout or lights changed after this animation session was created; rebuild the session before saving.");
         if (state.Motions.Any(binding => binding.Asset is null || !ReferenceEquals(binding.Motion, binding.Asset.Motion)))
             throw new NotSupportedException("Saving requires each bound motion's captured SceneMotionAsset; an unrelated file path cannot represent an in-memory motion.");
-        foreach (var actor in state.Motions) actor.Asset!.ValidateBinding(actor.Model);
+        foreach (var actor in state.Motions) actor.Asset!.ValidateBinding(actor.Model, actor.Detachment);
         IEnumerable<SceneMotionAsset> capturedAssets = state.Motions.Select(binding => binding.Asset!);
         if (state.SceneMotion is { } capturedScene) capturedAssets = capturedAssets.Append(capturedScene);
         var unique = capturedAssets.DistinctBy(asset => asset.Sha256).ToArray();

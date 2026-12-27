@@ -53,9 +53,10 @@ public sealed class SceneMotionAsset
         return FromOwnedBytes(bytes, baseName, VmdNameCompatibility.CreateReadOptions(motion, options));
     }
 
-    /// <summary>Only bound actor channels may use the project-only long name representation.
+    /// <summary>Extended actor channels must be uniquely bound or explicitly detached by replacement.
     /// External VMD import and export continue to use the ordinary reader and writer.</summary>
-    public static SceneMotionAsset FromActorMotion(PmxModel model, VmdMotion motion, string name, VmdWriteOptions options)
+    public static SceneMotionAsset FromActorMotion(PmxModel model, VmdMotion motion, string name, VmdWriteOptions options,
+        SceneMotionDetachment? detachment = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(options);
@@ -64,7 +65,7 @@ public sealed class SceneMotionAsset
         {
             var bytes = ProjectMotionNames.Write(motion, options);
             var asset = FromOwnedBytes(bytes, ValidateName(name), VmdNameCompatibility.CreateReadOptions(motion, options), true);
-            if (!ProjectMotionNames.MatchesModel(asset.Motion, model)) throw;
+            if (!ProjectMotionNames.MatchesModel(asset.Motion, model, detachment)) throw;
             return asset;
         }
     }
@@ -80,9 +81,9 @@ public sealed class SceneMotionAsset
         return asset;
     }
 
-    internal void ValidateBinding(PmxModel model)
+    internal void ValidateBinding(PmxModel model, SceneMotionDetachment? detachment = null)
     {
-        if (ProjectMotionNames.IsNative(bytes) && !ProjectMotionNames.MatchesModel(Motion, model))
+        if (ProjectMotionNames.IsNative(bytes) && !ProjectMotionNames.MatchesModel(Motion, model, detachment))
             throw new InvalidDataException("Extended motion names must bind to unique channels of the target model.");
     }
 

@@ -98,10 +98,77 @@ public sealed partial class EditorProjectPersistenceRoutingTests
 
         EditorProjectWorkspace Workspace() => classic ? files.Workspace() :
             new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
-        static PmxBone Bone(string name) => new()
-        {
-            Name = name, EnglishName = "", Position = Vector3.Zero, DeformDepth = 0, ParentIndex = -1,
-            Flags = PmxBoneFlags.AllowRotate | PmxBoneFlags.AllowTranslate
-        };
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LongActorNamesRemainDetachedAcrossReplacementAndReopen(bool duplicate)
+    {
+        using var files = new Fixture();
+        using var editor = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
+        const string bone = "abcdefghijklmno1", face = "abcdefghijklmno2";
+        var basis = EditorRecoveryPmaIntegrationTests.Model();
+        PmxMorph Face() => new() { Name = face, EnglishName = "", ControlPanel = 3, Type = PmxMorphType.Position,
+            PositionOffsets = [new(0, Vector3.UnitY)] };
+        var model = PmxModelCloner.CloneWith(basis, bones: [Bone("root"), Bone(bone)], morphs: [Face()]);
+        var replacement = duplicate
+            ? PmxModelCloner.CloneWith(basis, bones: [Bone("root")], morphs: [Face(), Face()])
+            : basis;
+        var id = files.AddModel(editor, model, ModelRole.Character);
+        var motion = new VmdMotion
+        {
+            ModelName = "recovery",
+            BoneKeyframes = [new() { BoneName = "root" }, new() { BoneName = bone, Frame = 2, Translation = Vector3.UnitX }],
+            MorphKeyframes = [new() { MorphName = face, Frame = 3, Weight = .625f }]
+        };
+        editor.CommitMotion(id, motion);
+        string path = files.Path("replacement.pmx");
+        // Duplicate bones are rejected by the rig independently of motion detachment.
+        var invalid = PmxModelCloner.CloneWith(model, bones: [Bone("root"), Bone(bone), Bone(bone)]);
+        File.WriteAllBytes(path, PmxWriter.ToBytes(invalid));
+        var invalidPlan = editor.Session!.PrepareModelReplacement(id, path,
+            EditorProjectWorkspace.CreateModelAsset(invalid, path, Token), Token);
+        Assert.Throws<SceneActorAnimationException>(() => editor.ApplyModelReplacement(invalidPlan, false, false, Token));
+        Assert.Null(Assert.Single(editor.Motions).Detachment);
+        File.WriteAllBytes(path, PmxWriter.ToBytes(replacement));
+        var asset = EditorProjectWorkspace.CreateModelAsset(replacement, path, Token);
+        var plan = editor.Session!.PrepareModelReplacement(id, path, asset, Token);
+        editor.ApplyModelReplacement(plan, false, false, Token);
+        var detached = Assert.Single(editor.Motions);
+        Assert.Contains(bone, detached.Detachment!.BoneNames);
+        Assert.Contains(face, detached.Detachment.MorphNames);
+        string project = files.Path("detached.pma");
+        editor.Save(project, Token);
+        using var reopened = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("reopened") };
+        reopened.Open(project, Token);
+        var actor = Assert.Single(reopened.Motions);
+        Assert.Equal(detached.Asset!.Sha256, actor.Asset!.Sha256);
+        Assert.Contains(bone, actor.Detachment!.BoneNames);
+        Assert.Contains(face, actor.Detachment.MorphNames);
+        Assert.Equal(Vector3.UnitX, actor.Motion.BoneKeyframes.Single(key => key.BoneName == bone).Translation);
+        Assert.Equal(.625f, Assert.Single(actor.Motion.MorphKeyframes).Weight);
+        reopened.SetMotionHeader(actor.ObjectId, "detached");
+        reopened.Save(files.Path("resaved.pma"), Token);
+        var active = actor.Detachment.Filter(actor.Motion);
+        Assert.Equal("root", Assert.Single(active.BoneKeyframes).BoneName);
+        Assert.Empty(active.MorphKeyframes);
+        Assert.Throws<ArgumentException>(() => SceneMotionAsset.FromActorMotion(replacement, motion, "motion.vmd", new()));
+        Assert.Throws<ArgumentException>(() => SceneMotionAsset.FromActorMotion(replacement, motion, "motion.vmd", new(),
+            new SceneMotionDetachment([bone], [], [], [])));
+        Assert.Throws<ArgumentException>(() => SceneMotionAsset.FromActorMotion(replacement, motion, "motion.vmd", new(),
+            new SceneMotionDetachment([], [face], [], [])));
+        string original = files.Path("model.pmx");
+        var restore = reopened.Session!.PrepareModelReplacement(actor.ObjectId, original,
+            EditorProjectWorkspace.CreateModelAsset(model, original, Token), Token);
+        reopened.ApplyModelReplacement(restore, true, false, Token);
+        Assert.Null(Assert.Single(reopened.Motions).Detachment);
+    }
+
+
+    private static PmxBone Bone(string name) => new()
+    {
+        Name = name, EnglishName = "", Position = Vector3.Zero, DeformDepth = 0, ParentIndex = -1,
+        Flags = PmxBoneFlags.AllowRotate | PmxBoneFlags.AllowTranslate
+    };
 }

@@ -105,15 +105,18 @@ internal static class ProjectMotionNames
     }
 
     // A VMD read supplies OriginalName for every ordinary key. Only restored names lack it.
-    internal static bool MatchesModel(VmdMotion motion, PmxModel model) =>
+    internal static bool MatchesModel(VmdMotion motion, PmxModel model, SceneMotionDetachment? detached) =>
         UniqueBindings(motion.BoneKeyframes.Where(k => k.OriginalName is null).Select(k => k.BoneName),
-            model.Bones.Select(b => b.Name)) &&
+            model.Bones.Select(b => b.Name), detached?.BoneNames) &&
         UniqueBindings(motion.MorphKeyframes.Where(k => k.OriginalName is null).Select(k => k.MorphName),
-            model.Morphs.Select(m => m.Name));
+            model.Morphs.Select(m => m.Name), detached?.MorphNames);
 
-    private static bool UniqueBindings(IEnumerable<string> names, IEnumerable<string> targets)
+    private static bool UniqueBindings(IEnumerable<string> names, IEnumerable<string> targets, IReadOnlyList<string>? detached)
     {
         var needed = names.ToHashSet(StringComparer.Ordinal);
+        // Replacement retains unbound tracks in the motion but excludes them from playback.
+        // A mask applies only to its own channel kind. All active names must still resolve uniquely.
+        if (detached is not null) needed.ExceptWith(detached);
         if (needed.Count == 0) return true;
         var found = new HashSet<string>(StringComparer.Ordinal);
         foreach (var target in targets)

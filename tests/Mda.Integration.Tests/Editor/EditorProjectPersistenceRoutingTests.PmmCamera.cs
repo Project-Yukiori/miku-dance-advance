@@ -22,7 +22,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
     [InlineData(30)]
     [InlineData(179.5f)]
     [InlineData(179)]
-    public async Task SavedCameraIsValidatedBeforePmmAdoption(float value) => await dispatcher.Dispatch(() =>
+    public async Task SavedCameraIsValidatedBeforePmmAdoption(float value) => await Headless.Dispatch(() =>
     {
         using var files = new Fixture();
         using var workspace = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };

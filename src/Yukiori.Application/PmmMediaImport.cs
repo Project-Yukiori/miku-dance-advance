@@ -27,14 +27,11 @@ public static class PmmMediaImport
         (kind, Path.GetExtension(path).ToLowerInvariant()) switch
         {
             (SceneMediaKind.Audio, ".wav") => static data => IsRiff(data, "WAVE"u8),
-            (SceneMediaKind.Video, ".avi") => static data => IsRiff(data, "AVI "u8),
+            (SceneMediaKind.Video, ".avi") => IsAvi,
             (SceneMediaKind.Video, ".mp4" or ".mov") => IsMovie,
-            (SceneMediaKind.Video, ".mkv" or ".webm") => static data =>
-                data.Length > 8 && data.StartsWith<byte>([0x1a, 0x45, 0xdf, 0xa3]),
-            (SceneMediaKind.Video, ".wmv") => static data => data.Length >= 30 &&
-                data.StartsWith<byte>([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0, 0xaa, 0, 0x62, 0xce, 0x6c]),
-            (SceneMediaKind.Video, ".mpg" or ".mpeg") => static data =>
-                data.Length >= 12 && data.StartsWith<byte>([0, 0, 1]) && data[3] is 0xba or 0xb3 or 0xe0,
+            (SceneMediaKind.Video, ".mkv" or ".webm") => IsMatroska,
+            (SceneMediaKind.Video, ".wmv") => IsAsfVideo,
+            (SceneMediaKind.Video, ".mpg" or ".mpeg") => IsMpegVideo,
             (SceneMediaKind.BackgroundImage, ".bmp") => static data =>
                 data.Length >= 26 && data.StartsWith("BM"u8) &&
                 BinaryPrimitives.ReadUInt32LittleEndian(data[10..]) is >= 26 and var offset && offset < data.Length,
@@ -50,6 +47,70 @@ public static class PmmMediaImport
 
     private static bool IsRiff(ReadOnlySpan<byte> data, ReadOnlySpan<byte> form) =>
         data.Length >= 20 && data.StartsWith("RIFF"u8) && data[8..].StartsWith(form);
+
+    // Identify video stream descriptors without starting a decoder or consulting the original path.
+    private static bool IsAvi(ReadOnlySpan<byte> data) =>
+        IsRiff(data, "AVI "u8) && HasDescriptor(data, "strh"u8, 8, "vids"u8);
+
+    private static bool IsMatroska(ReadOnlySpan<byte> data)
+    {
+        if (!data.StartsWith<byte>([0x1a, 0x45, 0xdf, 0xa3])) return false;
+        // TrackEntry CodecID (0x86) uses the V_ namespace for video, A_ for audio.
+        while (data.Length >= 2)
+        {
+            int start = data.IndexOf("V_"u8);
+            if (start < 0) break;
+            for (int width = 1; width <= 8 && width < start; width++)
+            {
+                if (data[start - width - 1] != 0x86) continue;
+                var size = data.Slice(start - width, width);
+                int marker = 0x80 >> (width - 1);
+                if ((size[0] & ~(marker - 1)) != marker) continue;
+                ulong length = (ulong)(size[0] - marker);
+                foreach (byte part in size[1..]) length = (length << 8) | part;
+                if (length > 2 && length <= (ulong)(data.Length - start)) return true;
+            }
+            data = data[(start + 2)..];
+        }
+        return false;
+    }
+
+    private static bool IsAsfVideo(ReadOnlySpan<byte> data) =>
+        data.StartsWith<byte>([0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9, 0, 0xaa, 0, 0x62, 0xce, 0x6c])
+        && data.IndexOf<byte>([0xc0, 0xef, 0x19, 0xbc, 0x4d, 0x5b, 0xcf, 0x11, 0xa8, 0xfd, 0, 0x80, 0x5f, 0x5c, 0x44, 0x2b]) >= 0;
+
+    private static bool IsMpegVideo(ReadOnlySpan<byte> data)
+    {
+        // Elementary video sequence, program stream pack or synchronized TS/M2TS packets.
+        if (data.Length < 12) return false;
+        if (data.StartsWith<byte>([0, 0, 1, 0xb3])) return true;
+        if (!data.StartsWith<byte>([0, 0, 1, 0xba]) &&
+            !HasSync(data, 188) && !HasSync(data, 204) && !HasSync(data[4..], 192)) return false;
+        // PES stream ids 0xe0 through 0xef denote video.
+        while (data.Length >= 4)
+        {
+            int start = data.IndexOf<byte>([0, 0, 1]);
+            if (start < 0 || start + 3 >= data.Length) break;
+            if (data[start + 3] is >= 0xe0 and <= 0xef) return true;
+            data = data[(start + 3)..];
+        }
+        return false;
+
+        static bool HasSync(ReadOnlySpan<byte> bytes, int stride) =>
+            bytes.Length > 2 * stride && bytes[0] == 0x47 && bytes[stride] == 0x47 && bytes[2 * stride] == 0x47;
+    }
+
+    private static bool HasDescriptor(ReadOnlySpan<byte> data, ReadOnlySpan<byte> tag, int offset, ReadOnlySpan<byte> kind)
+    {
+        while (data.Length >= offset + kind.Length)
+        {
+            int start = data.IndexOf(tag);
+            if (start < 0 || start + offset + kind.Length > data.Length) return false;
+            if (data[(start + offset)..].StartsWith(kind)) return true;
+            data = data[(start + tag.Length)..];
+        }
+        return false;
+    }
 
     private static bool IsMovie(ReadOnlySpan<byte> data)
     {
@@ -67,10 +128,8 @@ public static class PmmMediaImport
             else if (size == 0) size = (ulong)data.Length;
             if (size < (ulong)header || size > (ulong)data.Length) return false;
             var type = data.Slice(4, 4);
-            if (type.SequenceEqual("ftyp"u8)) return size >= (ulong)header + 8;
-            if (type.SequenceEqual("moov"u8) || type.SequenceEqual("mdat"u8)) return size > (ulong)header;
-            if (!type.SequenceEqual("wide"u8) && !type.SequenceEqual("free"u8) && !type.SequenceEqual("skip"u8))
-                return false;
+            if (type.SequenceEqual("moov"u8))
+                return HasDescriptor(data[header..(int)size], "hdlr"u8, 12, "vide"u8);
             data = data[(int)size..];
         }
         return false;

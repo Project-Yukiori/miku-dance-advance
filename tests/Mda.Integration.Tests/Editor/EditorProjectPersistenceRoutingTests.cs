@@ -467,6 +467,36 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
         }
     }
 
+    [Theory]
+    [InlineData("clip.avi", "RIFF....AVI LIST....strlstrh....", "auds", "vids")]
+    [InlineData("clip.mp4", "\0\0\0\0moovhdlr........", "soun", "vide")]
+    public void PmmVideoRequiresVideoStreamDescriptor(string name, string header, string audio, string video)
+    {
+        using var files = new Fixture();
+        string path = files.Path(name);
+        File.WriteAllBytes(path, Encoding.ASCII.GetBytes(header + audio));
+        Assert.Null(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, path, Token));
+        File.WriteAllBytes(path, Encoding.ASCII.GetBytes(header + video));
+        Assert.NotNull(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, path, Token));
+    }
+
+    [Fact]
+    public void PmmTransportStreamRequiresVideoPacketsEvenWithMpgExtension()
+    {
+        using var files = new Fixture();
+        string path = files.Path("clip.mpg");
+        const int packetSize = 188;
+        var packets = new byte[packetSize * 3];
+        for (int i = 0; i < packets.Length; i += packetSize) packets[i] = 0x47;
+        packets[6] = 1;
+        packets[7] = 0xc0; // Audio PES.
+        File.WriteAllBytes(path, packets);
+        Assert.Null(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, path, Token));
+        packets[7] = 0xe0; // Video PES.
+        File.WriteAllBytes(path, packets);
+        Assert.NotNull(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, path, Token));
+    }
+
     private static string[] ReadPackageFiles(string packagePath)
     {
         using var zip = ZipFile.OpenRead(packagePath);

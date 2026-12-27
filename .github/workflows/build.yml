@@ -134,6 +134,7 @@ jobs:
         run: |
           python -B -X utf8 scripts/test-ci-publish-release.py -v
           python -B -X utf8 scripts/test-ffmpeg-materials.py -v
+          python -B -X utf8 scripts/yukiori/test_sync.py -v
           bash -n tools/ffmpeg/corresponding-source/build-from-source.sh
           python -B -X utf8 scripts/audit/s04-symlink-probe/test_s04_probe.py -v
       - name: 仓库文本中没有凭据

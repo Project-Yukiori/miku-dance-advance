@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: MPL-2.0
 """Offline tests over the actual commit. No credentials or network required."""
 import json
+import os
+import runpy
+import subprocess
+import sys
 import unittest
 import xml.etree.ElementTree as ET
 from types import SimpleNamespace
@@ -8,6 +12,66 @@ from pathlib import Path
 from unittest.mock import patch
 
 import sync
+
+
+class Metadata(unittest.TestCase):
+    def test_api_origin_and_authentication(self):
+        for token in ("", "test-only"):
+            with self.subTest(authenticated=bool(token)), patch.object(sync, "API_TOKEN", token), \
+                    patch("http.client.HTTPSConnection") as connect:
+                connection = connect.return_value
+                response = connection.getresponse.return_value.__enter__.return_value
+                response.status = 200
+                response.read.return_value = b'{"id": 42}'
+                self.assertEqual(sync.api("commits/main"), {"id": 42})
+                connect.assert_called_once_with("api.github.com", timeout=60)
+                connection.request.assert_called_once()
+                args, kwargs = connection.request.call_args
+                self.assertEqual(args, ("GET", f"/repos/{sync.REPO}/commits/main"))
+                self.assertEqual(kwargs["headers"].get("Authorization"), "Bearer " + token if token else None)
+                self.assertTrue(kwargs["headers"]["User-Agent"])
+                connection.close.assert_called_once()
+
+    def test_redirects_and_limits_stop_before_following_or_retrying(self):
+        for status in (301, 302, 303, 307, 308, 401, 403, 429):
+            with self.subTest(status=status), patch.object(sync, "API_TOKEN", "test-only"), \
+                    patch("http.client.HTTPSConnection") as connect:
+                connection = connect.return_value
+                response = connection.getresponse.return_value.__enter__.return_value
+                response.status = status
+                response.headers = {"Location": "https://example.invalid/"}
+                with self.assertRaisesRegex(ValueError, f"^GitHub metadata HTTP {status}$"):
+                    sync.api("commits/main")
+                connect.assert_called_once()
+                connection.request.assert_called_once()
+                response.read.assert_not_called()
+                connection.close.assert_called_once()
+
+    def test_step_token_stays_out_of_git(self):
+        head = "a" * 40
+        env = {"GITHUB_SHA": head, "GITHUB_REPOSITORY": "Project-Yukiori/Yukiori",
+               "YUKIORI_METADATA_TOKEN": "test-only"}
+
+        def git(command, **kwargs):
+            self.assertNotIn("YUKIORI_METADATA_TOKEN", os.environ)
+            self.assertNotIn("test-only", str(command))
+            if command[3:] == ["rev-parse", "HEAD"]:
+                return subprocess.CompletedProcess(command, 0, head.encode())
+            self.assertEqual(command[3:], ["show", head + ":SOURCE.json"])
+            return subprocess.CompletedProcess(command, 0, json.dumps({"source": head, "run": "11"}).encode())
+
+        with (
+            patch.dict(os.environ, env),
+            patch.object(sys, "argv", ["sync.py", "publish", "unused"]),
+            patch.object(subprocess, "run", side_effect=git),
+            patch("http.client.HTTPSConnection") as connect,
+        ):
+            connection = connect.return_value
+            connection.getresponse.return_value.__enter__.return_value.status = 403
+            with self.assertRaisesRegex(ValueError, "^GitHub metadata HTTP 403$"):
+                runpy.run_path(sync.__file__, run_name="__main__")
+            connection.request.assert_called_once()
+            self.assertEqual(connection.request.call_args.kwargs["headers"]["Authorization"], "Bearer test-only")
 
 
 class Projection(unittest.TestCase):

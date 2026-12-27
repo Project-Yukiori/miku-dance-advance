@@ -135,7 +135,11 @@ public static class PmxReader
         }
 
         IReadOnlyList<PmxJoint> joints = ReadJoints(reader, header, rigidBodies.Count);
-        IReadOnlyList<PmxSoftBody> softBodies = header.IsVersion21
+        // A near-2.1 value below 2.1 used to accept EOF after joints. Preserve that
+        // exact boundary, but require a complete soft-body section if any bytes remain.
+        bool version21Layout = WithinVersion21Tolerance(header.Version);
+        bool legacyEnd = header.Version < 2.1f && reader.IsAtEnd;
+        IReadOnlyList<PmxSoftBody> softBodies = version21Layout && !legacyEnd
             ? ReadSoftBodies(reader, header, vertices.Count, materials.Count, rigidBodies.Count)
             : Array.Empty<PmxSoftBody>();
         if (!reader.IsAtEnd)
@@ -143,6 +147,10 @@ public static class PmxReader
             throw reader.Error("model.end", reader.Position,
                 $"unexpected trailing data after PMX {header.Version} sections");
         }
+
+        // Keep the input layout through EOF. Only then choose a canonical writable version.
+        float version = reader.RequiresVersion21 || version21Layout ? 2.1f : 2f;
+        if (header.Version != version) header = header.CopyWithVersion(version);
 
         return new PmxModel
         {
@@ -164,6 +172,8 @@ public static class PmxReader
         };
     }
 
+    private static bool WithinVersion21Tolerance(float version) => MathF.Abs(version - 2.1f) <= 1e-5f;
+
     private static PmxHeader ReadHeader(PmxBinaryReader reader)
     {
         long magicOffset = reader.Position;
@@ -181,7 +191,7 @@ public static class PmxReader
         long versionOffset = reader.Position;
         float version = reader.ReadSingle("header.version");
         if (!float.IsFinite(version) ||
-            (MathF.Abs(version - 2.0f) > 1e-5f && MathF.Abs(version - 2.1f) > 1e-5f))
+            (MathF.Abs(version - 2.0f) > 1e-5f && !WithinVersion21Tolerance(version)))
         {
             throw reader.Error(
                 "header.version",
@@ -288,6 +298,7 @@ public static class PmxReader
             }
 
             var weightType = (PmxVertexWeightType)weightTypeValue;
+            if (weightType == PmxVertexWeightType.Qdef) reader.RequiresVersion21 = true;
             boneOffsets[i] = reader.Position;
             var boneIndices = new[] { -1, -1, -1, -1 };
             var boneWeights = new float[4];
@@ -489,6 +500,8 @@ public static class PmxReader
             Vector3 ambient = reader.ReadVector3(field + ".ambient");
 
             var drawMode = (PmxDrawModeFlags)reader.ReadByte(field + ".drawMode");
+            const PmxDrawModeFlags extended = PmxDrawModeFlags.VertexColor | PmxDrawModeFlags.DrawPoint | PmxDrawModeFlags.DrawLine;
+            if ((drawMode & extended) != 0) reader.RequiresVersion21 = true;
 
             Vector4 edgeColor = reader.ReadVector4(field + ".edgeColor");
             float edgeSize = reader.ReadSingle(field + ".edgeSize");
@@ -540,6 +553,13 @@ public static class PmxReader
             else
             {
                 toonTextureIndex = reader.ReadByte(field + ".toonTextureIndex");
+                // Some exporters use the one-byte common slot 0xFF for no assigned toon.
+                // Normalize only after consuming the slot, regardless of the texture index width.
+                if (toonTextureIndex == byte.MaxValue)
+                {
+                    toonMode = PmxToonMode.Separate;
+                    toonTextureIndex = -1;
+                }
             }
 
             string memo = reader.ReadString(header.TextEncoding, field + ".memo");
@@ -768,6 +788,7 @@ public static class PmxReader
 
             long typeOffset = reader.Position;
             var type = (PmxMorphType)reader.ReadByte(field + ".type");
+            if (type is PmxMorphType.Flip or PmxMorphType.Impulse) reader.RequiresVersion21 = true;
             IReadOnlyList<PmxMorph.GroupOffset> groupOffsets = [];
             IReadOnlyList<PmxMorph.PositionOffset> positionOffsets = [];
             IReadOnlyList<PmxMorph.BoneOffset> boneOffsets = [];
@@ -1167,6 +1188,7 @@ public static class PmxReader
             Vector3 springTranslationFactor = reader.ReadVector3(field + ".springTranslationFactor");
             Vector3 springRotationFactor = reader.ReadVector3(field + ".springRotationFactor");
 
+            if ((PmxJointType)typeValue != PmxJointType.SpringDof6) reader.RequiresVersion21 = true;
             joints[i] = new PmxJoint
             {
                 Name = name,
@@ -1369,6 +1391,7 @@ public static class PmxReader
 
         public long Position => _position;
 
+        public bool RequiresVersion21 { get; set; }
         public bool IsAtEnd => _position >= _length;
 
         public PmxFormatException Error(string field, long offset, string detail) =>

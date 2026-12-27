@@ -4,6 +4,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Text.Json;
 using Yukiori.Formats;
@@ -158,6 +159,60 @@ public sealed class PmxWriterTests
                 morphs: [new() { Name = "", EnglishName = "", ControlPanel = 0, Type = type }])));
         }
         Assert.Throws<PmxFormatException>(() => PmxWriter.ToBytes(Copy(empty, softBodies: rich.SoftBodies)));
+    }
+
+    [Fact]
+    public void MislabelledRichModelKeepsOffsetsAndRequiresVersion21OnResave()
+    {
+        var rich = Read(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "rich-w1-uv4.pmx")));
+        var canonical = PmxWriter.ToBytes(Copy(rich, softBodies: []));
+        var input = canonical[..^4]; // The original 2.0 layout ends after joints.
+        BinaryPrimitives.WriteSingleLittleEndian(input.AsSpan(4), 2f);
+        var original = input.ToArray();
+        var loaded = Read(input);
+        Assert.Equal(original, input);
+        Assert.Equal(2.1f, loaded.Header.Version);
+        Assert.Contains(loaded.Morphs, morph => morph.FlipOffsets.Count > 0);
+        Assert.Equal(canonical, PmxWriter.ToBytes(loaded));
+        Assert.Equal(canonical, PmxWriter.ToBytes(Read(canonical)));
+    }
+
+    [Fact]
+    public void FlipAloneRequiresUpgradeWithoutRelaxingTheWriter()
+    {
+        var source = Copy(Read(EmptyLiteral), morphs: [
+            new() { Name = "base", EnglishName = "", ControlPanel = 1, Type = PmxMorphType.Position },
+            new() { Name = "flip", EnglishName = "", ControlPanel = 1, Type = PmxMorphType.Flip, FlipOffsets = [new(0, .25f)] }
+        ]);
+        Assert.Throws<PmxFormatException>(() => PmxWriter.ToBytes(source));
+        var expected = PmxWriter.ToBytes(Copy(source, header: Header(2.1f)));
+        var input = expected[..^4];
+        BinaryPrimitives.WriteSingleLittleEndian(input.AsSpan(4), 2f);
+        Assert.Equal(expected, PmxWriter.ToBytes(Read(input)));
+    }
+
+    [Fact]
+    public void VersionTolerancePreservesLegacyEndButNeverAcceptsPartialSoftBodyCounts()
+    {
+        foreach (float version in new[] { float.BitDecrement(2.1f), 2.1f, float.BitIncrement(2.1f) })
+        {
+            var bytes = EmptyLiteral.Concat(new byte[4]).ToArray();
+            BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(4), version);
+            for (int missing = 1; missing <= 4; missing++)
+            {
+                if (version < 2.1f && missing == 4) continue;
+                Assert.Throws<PmxFormatException>(() => Read(bytes[..^missing]));
+            }
+            var canonical = PmxWriter.ToBytes(Copy(Read(EmptyLiteral), header: Header(2.1f)));
+            Assert.Equal(canonical, PmxWriter.ToBytes(Read(bytes)));
+            if (version < 2.1f) Assert.Equal(canonical, PmxWriter.ToBytes(Read(bytes[..^4])));
+        }
+        foreach (float version in new[] { float.BitDecrement(2f), float.BitIncrement(2f) })
+        {
+            var bytes = EmptyLiteral;
+            BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(4), version);
+            Assert.Equal(EmptyLiteral, PmxWriter.ToBytes(Read(bytes)));
+        }
     }
 
     private static PmxModel Read(byte[] bytes)

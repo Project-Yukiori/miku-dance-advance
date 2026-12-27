@@ -45,6 +45,26 @@ public sealed class EditorClassicQualityDefaultsTests : IAsyncDisposable
                     Assert.Same(output.Request, engine.EmptyBinding.PrepareExport(output.Request));
 
                     var requested = viewport.Quality with { Gi = new(LightingMode.HardwareRayTracing) };
+                    var original = viewport.Quality;
+                    window.ApplyPreviewQuality(viewport, original);
+                    var smaa = original with { Antialiasing = FrameAntialiasing.Smaa1X };
+                    foreach (var unsupported in new[] { requested, smaa,
+                        original with { TemporalUpscaling = new ViewTemporalUpscalingOptions { Mode = ViewTemporalUpscalingMode.XeSs } } })
+                    {
+                        Assert.Throws<NotSupportedException>(() => window.ApplyPreviewQuality(viewport, unsupported));
+                        Assert.Same(original, viewport.Quality);
+                        Assert.Throws<NotSupportedException>(() => engine.EmptyBinding.PrepareExport(output.Request with { Quality = unsupported }));
+                    }
+                    var draft = new EditorPreviewSettingsViewModel(smaa, isClassicEngine: true,
+                        persistCustomPresets: false, customPresetsPath: Path.Combine(directory, "presets.json"));
+                    Assert.False(draft.TryCreate(out var invalid));
+                    Assert.Null(invalid);
+                    Assert.Equal(draft.ClassicEngineNotice, draft.ValidationMessage);
+                    var valid = new EditorPreviewSettingsViewModel(original, isClassicEngine: true,
+                        persistCustomPresets: false, customPresetsPath: Path.Combine(directory, "presets.json"));
+                    Assert.True(valid.TryCreate(out var accepted), valid.ValidationMessage);
+                    engine.EmptyBinding.PrepareExport(output.Request with { Quality = accepted });
+
                     viewport.Quality = requested;
                     Assert.Same(requested, viewport.Quality);
                     var explicitExport = output.Request with { Quality = requested };
@@ -53,6 +73,8 @@ public sealed class EditorClassicQualityDefaultsTests : IAsyncDisposable
 
                     viewport.SetRenderEngine(EditorModernRenderEngine.Instance);
                     Assert.Equal(EditorPreferences.DefaultPreviewQuality, viewport.Quality);
+                    window.ApplyPreviewQuality(viewport, smaa);
+                    Assert.Equal(smaa, viewport.Quality);
                     using var modern = new EditorShellViewModel();
                     Assert.True(modern.CreateOutputSettingsViewModel().TryCreate(out var modernOutput));
                     Assert.Equal(SurfaceDrawOrder.OpaqueFirst, modernOutput!.Request.Quality!.SurfaceOrder);

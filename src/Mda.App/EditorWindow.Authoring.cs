@@ -185,6 +185,9 @@ public partial class EditorWindow
 
     internal void ApplyPreviewQuality(EditorViewportHost viewport, ViewQualityOptions quality)
     {
+        if (!EditorRenderEngineOptions.UsesModernQualityPreferences(viewport.RenderEngine)
+            && !EditorRenderEngineOptions.SupportsClassicPreview(quality))
+            throw new NotSupportedException(EditorLocalization.Text("Mda.Text.Preview.ClassicNotice"));
         _shell?.BeginPreviewAttempt();
         viewport.Quality = quality;
         if (viewport.HasRendererError) viewport.RestartRenderer();

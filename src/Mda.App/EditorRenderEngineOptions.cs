@@ -19,6 +19,12 @@ internal static class EditorRenderEngineOptions
     internal static bool UsesModernQualityPreferences(IEditorRenderEngine engine)
         => engine is not EditorClassicRenderEngine;
 
+    // Check the Classic surface capabilities before committing a draft or changing the viewport.
+    internal static bool SupportsClassicPreview(ViewQualityOptions quality)
+        => !quality.EffectiveGi.Enabled && quality.Antialiasing is null or FrameAntialiasing.Off
+            && quality.SpatialSamples is null or 1 && quality.EffectiveUpscaling.Mode == ViewUpscalingMode.Off
+            && quality.EffectiveTemporalUpscaling.Mode == ViewTemporalUpscalingMode.Off && !quality.EffectiveDiffusion.Enabled;
+
     internal static ViewQualityOptions DefaultPreviewQuality(IEditorRenderEngine engine)
         => UsesModernQualityPreferences(engine) ? EditorPreferences.DefaultPreviewQuality : ClassicQuality;
 

@@ -1859,15 +1859,14 @@ internal static class EditorWorkflowProbe
         shell.CurrentFrame = 9; shell.Animation.PositionX = 1.75m;
         Await(shell.Animation.RegisterKeyframeAsync(), "unsaved pre-export key edit");
         var before = LiveState(shell);
-        var temporaryBefore = ExportTemporaries();
         var still = Draft(OutputMediaKind.PngImage, Path.Combine(output, "workflow-transparent.png"), 6, 6, true);
-        var stillResult = Await(EditorExportService.ExportAsync(workspace, still, null, null), "actual transparent PNG export", 120);
+        var stillResult = ExportAndCheck("actual transparent PNG export", still, null, null);
         Assert(stillResult.CompletedFrames == 1 && (allowWarp || !stillResult.BackendId.Contains("warp", StringComparison.OrdinalIgnoreCase)),
             "formal export service captures one actual D3D12 PNG frame");
         VerifyPng(still.Destination, true);
         Assert(LiveState(shell) == before, "PNG export leaves live frame, dirty state, document path, selection, motion and Undo/Redo counts unchanged");
         var sequence = Draft(OutputMediaKind.PngSequence, Path.Combine(output, "workflow-sequence"), 6, 8, true);
-        var sequenceResult = Await(EditorExportService.ExportAsync(workspace, sequence, null, null), "actual PNG sequence export", 120);
+        var sequenceResult = ExportAndCheck("actual PNG sequence export", sequence, null, null);
         Assert(sequenceResult.CompletedFrames == 3 && Directory.GetFiles(sequence.Destination, "*.png").Length == 3,
             "formal service publishes exactly three planned PNG sequence frames");
         using (var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(sequence.Destination, "manifest.json"))))
@@ -1884,13 +1883,13 @@ internal static class EditorWorkflowProbe
             string slug = options.CodecName;
             var video = Draft(OutputMediaKind.Video, Path.Combine(output, "workflow-" + slug + "." + options.Container), 6, 8, false);
             video = video with { VideoOptions = video.VideoOptions! with { Encoder = encoder } };
-            var result = Await(EditorExportService.ExportAsync(workspace, video, ffmpeg, ffprobe), "actual short " + slug + " export", 120);
+            var result = ExportAndCheck("actual short " + slug + " export", video, ffmpeg, ffprobe);
             Assert(result.CompletedFrames == 3 && new FileInfo(video.Destination).Length > 100, "formal service publishes a verified three-frame " + slug + " video");
             var info = new ProcessStartInfo(ffprobe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
             foreach (string argument in new[] { "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries", "stream=codec_name,width,height,nb_read_frames", "-of", "json", video.Destination }) info.ArgumentList.Add(argument);
             using var process = Process.Start(info)!;
             var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();
-            Await(process.WaitForExitAsync(), "FFprobe verification", 30);
+            WaitForProbe(process);
             string json = Await(stdout, "FFprobe JSON", 30), error = Await(stderr, "FFprobe diagnostics", 30);
             Assert(process.ExitCode == 0, "FFprobe succeeds: " + error);
             File.WriteAllText(Path.Combine(output, "workflow-" + slug + "-ffprobe.json"), json);
@@ -1919,7 +1918,6 @@ internal static class EditorWorkflowProbe
         Assert(cancelledAfterFrame, "export cancellation occurs after at least one actual GPU-captured frame");
         Assert(!Directory.Exists(cancelledPath) && !Directory.GetFileSystemEntries(output, ".workflow-cancelled-sequence.*.partial").Any(),
             "cancelled export publishes no destination and removes its partial sequence");
-        Assert(ExportTemporaries().SetEquals(temporaryBefore), "successful and cancelled exports remove their private temporary PMA snapshot directories");
         Assert(LiveState(shell) == before, "cancelled export preserves the full live document state");
         string editedSha = workspace.Motions.Single().Asset!.Sha256;
         var editedHistory = History(workspace.Session!);
@@ -1929,6 +1927,14 @@ internal static class EditorWorkflowProbe
         shell.RedoCommand.Execute(null); PumpLayout();
         Assert(workspace.Motions.Single().Asset!.Sha256 == editedSha && History(workspace.Session!) == editedHistory,
             "Undo/Redo after export restores the original authored edit and exact history counts");
+
+        ExportResult ExportAndCheck(string operation, OutputSettingsDraft draft, string? encoder, string? probe)
+        {
+            var prior = ExportTemporaries(draft.Destination);
+            var result = Await(EditorExportService.ExportAsync(workspace, draft, encoder, probe), operation, 120);
+            Assert(ExportTemporaries(draft.Destination).SetEquals(prior), operation + " leaves no new partial outputs");
+            return result;
+        }
     }
 
     private static OutputSettingsDraft Draft(OutputMediaKind kind, string destination, uint start, uint end, bool transparent)
@@ -2147,7 +2153,26 @@ internal static class EditorWorkflowProbe
         history = History(shell.Workspace.Session), selected = shell.Animation.SelectedKeyframes,
         bone = shell.Browser.SelectedBoneIndex, morph = shell.Browser.SelectedMorphIndex,
         motions = shell.Workspace.Motions.Select(value => new { value.ObjectId, value.Asset?.Sha256 }) });
-    private static HashSet<string> ExportTemporaries() => Directory.GetDirectories(Path.GetTempPath(), "MDA-export-*").ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private static HashSet<string> ExportTemporaries(string destination) =>
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(destination)!, "." + Path.GetFileName(destination) + ".*.partial*")
+            .Where(path => path.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".partial.pcm", StringComparison.OrdinalIgnoreCase))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private static void WaitForProbe(Process process)
+    {
+        try { Await(process.WaitForExitAsync(), "FFprobe verification", 30); }
+        catch (TimeoutException)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) when (process.HasExited) { }
+            if (!process.WaitForExit(TimeSpan.FromSeconds(30)))
+                throw new TimeoutException("FFprobe did not exit after termination.");
+            throw;
+        }
+    }
+
     private static bool PackageContainsHash(string path, string sha)
     {
         using var archive = ZipFile.OpenRead(path);

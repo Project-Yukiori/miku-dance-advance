@@ -2446,6 +2446,7 @@
   "Mda.Text.Project.MissingTextureSaveAnyway": "Save anyway (texture stays missing)",
   "Mda.Text.Project.NotSavedMissingTexture": "Project not saved: a model texture is missing.",
   "Mda.Text.Project.SavedWithMissingTexturesEmpty": "Project saved. Missing textures were left empty.",
+  "Mda.Text.Pmm.InvalidSavedCamera": "The camera settings saved in this PMM are invalid. Check the field of view and camera position before importing again.",
   "Mda.Text.Pmm.UnsupportedMediaType": "PMM media “{0}” is not a supported media file type. Keep the original project and fix the resource path.",
   "Mda.Text.SceneTrack.DeleteCameraTip": "Delete camera keyframe at the current frame",
   "Mda.Text.SceneTrack.DeleteLightTip": "Delete main light keyframe at the current frame",

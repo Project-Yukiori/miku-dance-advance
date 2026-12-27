@@ -195,7 +195,15 @@ public static class EditorProjectInterchange
             !message.StartsWith("PMM camera, light, output size", StringComparison.Ordinal)));
         if (classicEngine is null) diagnostics.AddRange(InspectPmmNotices(plan));
         else diagnostics.AddRange(InspectPmmUnregisteredOutsideParentNotices(plan));
-        var workingFocus = new PmmSceneTracks(plan.Document).SavedCamera.LookAt;
+        // The saved editor draft is independent of the camera track at the current frame.
+        // Validate its projection before Adopt can release the active document.
+        var savedCamera = new PmmSceneTracks(plan.Document).SavedCamera;
+        try { _ = savedCamera.CreateCamera().ViewProjection(1, 1); }
+        catch (ArgumentException error)
+        {
+            throw new InvalidDataException(EditorLocalization.Text("Mda.Text.Pmm.InvalidSavedCamera"), error);
+        }
+        var workingFocus = savedCamera.LookAt;
         bool hasIndoorEnvironment = false;
         foreach (var prepared in plan.Models.OrderBy(item => item.Source.DrawOrderIndex))
         {

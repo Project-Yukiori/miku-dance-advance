@@ -6,7 +6,6 @@
 
 using System.Numerics;
 using Yukiori.Animation;
-using Yukiori.Application.MotionEditing;
 using Yukiori.Formats;
 
 namespace Yukiori.Application;
@@ -55,21 +54,23 @@ public static class MmdBoneMotionAdapter
     // begins on channel c, placing its cubic Bezier controls (x1, y1, x2, y2) at offsets 16*c + {0, 4, 8, 12} in [0, 127].
     private static BoneCurves DecodeBoneCurves(VmdBoneKeyframe key, int recordIndex)
     {
-        float ReadControl(BoneInterpolationChannel channel, int offset, string coordinate)
+        BezierCurve ReadChannel(int sliceStart, string channel)
         {
-            int index = (int)channel * 16 + offset;
-            byte value = key.Interpolation[index];
-            if (value > 127)
-                throw new ArgumentOutOfRangeException($"bones[{recordIndex}].interpolation[{index}]", value,
-                    $"VMD bone frame {key.Frame}, {channel}.{coordinate} must be in [0, 127].");
-            return value / 127f;
+            float ReadControl(int offset, string coordinate)
+            {
+                int index = sliceStart + offset;
+                byte value = key.Interpolation[index];
+                if (value > 127)
+                    throw new ArgumentOutOfRangeException($"bones[{recordIndex}].interpolation[{index}]", value,
+                        $"VMD bone frame {key.Frame}, {channel}.{coordinate} must be in [0, 127].");
+                return value / 127f;
+            }
+
+            return new(ReadControl(0, "x1"), ReadControl(4, "y1"),
+                ReadControl(8, "x2"), ReadControl(12, "y2"));
         }
 
-        BezierCurve ReadChannel(BoneInterpolationChannel channel) => new(
-            ReadControl(channel, 0, "x1"), ReadControl(channel, 4, "y1"),
-            ReadControl(channel, 8, "x2"), ReadControl(channel, 12, "y2"));
-
-        return new(ReadChannel(BoneInterpolationChannel.X), ReadChannel(BoneInterpolationChannel.Y),
-            ReadChannel(BoneInterpolationChannel.Z), ReadChannel(BoneInterpolationChannel.Rotation));
+        return new(ReadChannel(0, nameof(BoneCurves.X)), ReadChannel(16, nameof(BoneCurves.Y)),
+            ReadChannel(32, nameof(BoneCurves.Z)), ReadChannel(48, nameof(BoneCurves.Rotation)));
     }
 }

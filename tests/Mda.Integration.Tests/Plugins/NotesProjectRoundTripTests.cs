@@ -39,7 +39,7 @@ public sealed partial class NotesProjectRoundTripTests : IDisposable
     }
 
     // Seed a native package without importing effects or starting a renderer.
-    private static string CreateProject(string root, string extension, CancellationToken token)
+    private static string CreateProject(string root, string extension, CancellationToken token, PmaSaveOptions? options = null)
     {
         string model = Path.Combine(root, "actor.pmx");
         var template = EditorClassicToonPackageTests.Model();
@@ -55,8 +55,8 @@ public sealed partial class NotesProjectRoundTripTests : IDisposable
             [new(item.Id, actor, motion.Motion, PhysicsEnabled: false, Asset: motion)],
             EditorProjectWorkspace.CreatePhysicsProvider(), new ProjectSettings { Width = 1280 }, cancellationToken: token);
         string path = Path.Combine(root, "empty" + extension);
-        if (extension == ".pma") PmaProjectStore.Save(path, scene, cancellationToken: token);
-        else D3D9ClassicProjectStore.Save(path, scene, cancellationToken: token);
+        if (extension == ".pma") PmaProjectStore.Save(path, scene, options, token);
+        else D3D9ClassicProjectStore.Save(path, scene, options, token);
         return path;
     }
 
@@ -193,7 +193,7 @@ public sealed partial class NotesProjectRoundTripTests : IDisposable
         Assert.Null(await workspace.PluginStorageBackend.ReadAdditionalResourceAsync(Resource, Token));
     }
 
-    private static EditorProjectWorkspace Workspace(string root, string extension)
+    private static EditorProjectWorkspace Workspace(string root, string extension, Yukiori.ViewOutput.IClassicCompatRuntimeFactory? factory = null)
     {
         string cache = Directory.CreateDirectory(Path.Combine(root, Guid.NewGuid().ToString("N"))).FullName;
         if (extension == ".pma") return new() { PackageCacheDirectory = cache };
@@ -206,6 +206,7 @@ public sealed partial class NotesProjectRoundTripTests : IDisposable
         }
         var runtime = new EditorCompatibilityRuntimeSource(Identity("Mda.D3D9.Compatibility.dll"),
             Identity("d3dx9_43.dll"), Identity("d3dcompiler_43.dll"));
+        if (factory is not null) return new(new EditorClassicRenderEngine(runtime, cache, compatFactory: factory)) { PackageCacheDirectory = cache };
         foreach (string path in new[] { runtime.NativeLibraryPath, runtime.D3dxLibraryPath, runtime.CompilerLibraryPath })
             File.Delete(path);
         return new(new EditorClassicRenderEngine(runtime, cache)) { PackageCacheDirectory = cache };

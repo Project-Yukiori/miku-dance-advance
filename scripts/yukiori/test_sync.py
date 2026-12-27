@@ -19,7 +19,7 @@ class Projection(unittest.TestCase):
         if remove:
             del blobs[remove], files[remove]
         if sync.selected(path):
-            blobs[path] = "f" * 40
+            blobs[path] = sync.git(self.repo, "hash-object", "--stdin", data=value).decode().strip()
             files[path] = value
         with patch.object(sync, "read_source", return_value=(paths, blobs, files)):
             return sync.project(self.repo, "a" * 40, "12")

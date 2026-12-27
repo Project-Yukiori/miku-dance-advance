@@ -523,6 +523,94 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
         Dispatcher.UIThread.RunJobs();
     }
 
+    [Fact]
+    public async Task BoneKeyHistoryKeepsModernBindingButStillInvalidatesTemporalHistory() => await session.Dispatch(() =>
+    {
+        var (window, shell, viewport, actor) = CreateEditor();
+        try
+        {
+            var workspace = shell.Workspace;
+            var project = workspace.Session;
+            Assert.Same(EditorModernRenderEngine.Instance, workspace.RenderEngine);
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            shell.Animation.PositionX = 2m;
+            Dispatcher.UIThread.RunJobs();
+            object Field(string name) => typeof(EditorViewportHost).GetField(name,
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(viewport)!;
+            var binding = Field("renderBinding");
+            long revision = (long)Field("revision"), generation = (long)Field("historyGeneration");
+            long content = shell.ContentRevision, bindings = shell.RenderBindingRevision;
+            shell.Animation.RegisterKeyframeCommand.Execute(null);
+            Check(true, false);
+            Assert.True(workspace.SetGuessMaterialRoles(false));
+            Check(true, true);
+            shell.UndoCommand.Execute(null);
+            Check(true, true);
+            shell.UndoCommand.Execute(null);
+            Check(false, false);
+            shell.RedoCommand.Execute(null);
+            Check(true, false);
+            shell.RedoCommand.Execute(null);
+            Check(true, true);
+            long pluginRevision = workspace.PluginRenderRevision;
+            workspace.SetStyleGlobalParameters("test.style", new("test.style", "global"));
+            Check(true, false);
+            Assert.True(workspace.PluginRenderRevision > pluginRevision);
+            Assert.Equal(workspace.PluginRenderRevision, ((EditorModernPluginRenderState)Field("pluginRenderState")).Revision);
+            var second = AddActor(shell, "second", new VmdMotion { ModelName = "second", BoneKeyframes = [new() { BoneName = "root" }] });
+            Check(true, true);
+            workspace.RemoveModel(second);
+            Check(true, true);
+
+            void Check(bool registered, bool reset)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(project, workspace.Session);
+                Assert.False(viewport.HasChildWindow);
+                Assert.True(shell.ContentRevision > content);
+                Assert.True((long)Field("historyGeneration") > generation);
+                Assert.Equal(reset, shell.RenderBindingRevision != bindings);
+                Assert.Equal(reset, !ReferenceEquals(binding, Field("renderBinding")));
+                Assert.Equal(reset, revision != (long)Field("revision"));
+                var keys = workspace.Motions.Single(item => item.ObjectId == actor).Motion.BoneKeyframes;
+                Assert.Equal(registered, keys.Any(key => key.Frame == 7 && key.BoneName == "root" && key.Translation.X == 2));
+                content = shell.ContentRevision;
+                bindings = shell.RenderBindingRevision;
+                binding = Field("renderBinding");
+                revision = (long)Field("revision");
+                generation = (long)Field("historyGeneration");
+            }
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
+    [Fact]
+    public async Task ModernReusesBindingsAcrossActorTrackChanges() => await session.Dispatch(() =>
+    {
+        using var shell = new EditorShellViewModel();
+        var id = AddActor(shell, "tracks", new VmdMotion { ModelName = "tracks", BoneKeyframes = [new() { BoneName = "root" }] });
+        shell.RefreshWorkspace(id);
+        var workspace = shell.Workspace;
+        var project = workspace.Session;
+        foreach (var motion in new VmdMotion[]
+        {
+            new() { ModelName = "tracks", MorphKeyframes = [new() { MorphName = "smile", Frame = 8, Weight = .5f }] },
+            new() { ModelName = "tracks", BoneKeyframes = [new() { BoneName = "hand", Frame = 12 }],
+                IkKeyframes = [new() { Frame = 3 }], CameraKeyframes = [new() { Frame = 4 }],
+                LightKeyframes = [new() { Frame = 5 }], SelfShadowKeyframes = [new() { Frame = 6 }] }
+        })
+        {
+            long content = shell.ContentRevision, bindings = shell.RenderBindingRevision;
+            workspace.CommitMotion(id, motion);
+            Assert.Same(project, workspace.Session);
+            Assert.True(shell.ContentRevision > content);
+            Assert.Equal(bindings, shell.RenderBindingRevision);
+        }
+        return true;
+    }, Token);
+
     private static (EditorWindow Window, EditorShellViewModel Shell, EditorViewportHost Viewport, Guid Actor) CreateEditor(int width = 1480, int height = 960)
     {
         var window = new EditorWindow(false) { Width = width, Height = height };

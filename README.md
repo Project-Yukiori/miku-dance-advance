@@ -47,6 +47,10 @@
 
 需要批量操作工程时，先看 [C# 无界面批处理](docs/development/command-batch.md)。已有命令宿主的应用可[接入 MCP](docs/development/mcp-command-host.md)。
 
+## 反馈与贡献
+
+报告普通问题或提交改动，请看[贡献指南](CONTRIBUTING.md)。怀疑存在漏洞时，先读[安全说明](SECURITY.md)，不要在公开讨论中发布复现细节。
+
 ## 特别鸣谢与开源许可
 
 特别鸣谢浅忆QanYi（[LyaQanYi (浅忆QanYi)](https://github.com/LyaQanYi)）为本项目提供技术支持。

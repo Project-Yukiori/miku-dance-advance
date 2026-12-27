@@ -26,6 +26,18 @@ $env:ModernCacheRoot = [IO.Path]::GetFullPath((Join-Path $PWD ("../.dev-cache/md
 
 未设置 `ModernCacheRoot` 时，默认位置是仓库上级的 `.dev-cache/modern-dotnet`。缓存包括 `packages`、`bin`、`obj` 和临时目录。并行构建不同检出时请各用一套，避免读到彼此的中间文件。
 
+### 构建进程与缓存
+
+仓库默认减少跨次构建的进程复用。这样可以减少前一次构建留下的进程状态对下一次的影响，代价是重复构建时可能需要重新启动编译器和构建进程。
+
+| 设置 | 作用 |
+|---|---|
+| [Directory.Build.props](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/Directory.Build.props) 中的 `UseSharedCompilation=false` | C# 编译任务不使用共享的 Roslyn 编译器服务器。 |
+| [scripts/dotnet.ps1](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/scripts/dotnet.ps1) 设置的 `DOTNET_CLI_USE_MSBUILD_SERVER=0` | .NET CLI 不使用持久运行的 MSBuild 服务器。 |
+| 同一脚本设置的 `MSBUILDDISABLENODEREUSE=1` | MSBuild 构建结束后不保留工作节点供后续构建复用。 |
+
+后两项是脚本在当前 PowerShell 进程中设置的环境变量，子进程会继承。在新终端直接运行 `dotnet` 不会自动执行该脚本。这些设置仍允许一次构建内并行工作，也不会清空磁盘缓存或强制重新编译未改动的项目。
+
 <a id="2-编译托管代码与示例插件"></a>
 
 ## 锁定还原、编译和测试
@@ -41,6 +53,20 @@ $env:ModernCacheRoot = [IO.Path]::GetFullPath((Join-Path $PWD ("../.dev-cache/md
 - 还原报错时，先核对工具版本、包源和锁定版本。不要为了通过还原改写锁文件。
 - 出现旧输出冲突时，保留失败日志，另选新缓存，从还原重新开始。
 - 测试显示没有匹配项时，检查项目、Release 输出和筛选表达式。单独测试上次编出的程序集不能证明当前源码可用。
+
+### 排查插件测试失败
+
+**宿主过早退出。** Windows 上的宿主退出测试用 `cmd.exe` 启动 `ping`，通过本机回环维持模拟宿主。如果测试在等待宿主退出前就失败，可在同一终端运行 `cmd.exe /c ping -n 1 127.0.0.1`。若提示找不到命令，检查该终端的 `PATH` 是否过长或缺少系统目录。可换用只包含必要工具和系统目录的终端环境复查，无需修改系统设置。
+
+**原生探针编译失败。** 部分插件测试会用 Zig、Clang 或 GCC 临时编译一个小型原生库。没有可用编译器时，这些用例会跳过。需要强制验证时，可在运行测试前将当前终端的 `$env:MDA_REQUIRE_NATIVE_PROBE` 设为 `'1'`，缺少编译器就会报告失败。要指定 Zig，可将 `$env:MDA_ZIG_EXE` 设为可信的 `zig.exe` 完整路径。
+
+若多个用例同时报告 `Native probe compiler timed out`，先看第一条编译错误。这些用例在同一测试进程中共用一次编译结果。保留日志，检查编译器路径和临时目录的写入权限，再用同一缓存单独复查该组。
+
+```powershell
+./scripts/dotnet.ps1 -DotNetArguments @('test','tests/Yukiori.Plugins.Tests/Yukiori.Plugins.Tests.csproj','-c','Release','--no-build','--no-restore','--filter','FullyQualifiedName~Yukiori.Plugins.Tests.PluginNativeUnmanagedLoadTests&Category!=Gpu')
+```
+
+复查后再运行上面的完整插件测试，分别记录首次和复查结果。
 
 <a id="4-编译原生组件与装配运行库"></a>
 

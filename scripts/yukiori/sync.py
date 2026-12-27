@@ -87,6 +87,7 @@ REQUIRED = NOTICES | ENGINE_NOTICES | set(TEMPLATES) | set(FIXTURES) | {
     "scripts/setup-dxc.ps1", "tools/dxc/manifest.json", "third_party/nuget-notices/manifest.json",
     "tests/Mda.Integration.Tests/Support/MdaWorkRoot.cs",
     "tests/Yukiori.Application.Tests/Fixtures/original-camera-main.json",
+    "tests/native/soft_input.cpp", "native/Mmd.Modern.Bullet.SoftBody/mmd_soft_input.h",
     "tests/native/soft_cluster_plane_probe.cpp", "tests/native/soft_shared_cluster_probe.cpp",
     "docs/development/plugins.md", "docs/development/background-video-decoding.md",
     *(f"examples/{n}/mda-plugin.json" for n in EXAMPLES),

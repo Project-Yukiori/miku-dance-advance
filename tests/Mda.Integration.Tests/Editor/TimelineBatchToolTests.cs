@@ -29,6 +29,110 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
     private static readonly string[] ToolNames = ["TimelineRangeStartInput", "TimelineRangeEndInput", "SelectTimelineRangeButton",
         "ClearTimelineSelectionButton", "CopyTimelineKeysButton", "PasteTimelineKeysButton", "DeleteTimelineKeysButton"];
 
+    [Theory]
+    [InlineData("paste")]
+    [InlineData("move")]
+    [InlineData("register")]
+    public async Task CommittedKeysStaySelectedWithoutNavigating(string operation) => await session.Dispatch(() =>
+    {
+        var (window, shell, viewport, actor) = CreateEditor();
+        try
+        {
+            var animation = shell.Animation;
+            var timeline = window.FindControl<EditorTimeline>("FrameTimeline")!;
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            Enter(window, "TimelineRangeStartInput", "10"); Enter(window, "TimelineRangeEndInput", "20");
+            Click(window, "SelectTimelineRangeButton");
+            Assert.Equal(3, animation.SelectedKeyframes.Count);
+            if (operation == "paste")
+            {
+                Click(window, "CopyTimelineKeysButton");
+                shell.CurrentFrame = 50;
+            }
+            else if (operation == "move") animation.MoveTargetFrame = 50;
+            else
+            {
+                animation.SelectBone(1);
+                animation.PositionX = 2m;
+                animation.SelectBone(0);
+            }
+            Dispatcher.UIThread.RunJobs();
+            int frame = shell.CurrentFrame;
+            bool guarded = false;
+            animation.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName != nameof(animation.IsBusy) || !animation.IsBusy) return;
+                var previous = animation.SelectedKeyframes.ToArray();
+                animation.SelectTrackKeys([]);
+                guarded = previous.Length != 0 && previous.SequenceEqual(animation.SelectedKeyframes);
+            };
+            if (operation == "paste") Click(window, "PasteTimelineKeysButton");
+            else if (operation == "move") animation.MoveKeyframesCommand.Execute(null);
+            else animation.RegisterKeyframeCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(guarded);
+            KeyframeAddress[] expected = operation == "register"
+                ? [KeyframeAddress.Bone("hand", 7)]
+                : [KeyframeAddress.Bone("root", 50), KeyframeAddress.Bone("hand", 55), KeyframeAddress.Morph("smile", 60)];
+            Assert.Equal(expected, animation.SelectedKeyframes);
+            Assert.Equal(expected, timeline.SelectedKeyframes);
+            Check(true);
+            shell.UndoCommand.Execute(null);
+            Check(false);
+            shell.RedoCommand.Execute(null);
+            Check(true);
+
+            void Check(bool applied)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(frame, shell.CurrentFrame);
+                Assert.Equal(frame, shell.Workspace.Session!.CurrentFrame);
+                Assert.Equal(0, animation.SelectedBoneIndex);
+                Assert.Equal(0, shell.Browser.SelectedBoneIndex);
+                Assert.False(viewport.HasChildWindow);
+                var motion = shell.Workspace.Motions.Single(value => value.ObjectId == actor).Motion;
+                if (operation == "register")
+                    Assert.Equal(applied, motion.BoneKeyframes.Any(key => key.BoneName == "hand" && key.Frame == 7));
+                else
+                {
+                    Assert.Equal(applied, motion.BoneKeyframes.Any(key => key.BoneName == "hand" && key.Frame == 55));
+                    Assert.Equal(applied, motion.MorphKeyframes.Any(key => key.MorphName == "smile" && key.Frame == 60));
+                    Assert.Equal(!applied || operation == "paste", motion.BoneKeyframes.Any(key => key.BoneName == "root" && key.Frame == 10));
+                }
+            }
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
+    [Fact]
+    public async Task PointerKeySelectionStillNavigatesToItsTrackAndFrame() => await session.Dispatch(() =>
+    {
+        var (window, shell, _, _) = CreateEditor();
+        try
+        {
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.CurrentFrame = 7;
+            var timeline = window.FindControl<EditorTimeline>("FrameTimeline")!;
+            shell.Animation.SetTimelineTrackMode(EditorTimelineTrackMode.AllTracks);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var key = KeyframeAddress.Bone("hand", 15);
+            int row = timeline.DisplayRows.Select((item, index) => (item, index)).First(pair => pair.item.ContainsChannel(key)).index;
+            var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            Point position = new(timeline.TrackHeaderWidth + (15 - timeline.FirstVisibleFrame) * timeline.PixelsPerFrame,
+                EditorTimeline.RulerHeight + (row - timeline.FirstVisibleTrack + .5) * EditorTimeline.TrackRowHeight);
+            PressTimeline(window, timeline, pointer, position);
+            ReleaseTimeline(window, timeline, pointer, position);
+            Assert.Equal(15, shell.CurrentFrame);
+            Assert.Equal(1, shell.Animation.SelectedBoneIndex);
+            Assert.Equal(key, Assert.Single(shell.Animation.SelectedKeyframes));
+        }
+        finally { Close(window, shell); }
+        return true;
+    }, Token);
+
     [Fact]
     public async Task TypedClosedRangeSelectsCurrentActorsKeysWithoutMovingPlayheadOrBone() => await session.Dispatch(() =>
     {

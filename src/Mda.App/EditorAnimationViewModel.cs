@@ -531,7 +531,7 @@ public sealed partial class EditorAnimationViewModel : INotifyPropertyChanged
                 RegistrationHistory?.Invoke(false);
             }
             finally { preservingRegisterDrafts = false; RegistrationHistory = null; }
-            if (objectId == actor) SelectedKeyframes = selection;
+            if (objectId == actor) SetSelectionWithoutNavigation(selection);
             SetStatus(success);
             return true;
         }

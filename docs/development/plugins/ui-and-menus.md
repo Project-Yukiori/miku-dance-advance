@@ -6,7 +6,7 @@ title: 命令、菜单与界面控件
 
 把[快速上手](quickstart.md)里自己写的 **查看宿主信息** 同时放进顶栏和骨骼右键菜单。两个入口调用同一个命令，只显示版本和选择摘要，不改工程。
 
-本页使用 Windows x64 主线源码版 `Mda.App.exe`、清单 API 3 和 `Yukiori.Plugins.Contracts` 4.0.0。按[构建指南](../build.md)准备 .NET SDK 10.0.102（latestPatch）。用预发行版 **v0.7.1-dev** 的读者请改看[API 2 手册](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。主线拒绝 API 1、2 及旧 Modern V1 画风。非画风 API 3 插件对旧契约引用 3.0.0.0 的例外不免除其他检查，详见[迁移与排错](migration-and-troubleshooting.md)。
+本页使用 Windows x64 主线源码版 `Mda.App.exe`、清单 API 3 和 `Yukiori.Plugins.Contracts` 4.0.0。按[构建指南](../build.md)准备 .NET SDK 10.0.102（latestPatch）。用预发行版 **v0.7.1-dev** 的读者请改看[API 2 手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。主线拒绝 API 1、2 及旧 Modern V1 画风。非画风 API 3 插件对旧契约引用 3.0.0.0 的例外不免除其他检查，详见[迁移与排错](migration-and-troubleshooting.md)。
 
 ## 给已有命令加两个入口
 
@@ -120,7 +120,7 @@ $zip
 
 ## 3. 双形态工具面板与 19 种声明式控件（`editor.panels`）
 
-要做常驻工具，声明 `editor.panels`，在 `StartAsync` 注册 `IPluginPanelProvider`，由 `GetPanels()` 返回面板定义。参考[注册示例](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/examples/Mda.ShowcasePlugin/ShowcasePlugin.cs)与[面板实现](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/examples/Mda.ShowcasePlugin/ShowcasePanelDefinition.cs)。该示例申请了多种权限，仅取需要的部分。
+要做常驻工具，声明 `editor.panels`，在 `StartAsync` 注册 `IPluginPanelProvider`，由 `GetPanels()` 返回面板定义。参考[注册示例](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/examples/Mda.ShowcasePlugin/ShowcasePlugin.cs)与[面板实现](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/examples/Mda.ShowcasePlugin/ShowcasePanelDefinition.cs)。该示例申请了多种权限，仅取需要的部分。
 
 ### 界面承载方式
 

@@ -25,7 +25,13 @@ if ($cachedArchive -and (Test-Path -LiteralPath $cachedArchive -PathType Leaf)) 
     }
 }
 if (-not $fromCache) {
-    $urls = @($pin.assetUrl)
+    # Keep the original pin as provenance; switch the mirror without changing the archive digest.
+    $mirrorBase = 'https://github.com/Project-Yukiori/miku-dance-advance/releases/download/'
+    $mirror = $pin.assetUrl -creplace '^https://github\.com/luochenYukitsune/miku-dance-advance/releases/download/', $mirrorBase
+    if (-not $mirror.StartsWith($mirrorBase, [StringComparison]::Ordinal)) {
+        throw 'Unexpected FFmpeg release mirror in the manifest.'
+    }
+    $urls = @($mirror)
     if ($pin.PSObject.Properties.Name -contains 'fallbackAssetUrl') { $urls += $pin.fallbackAssetUrl }
     $downloaded = $false
     for ($index = 0; $index -lt $urls.Count -and -not $downloaded; $index++) {

@@ -6,7 +6,7 @@ title: 快速上手与打包
 
 先用仓库里的 Hello 插件查看宿主版本。无需加载模型。跑通后，再用三个文件写自己的命令插件，再到[命令与菜单](ui-and-menus.md)把它挂到菜单。
 
-**先认版本。** 如果你安装了预发行版 **v0.7.1-dev**（`Mmd.Modern.App.exe`），请看[该版 API 2 手册](https://github.com/luochenYukitsune/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。下文面向 Windows x64 的**主线源码版** `Mda.App.exe`。按[构建指南](../build.md)准备 .NET SDK 10.0.102（允许 latestPatch）、项目依赖和同版宿主。契约随源码构建，下面无需另找 SDK 下载包。
+**先认版本。** 如果你安装了预发行版 **v0.7.1-dev**（`Mmd.Modern.App.exe`），请看[该版 API 2 手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。下文面向 Windows x64 的**主线源码版** `Mda.App.exe`。按[构建指南](../build.md)准备 .NET SDK 10.0.102（允许 latestPatch）、项目依赖和同版宿主。契约随源码构建，下面无需另找 SDK 下载包。
 
 ## 先跑一次插件信息
 
@@ -71,7 +71,7 @@ $zip
 
 `Private=false` 让插件使用宿主提供的契约类型，不随包再带一份 DLL。`GenerateDependencyFile` 生成建议随附的 `.deps.json`。最后的复制设置保证发布时带上清单。
 
-若对照[仓库中的 Hello 项目](https://github.com/luochenYukitsune/miku-dance-advance/blob/main/examples/Mda.HelloPlugin/Mda.HelloPlugin.csproj)，它在 `examples/Mda.HelloPlugin/`，从那里向上两级才是仓库根，所以用下面的项目引用替代整个 `Reference`。仓外示例保持上面的写法。
+若对照[仓库中的 Hello 项目](https://github.com/Project-Yukiori/miku-dance-advance/blob/main/examples/Mda.HelloPlugin/Mda.HelloPlugin.csproj)，它在 `examples/Mda.HelloPlugin/`，从那里向上两级才是仓库根，所以用下面的项目引用替代整个 `Reference`。仓外示例保持上面的写法。
 
 ```xml
 <ProjectReference Include="../../src/Yukiori.Plugins.Contracts/Yukiori.Plugins.Contracts.csproj"

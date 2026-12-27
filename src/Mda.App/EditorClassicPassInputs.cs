@@ -50,9 +50,10 @@ internal sealed class EditorClassicPassInputs
                 throw new InvalidDataException("Classic outline controls require the exact authored model identity.");
             float? width = null;
             bool additiveBlend = false;
-            if (controls is not null)
+            // Actors added after import have no template entry. Keep their source outline and normal blend.
+            if (controls is not null && controls.ModelIndices.TryGetValue(item.Id, out byte index))
             {
-                if (!controls.ModelIndices.TryGetValue(item.Id, out byte index) || !pmmModels!.TryGetValue(index, out var pmm))
+                if (!pmmModels!.TryGetValue(index, out var pmm))
                     throw new InvalidDataException("Classic PMM outline controls do not cover the live model identity.");
                 width = document!.Version == 1 ? 1 : pmm.EdgeWidth;
                 additiveBlend = pmm.BlendEnabled;

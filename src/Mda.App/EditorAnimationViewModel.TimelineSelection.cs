@@ -46,9 +46,6 @@ public sealed partial class EditorAnimationViewModel
     public string TimelineFooterSummary => SelectedKeyframes.Count == 0 ? KeyframeSummary : TimelineSelectionSummary;
     public string TimelineRangeValidationMessage => timelineRangeValidationKey is { } key ? Text(key) : string.Empty;
 
-    /// <summary>The timeline's two-way selection echo must not turn a view-only range operation into navigation.</summary>
-    internal bool IsUpdatingTimelineSelectionWithoutNavigation { get; private set; }
-
     private bool CanSelectTimelineRange => HasActor && !IsBusy && CanMutateProject?.Invoke() != false;
 
     private void SelectTimelineRange()
@@ -73,13 +70,8 @@ public sealed partial class EditorAnimationViewModel
                 .Select(frame => new KeyframeAddress(track.Kind, track.Name, frame)))
             .OrderBy(address => address.Frame).ThenBy(address => address.Kind)
             .ThenBy(address => address.Name, StringComparer.Ordinal).ToArray();
-        IsUpdatingTimelineSelectionWithoutNavigation = true;
-        try
-        {
-            SetTimelineTrackMode(EditorTimelineTrackMode.AllTracks);
-            SelectedKeyframes = selection;
-        }
-        finally { IsUpdatingTimelineSelectionWithoutNavigation = false; }
+        SetTimelineTrackMode(EditorTimelineTrackMode.AllTracks);
+        SelectedKeyframes = selection;
         SetTimelineRangeValidation(selection.Length == 0 ? "Mda.Text.TimelineBatch.RangeEmpty" : null);
     }
 
@@ -88,9 +80,7 @@ public sealed partial class EditorAnimationViewModel
     internal void SelectTrackKeys(IReadOnlyList<KeyframeAddress> keys)
     {
         if (!CanSelectTimelineRange) return;
-        IsUpdatingTimelineSelectionWithoutNavigation = true;
-        try { SelectedKeyframes = keys; }
-        finally { IsUpdatingTimelineSelectionWithoutNavigation = false; }
+        SelectedKeyframes = keys;
         SetTimelineRangeValidation(null);
     }
 

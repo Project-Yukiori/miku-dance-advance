@@ -115,7 +115,7 @@ public sealed class EditorInterpolationViewModel : INotifyPropertyChanged
     public bool HasChanges => Channels.Any(c => c.HasChanges);
     public string SelectionSummary => IsCamera ? EditorLocalization.Format("已选择 {0} 个相机关键帧", cameraFrames.Count)
         : EditorLocalization.Format("已选择 {0} 个骨骼关键帧", selection.Count);
-    public string SegmentDescription => EditorLocalization.Text(IsCamera ? "相机曲线控制从所选帧到下一关键帧的运动。" : "骨骼曲线控制从前一关键帧到所选帧的运动。");
+    public string SegmentDescription => EditorLocalization.Text(IsCamera ? "Mda.Text.319d9b509f33" : "骨骼曲线控制从前一关键帧到所选帧的运动。");
     public EditorInterpolationChannelViewModel SelectedChannel
     {
         get => selectedChannel;

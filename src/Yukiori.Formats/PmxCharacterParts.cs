@@ -241,7 +241,6 @@ internal static class PmxCharacterParts
                 (float)(head / Count), (float)(eye / Count), (float)(hair / Count),
                 (float)((leg + foot) / Count), (float)near / Count,
                 (float)(chain / Count), (float)(ornament / Count), close, nearBlink, farSpeech);
-            Evidence Result(CharacterMaterialPart part, MaterialSemanticRole role) => stats with { Part = part, Role = role };
             if (material.Name is null or { Length: > 1024 } || material.EnglishName is { Length: > 1024 }) return stats;
             var texture = (uint)material.TextureIndex < (uint)textures.Count ? textures[material.TextureIndex] : "";
             if (texture is null or { Length: > 1024 }) return stats;
@@ -254,6 +253,12 @@ internal static class PmxCharacterParts
             Evidence AlphaDependent(CharacterMaterialPart part, MaterialSemanticRole opaqueRole) =>
                 stats with { Part = part, Role = opaqueRole, FollowAlpha = true };
             bool generic = named == MaterialSemanticRole.Body;
+            // Geometry can refine an opaque label, but it must not suppress the
+            // existing transparent priority of anonymous draws and eye surrounds.
+            Evidence Result(CharacterMaterialPart part, MaterialSemanticRole role) =>
+                MaterialSemanticClassifier.Guess(material.Name, isTransparent: true) == MaterialSemanticRole.Translucent
+                    ? AlphaDependent(part, role)
+                    : stats with { Part = part, Role = role };
 
             // Majority support prevents a small shared seam from naming a whole draw.
             if (eye > Count / 2d && near > Count / 2d && (generic || named == MaterialSemanticRole.Eye))
@@ -306,11 +311,11 @@ internal static class PmxCharacterParts
                 bool bare = material.Name is "体" or "體" || stem.Contains("裸足", StringComparison.Ordinal)
                     || stem.Contains("barefoot", StringComparison.OrdinalIgnoreCase);
                 var region = foot > Count / 8d ? CharacterMaterialPart.Foot : CharacterMaterialPart.Leg;
-                if (bare && region == CharacterMaterialPart.Foot && generic)
-                    return Result(region, MaterialSemanticRole.Skin);
                 // Use the original sphere/toon pair both for generic body skin and for
                 // the clothing veto. A later fade-in cannot create an authored pair.
-                return AlphaDependent(region, roleHints.For(material) ?? named);
+                var opaque = bare && region == CharacterMaterialPart.Foot && generic
+                    ? MaterialSemanticRole.Skin : roleHints.For(material) ?? named;
+                return AlphaDependent(region, opaque);
             }
             if (upper > Count / 2d && generic)
                 return AlphaDependent(CharacterMaterialPart.UpperBody, roleHints.For(material) ?? named);

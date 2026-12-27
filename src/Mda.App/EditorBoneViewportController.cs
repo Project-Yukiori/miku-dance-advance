@@ -281,7 +281,9 @@ public sealed partial class EditorBoneViewportController
         ArgumentNullException.ThrowIfNull(camera); Synchronize();
         if (!enabled || !showBones || shell.IsBusy || HasPointerGesture || captured is not { } pose
             || width != pose.RenderFrame.Width || height != pose.RenderFrame.Height || width <= 0 || height <= 0
-            || pose.RenderFrame.SourceFrame != shell.CurrentFrame) return false;
+            // Playback presents a fractional time while edits belong to its integer frame.
+            || pose.RenderFrame.SourceFrame != pose.Session.CurrentFrame
+            || Math.Floor(pose.RenderFrame.SourceFrame) != pose.Frame) return false;
         var displayedCamera = pose.RenderFrame.ResolvedCamera ?? pose.RenderFrame.Camera?.CreateCamera()
             ?? pose.RenderFrame.Scene.Surface.Snapshot.Camera;
         if (camera != displayedCamera) { lastPick = null; requestRender(); return false; }

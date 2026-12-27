@@ -19,3 +19,9 @@ Third-party material retains its own copyright notices and license terms. The to
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for component versions, source locations, adaptations and further notices. NuGet dependencies are pinned in the project files and lock files; their own package licenses continue to apply.
 
 External GPL tools (such as FFmpeg, `GPL-3.0-or-later`) and optional proprietary SDK/runtime components (such as Microsoft Visual C++ runtime, Microsoft DXSDK D3DX, and vendor upscaling runtimes) retain their own original terms and are excluded from the project `MPL-2.0` license. Optional proprietary SDK/runtime components must be obtained separately under their applicable terms. Publishing source interfaces does not claim that every combination with such components may be redistributed under `MPL-2.0`. No proprietary SDK binary, FFmpeg executable or original MMD runtime is included in the public source snapshot. A future binary release must satisfy the obligations of the actual components it contains; a copyright notice alone does not substitute for corresponding source where required.
+
+## Optional credit
+
+If your app or game uses Yukiori, we’d love to see **Powered by Yukiori** on its About page, in its credits, or on its splash screen.
+
+**This credit is entirely voluntary.** Omitting it does not affect your rights to use, modify, or distribute Yukiori under the applicable licenses. This applies to open-source and proprietary projects, whether free or paid. Displaying the credit does not replace any required copyright notices, source availability information, or third-party notices.

@@ -51,13 +51,23 @@ public sealed class SceneTexture
     }
 }
 
+/// <summary>Rest-pose region backed by PMX geometry. Independent of shader ABI role identifiers.</summary>
+public enum CharacterMaterialPart
+{
+    Unknown, Face, Eye, EyeWhite, EyeDetail, Eyelid, Expression, BrowOrLash, Mouth, HeadOverlay, Hair, HeadAccessory, UpperBody, Leg, Foot
+}
+
 public sealed record SceneMaterial(string Name, int StartIndex, int IndexCount, Vector4 Diffuse,
     Vector3 Specular, Vector3 Ambient, float Shininess, int DiffuseTexture = -1, int ToonTexture = -1,
     Vector4? ToonUvTransform = null, float AlphaCutoff = 1f / 255)
 {
     /// <summary>Optional import-time inference for ambiguous material names. Explicit frame
-    /// roles, stage settings and specific material names take precedence.</summary>
+    /// roles and stage settings take precedence; geometry can disambiguate a name.</summary>
     public MaterialSemanticRole? InferredRole { get; init; }
+    public CharacterMaterialPart InferredPart { get; init; }
+
+    /// <summary>Use the current diffuse alpha for an inferred opaque role, including after a material morph.</summary>
+    public bool InferredRoleFollowsAlpha { get; init; }
 
     /// <summary>Nonnegative linear secondary radiance; the original raster surface has no general emission term.</summary>
     public Vector3 Emission { get; init; } = Vector3.Zero;

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "example.info",
+  "name": "Engine Info",
+  "version": "1.0.0",
+  "entryAssembly": "EngineInfo.dll",
+  "entryType": "EngineInfo.Info",
+  "apiVersion": 3,
+  "minimumHostVersion": "1.0.0",
+  "dependencies": [],
+  "capabilities": ["editor.commands"]
+}

@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-26T06:06:40.7163114Z",
+    "generatedAtUtc":  "2026-12-27T03:11:10.0757858Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -71,7 +71,7 @@
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
                      "toolProjectCount":  2,
-                     "supportingFileCount":  222
+                     "supportingFileCount":  223
                  },
     "projects":  [
                      {
@@ -30640,12 +30640,20 @@
                                 "sha256":  "a42cd2a6e9a9563adcb0253034d2d245f04f3fde3f25dc139ca1ca01e076d395"
                             },
                             {
+                                "path":  "scripts/test-verify.ps1",
+                                "project":  "Mda.App",
+                                "role":  "verification-only",
+                                "productModule":  "GUI",
+                                "bytes":  4201,
+                                "sha256":  "7d11cdc4896dd1c1e4cb952540e595f3f774a00b4a9b9da6699f467848dc4514"
+                            },
+                            {
                                 "path":  "scripts/update-source-index.ps1",
                                 "project":  "Mda.App",
                                 "role":  "product-support",
                                 "productModule":  "GUI",
-                                "bytes":  22456,
-                                "sha256":  "60112f0c5fb13f9bc31a82cb675c1b5bebd98068fb3bd85a8b19fac996d03bc9"
+                                "bytes":  22483,
+                                "sha256":  "27613d5b90976255f9fc671217230eb3677b427d6523ed58e2462ca9fa850fa9"
                             },
                             {
                                 "path":  "scripts/upscaling-manifest.ps1",
@@ -30660,8 +30668,8 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  2839,
-                                "sha256":  "bdbc29bfc72376f13159757c9ece9ad7d9f75be32426a50c59cc2704eefdf9de"
+                                "bytes":  4010,
+                                "sha256":  "6efab4fbd61382322f0c3457778a8d91bf8092d851bf7a4e61a70cf8599d575b"
                             },
                             {
                                 "path":  "scripts/verify-bundled-plugins.ps1",

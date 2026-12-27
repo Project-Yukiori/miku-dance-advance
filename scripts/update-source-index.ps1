@@ -81,7 +81,7 @@ try {
     )
     $guiVerification = @(
         'scripts/test-development-notices.ps1', 'scripts/test-distribution-notices.ps1', 'scripts/test-installer-transfer.ps1',
-        'scripts/test-ci-publish-release.py', 'scripts/test-ffmpeg-materials.py',
+        'scripts/test-ci-publish-release.py', 'scripts/test-ffmpeg-materials.py', 'scripts/test-verify.ps1',
         'scripts/sdk/test_deployment_isolation.py',
         'scripts/audit/s04-symlink-probe/s04_symlink_probe.py', 'scripts/audit/s04-symlink-probe/test_s04_probe.py'
     ) + @(Get-RepoFiles -Roots @('scripts/probes')) +

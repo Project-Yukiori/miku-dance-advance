@@ -350,7 +350,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         ReviewVersionsAsync(conflict: true, repair: false, interrupted: false, damageAncestor: true);
 
     private async Task ReviewVersionsAsync(bool conflict, bool repair, bool interrupted, bool damageAncestor) =>
-        await dispatcher.Dispatch(async () =>
+        await Headless.Dispatch(async () =>
     {
         using var files = new Fixture();
         using var shell = new EditorShellViewModel();

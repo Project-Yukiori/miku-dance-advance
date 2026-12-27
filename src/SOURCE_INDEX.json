@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-27T05:24:43.4374548Z",
+    "generatedAtUtc":  "2026-12-27T05:53:13.5630702Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -71,7 +71,7 @@
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
                      "toolProjectCount":  2,
-                     "supportingFileCount":  222
+                     "supportingFileCount":  224
                  },
     "projects":  [
                      {
@@ -16113,8 +16113,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  96992,
-                      "sha256":  "7622bbf673533f5bb5f25a1edfb83f9829810fe182140d38120d1499bdaa68f6",
+                      "bytes":  97169,
+                      "sha256":  "5dba854349105086e96f75096afef9245c3ebcb11ff43f70d579e729a5268543",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16129,8 +16129,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  16217,
-                      "sha256":  "ec35d88be1f231e03009d3aa79eed764667cd9d4850acb28706144c03381d22d",
+                      "bytes":  16205,
+                      "sha256":  "9af91d01b942d688617232568de4ab447a7589b6364c7049bff758027de47259",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16145,8 +16145,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  26994,
-                      "sha256":  "5dd8b14dae6ba2937fa77ffee00c98b385a492adbd5aa88e7034273f3cd118b9",
+                      "bytes":  26992,
+                      "sha256":  "1b3792aac26cfc54f4156e335594eb9fb962d9e421431e709148447bb64e79c8",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16161,8 +16161,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  44354,
-                      "sha256":  "82089da79a099c459e71693f7b67abdb9a93740a844203329db1d7b0129ce89f",
+                      "bytes":  44794,
+                      "sha256":  "42a63e58da1a0bb440e0b2cbd0e5ded49d6bdb434e8c773700c86a3d118e0b13",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16177,8 +16177,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  23901,
-                      "sha256":  "6975333f6a2cd4fd6ddc32b59c9d4a9f3d871f5f1ba8e0ffc81885f216c96e5e",
+                      "bytes":  23893,
+                      "sha256":  "a6982c9bd864a9a86085c3dd59a67d254d024110709c766f6fc1826d5de7ec74",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16193,8 +16193,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  8304,
-                      "sha256":  "20eee3bee43dbfcc7f065155eb3b3210921ef8822eaf06098b0f80c83cf7fc7a",
+                      "bytes":  8313,
+                      "sha256":  "643ba527fdb53be16a2757168231e3cd844fd70c189b585a0bc5137d0ffd0027",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16209,8 +16209,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  29280,
-                      "sha256":  "f3c2b861a443d5bb2032b7e25000b4afc70e1c0b2c7e557aafdee1f4ed1fdcd3",
+                      "bytes":  29525,
+                      "sha256":  "7d3de3676c4fdd983b83547510d9f63a267464a69ff2b1dfb2a30ca544892dd9",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -20529,8 +20529,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  20411,
-                      "sha256":  "329b222bb3cbd7cbce1285bedfbe91b9b47b219490574ff15c14b8605114a1db",
+                      "bytes":  21427,
+                      "sha256":  "57a1ea812b8705ea50ebced96de17657620d41b4ef84e0e1a8870f9c8bb02d97",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -30494,16 +30494,16 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  31531,
-                                "sha256":  "09331b061e8db9592cea786fe1e0230dd8ccfad1c624c5904572df4aeff141ee"
+                                "bytes":  31581,
+                                "sha256":  "bd51b802d482f1d3aa40fdd34d6345b2ce891f9b9dcd64dff20ee6683832a6b0"
                             },
                             {
                                 "path":  "scripts/probes/EditorLoadingExperienceProbe.cs",
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  51545,
-                                "sha256":  "d00c10531a44ef9fad52e323bbc215a1105a46a4eef1617d5662c1be07e3f6f1"
+                                "bytes":  52150,
+                                "sha256":  "4e1c0461cd65d0bbd42ac6242ee559371fd776c7803ec22fa137a7496aa683b4"
                             },
                             {
                                 "path":  "scripts/probes/EditorOptionalRuntimeProbe.cs",
@@ -30542,8 +30542,8 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  47883,
-                                "sha256":  "6db5d47b40d95489e9aee326f03ef911aa0086e40ab306208dc29eb5287f77a4"
+                                "bytes":  48068,
+                                "sha256":  "990f72f28f3e07c85d854fe9cedfa56180d6dca88a1155645a4a55fb69e3b9bd"
                             },
                             {
                                 "path":  "scripts/probes/EditorStartupAnimationProbe.cs",
@@ -30566,8 +30566,8 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  15489,
-                                "sha256":  "54cc00ff5f502c259528a13d6d9786c6eb2049996ac06b2c891d02363f1b249e"
+                                "bytes":  15784,
+                                "sha256":  "b59a5e323d82f7aace7ce015014a98873f4265dc38b8fcc65b0a4e4c56ae1c5b"
                             },
                             {
                                 "path":  "scripts/probes/EditorWorkbenchPolishProbe.cs",
@@ -30582,8 +30582,16 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  183691,
-                                "sha256":  "5543d615ca9c322f9090bd1f69ace3d3e0cae5386c95ebf49b72b532ed3dd0e6"
+                                "bytes":  184568,
+                                "sha256":  "9d8bd8cf97e3492d1210a33a43607f5be357f8cd7e138628e381c24b7c8b5082"
+                            },
+                            {
+                                "path":  "scripts/probes/new-editor-probe.ps1",
+                                "project":  "Mda.App",
+                                "role":  "verification-only",
+                                "productModule":  "GUI",
+                                "bytes":  1863,
+                                "sha256":  "18445dcc380e27010f82c83e66d5e5c3c13182feea4fff85ba2539da07cebbf9"
                             },
                             {
                                 "path":  "scripts/run-app.ps1",
@@ -30714,12 +30722,20 @@
                                 "sha256":  "a42cd2a6e9a9563adcb0253034d2d245f04f3fde3f25dc139ca1ca01e076d395"
                             },
                             {
+                                "path":  "scripts/test-verify.ps1",
+                                "project":  "Mda.App",
+                                "role":  "verification-only",
+                                "productModule":  "GUI",
+                                "bytes":  4584,
+                                "sha256":  "e1cb63cd019fd9dc38f65c82ea8153422c43343a55f1fdfbed82602393a035ab"
+                            },
+                            {
                                 "path":  "scripts/update-source-index.ps1",
                                 "project":  "Mda.App",
                                 "role":  "product-support",
                                 "productModule":  "GUI",
-                                "bytes":  22456,
-                                "sha256":  "60112f0c5fb13f9bc31a82cb675c1b5bebd98068fb3bd85a8b19fac996d03bc9"
+                                "bytes":  22483,
+                                "sha256":  "27613d5b90976255f9fc671217230eb3677b427d6523ed58e2462ca9fa850fa9"
                             },
                             {
                                 "path":  "scripts/upscaling-manifest.ps1",
@@ -30734,8 +30750,8 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  2839,
-                                "sha256":  "bdbc29bfc72376f13159757c9ece9ad7d9f75be32426a50c59cc2704eefdf9de"
+                                "bytes":  4083,
+                                "sha256":  "43b04fbc4a34d1f210ac705d2ab685753ae9dedeaa5330f2208c08b70fee2ec2"
                             },
                             {
                                 "path":  "scripts/verify-bundled-plugins.ps1",
@@ -30766,16 +30782,16 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  1611,
-                                "sha256":  "8e866cd918977147b82856244e3085c3f2b2052410af48ee5cc90cb7eb0630de"
+                                "bytes":  926,
+                                "sha256":  "f9d7a70044501429f56d90d5dca4844803d6291014d4f78f448de57553a6d15d"
                             },
                             {
                                 "path":  "scripts/verify-editor-textures.ps1",
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  2403,
-                                "sha256":  "05db8f3980a6e84c4c874227e3dbf32e97c201839541c86920272c2867552e58"
+                                "bytes":  1152,
+                                "sha256":  "097ec162acb7e6d320f1d56bfef0ae7c9ad7ffc23344cb1b26b04f1bc5070e6b"
                             },
                             {
                                 "path":  "scripts/verify-editor-workflow.ps1",

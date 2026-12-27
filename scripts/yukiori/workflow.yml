@@ -42,6 +42,14 @@ jobs:
           Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/sharpziplib/1.4.2/sharpziplib.1.4.2.nupkg -OutFile $dep
           python -I -B -X utf8 "$env:RUNNER_TEMP/kit/standalone.py" "$env:RUNNER_TEMP/demo" $dep
 
+      - name: Build engine, bridges and independent host, then run non-device tests
+        shell: pwsh
+        run: |
+          $zigRoot = "$env:RUNNER_TEMP/zig"
+          python -m pip install --disable-pip-version-check --target $zigRoot ziglang==0.16.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B -X utf8 "$env:RUNNER_TEMP/kit/build.py" "$env:RUNNER_TEMP/engine" --zig "$zigRoot/ziglang/zig.exe" --test
+
   sync:
     needs: verify
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')

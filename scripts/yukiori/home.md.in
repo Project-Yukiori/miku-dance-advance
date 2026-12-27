@@ -11,16 +11,16 @@
     $env:ModernCacheRoot = Join-Path (Split-Path -Parent $PWD.Path) 'yukiori-build'
     python -I -B -X utf8 build.py $env:ModernCacheRoot --zig (Get-Command zig.exe).Source --test
 
-[构建脚本](build.py) 从源码编译刚体、软体和 MikkTSpace 桥，再锁定还原并构建 [Yukiori.slnx](Yukiori.slnx) 的 14 个库、测试工程和插件样例，另建[最小宿主](examples/EngineHost/README.md)。修改 src 后可重复同一命令重建。只要托管库时，在新的输出目录省去 --zig 和 --test。离线还原可加 --config 指向含有全部锁定依赖的 NuGet 配置。
+[构建脚本](scripts/yukiori/engine/build.py) 从源码编译刚体、软体和 MikkTSpace 桥，再锁定还原并构建 [Yukiori.slnx](scripts/yukiori/engine/Yukiori.slnx) 的 14 个库、测试工程和插件样例，另建[最小宿主](scripts/yukiori/engine/examples/EngineHost/README.md)。修改 src 后可重复同一命令重建。只要托管库时，在新的输出目录省去 --zig 和 --test。离线还原可加 --config 指向含有全部锁定依赖的 NuGet 配置。
 
 | 想做的事 | 推荐入口 |
 | --- | --- |
 | 读模型、动作、驱动场景 | [Core](src/Yukiori.Core/README.md)、[Formats](src/Yukiori.Formats/README.md)、[Animation](src/Yukiori.Animation/README.md)、[Application](src/Yukiori.Application/README.md) |
-| 选择物理后端 | [Physics](src/Yukiori.Physics/README.md)、[Bepu](src/Yukiori.Physics.Bepu/README.md)、[Bullet](src/Yukiori.Physics.Bullet/README.md) 与 Physics.Runtime，见 [Ball.cs](examples/EngineHost/Ball.cs) |
-| 接入自定义插件 | Plugins.Contracts 与 Plugins，见 [Info](examples/EngineHost/Info/Info.cs) 和[插件文档](docs/development/plugins.md) |
+| 选择物理后端 | [Physics](src/Yukiori.Physics/README.md)、[Bepu](src/Yukiori.Physics.Bepu/README.md)、[Bullet](src/Yukiori.Physics.Bullet/README.md) 与 Physics.Runtime，见 [Ball.cs](scripts/yukiori/engine/examples/EngineHost/Ball.cs) |
+| 接入自定义插件 | Plugins.Contracts 与 Plugins，见 [Info](scripts/yukiori/engine/examples/EngineHost/Info/Info.cs) 和[插件文档](docs/development/plugins.md) |
 | 改着色器、生成画面、输出视频 | [Rendering.D3D12](src/Yukiori.Rendering.D3D12/README.md)、[ViewOutput](src/Yukiori.ViewOutput/README.md)、[ViewOutput.D3D12](src/Yukiori.ViewOutput.D3D12/README.md)、[ViewOutput.FFmpeg](src/Yukiori.ViewOutput.FFmpeg/README.md) |
 
---test 会执行动画、Bepu、插件和五个测试工程。有 --zig 时还运行 Bullet。插件原生测试需要编译器。渲染和视频另按[实帧检查](examples/EngineHost/README.md)运行，检查五帧像素、编码、解码和失败时的文件保护。请给检查脚本传入构建目录下 bin/EngineHost/Release/net10.0/EngineHost.dll。测试工程中需要外部素材或编解码器的用例在缺少输入时可能跳过，跳过不证明该能力可用。
+--test 会执行动画、Bepu、插件和五个测试工程。有 --zig 时还运行 Bullet。插件原生测试需要编译器。渲染和视频另按[实帧检查](scripts/yukiori/engine/examples/EngineHost/README.md)运行，检查五帧像素、编码、解码和失败时的文件保护。请给检查脚本传入构建目录下 bin/EngineHost/Release/net10.0/EngineHost.dll。测试工程中需要外部素材或编解码器的用例在缺少输入时可能跳过，跳过不证明该能力可用。
 
 硬件渲染需要 D3D12 和 [DXC](tools/dxc/README.md)，可按 [manifest](tools/dxc/manifest.json) 从上游获取对应版本并校验。FFmpeg 与 FFprobe 需从 [FFmpeg](https://ffmpeg.org/download.html) 获取带 libx264 的可信版本。可选超分运行时请按供应商许可另行获取，缺失时选原生分辨率。没有 GPU 或编码器仍可单独验证动画、物理和插件。仓库不附送第三方运行时、用户模型、MDA 编辑器或专属 Classic 后端。插件文档中由编辑器提供的菜单和面板需自己的宿主接入。
 
@@ -40,6 +40,8 @@ demo-run 必须尚不存在。脚本离线锁定还原和构建五个库，将�
 [最小调用](scripts/sdk/sample/Quickstart.cs) 用 PmxCharacterLoader.Load 借入 PMX、VMD 流。用 SampleAt 按绝对帧定位，用 Advance 同时传目标帧和经过的秒数。VMD 每秒 30 帧，从第 1 帧起推进 1/60 秒到 1.5 帧。[自制输入](scripts/sdk/sample/Fixtures.cs) 对应的根平移为 (3,0,0)，显隐为 false，纹理通道加量 X 为 0.625。完整检查见 [Cpu.cs](scripts/sdk/sample/Cpu.cs)。各实例串行驱动，先释放角色，再由调用方释放流。暂停、换片、失败和释放后的状态见 [CharacterHost.cs](scripts/sdk/sample/CharacterHost.cs)。后者是宿主示例。自己的工程参考 [包引用](sample.csproj)，只使用 feed 还原，避免引用生产者输出。
 
 ## 自愿致谢
+
+可直接下载启动页同款透明标识，按背景选用[深色背景版](scripts/yukiori/engine/branding/powered-by-yukiori-dark.png)或[浅色背景版](scripts/yukiori/engine/branding/powered-by-yukiori-light.png)。[使用说明](scripts/yukiori/engine/branding/README.md)包含显示尺寸和跟随网页主题的示例。
 
 如果你的应用或游戏使用了 Yukiori，欢迎在「关于」页、制作人员名单或启动画面中写上 **Powered by Yukiori**。感谢你让更多人认识这个项目！
 

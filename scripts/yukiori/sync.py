@@ -49,6 +49,12 @@ NOTICES = {
 }
 TABLE = "src/Yukiori.Formats/Resources/cp932-duplicates.bin"
 BASE = "scripts/yukiori/"
+MARKS = {
+    "branding/powered-by-yukiori-dark.png":
+        "162507f3c4478ade877d369c060b4525b618b262d4e17b66768b3d992466d38f",
+    "branding/powered-by-yukiori-light.png":
+        "20088cc4976a83ed6465e1042234b45965d9533a833fefc8bebbc2c2932c0977",
+}
 CONTROL = {BASE + "sync.py": ".github/sync.py",
            BASE + "workflow.yml": ".github/workflows/sync.yml"}
 TEMPLATES = {**CONTROL, BASE + "home.md.in": "README.md",
@@ -68,6 +74,7 @@ ENGINE_NOTICES = {
     *("tools/dxc/licenses/LICENSE-" + n + ".txt" for n in ("LLVM", "MIT", "MS")),
 }
 REQUIRED = NOTICES | ENGINE_NOTICES | set(TEMPLATES) | set(FIXTURES) | {
+    BASE + "engine/branding/README.md", *(BASE + "engine/" + path for path in MARKS),
     "sdk/python/yukiori_commands/tests/vectors/canonical_json_vectors.json",
     "scripts/sdk/CONTRACT.md", BASE + "engine/Yukiori.slnx", BASE + "engine/build.py",
     *(BASE + "engine/examples/EngineHost/" + n for n in (
@@ -119,6 +126,8 @@ def selected(name):
     if name.startswith(SUPPORT):
         return name.endswith((".h", ".hlsl", ".txt", ".json", ".md", "/LICENSE",
                               "/AUTHORS", "/COPYING", "/LICENSE.MaterialDesignIcons"))
+    if name.startswith(BASE + "engine/examples/EngineHost/"):
+        return name.endswith((".cs", ".md", ".py"))
     if name.startswith("docs/development/plugins/"):
         return name.endswith(".md")
     root, _, rest = name.partition("/")
@@ -171,6 +180,9 @@ def audit(files):
             require(sha(data) == "01687ea895a61cd9ad8bb9a8e4c01272ca2503d0b6344c258b0d3b5f475749bb",
                     "review CP932 mapping and license")
             continue
+        if name in MARKS:
+            require(sha(data) == MARKS[name], "review branding asset: " + name)
+            continue
         if name in FIXTURES:
             require(sha(data) == FIXTURES[name], "review synthetic fixture: " + name)
             continue
@@ -205,6 +217,12 @@ def project(repo, commit, run):
         if link.startswith(("https://", "http://", "#")):
             return match[0]
         path = posixpath.normpath(posixpath.join(posixpath.dirname(name), link.split("#")[0]))
+        # Templates use upstream names so earlier sync clients can reach the
+        # control-change gate even when a new target directory is introduced.
+        if name == "README.md" and path.startswith(BASE + "engine/"):
+            local = path.removeprefix(BASE + "engine/")
+            require(local in files, "missing projected link: " + local)
+            return "](" + local + link[len(path):] + ")"
         if path in files or path == "SOURCE.json":
             return match[0]
         if path in paths:

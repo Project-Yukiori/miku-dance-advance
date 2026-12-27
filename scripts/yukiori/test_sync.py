@@ -45,10 +45,12 @@ class Projection(unittest.TestCase):
         self.assertEqual(set(record["dependencies"]), {Path(p).stem for p in libraries})
         for project in declared:
             self.assertIn(project, files)
-            self.assertIn(str(Path(project).with_name("packages.lock.json").as_posix()), files)
+            self.assertIn(Path(project).with_name("packages.lock.json").as_posix(), files)
         for name in upstream:
             if name.startswith("src/Yukiori."):
                 self.assertIn(name, files)
+        for link in ("build.py", "Yukiori.slnx", "examples/EngineHost/README.md"):
+            self.assertIn(f"]({link})".encode(), files["README.md"])
         for name in ("examples/EngineHost/Info/mda-plugin.json", "scripts/setup-dxc.ps1",
                      "native/Mmd.Modern.Mikktspace/upstream/mikktspace.c",
                      "native/Mmd.Modern.Bullet/mmd_bullet.cpp",
@@ -60,6 +62,20 @@ class Projection(unittest.TestCase):
                      "tests/Yukiori.Formats.Tests/Fixtures/other.pmx", "tools/dxc/dxc.exe"):
             self.assertNotIn(name, files)
             self.assertFalse(sync.selected(name))
+
+    def test_branding_is_a_closed_set(self):
+        directory = "scripts/yukiori/engine/branding/"
+        for name in ("other.png", "font.ttf", "powered-by-yukiori-dark.png.bak"):
+            self.assertFalse(sync.selected(directory + name))
+        self.assertFalse(sync.selected("src/Mda.App/Assets/powered-by-yukiori-light.png"))
+        marks = {path for path in self.original if path.endswith(".png")}
+        self.assertEqual(marks, {"branding/powered-by-yukiori-dark.png",
+                                 "branding/powered-by-yukiori-light.png"})
+        for path in marks:
+            self.assertIn(f"]({path})".encode(), self.original["README.md"])
+            self.assertTrue(self.original[path].startswith(b"\x89PNG\r\n\x1a\n"))
+            with self.assertRaisesRegex(ValueError, "branding"):
+                sync.audit({path: self.original[path] + b"x"})
 
     def test_review_new_inputs(self):
         for path in sync.FIXTURES:

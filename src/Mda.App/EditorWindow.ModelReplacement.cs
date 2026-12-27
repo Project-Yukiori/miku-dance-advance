@@ -31,7 +31,7 @@ public partial class EditorWindow
         await ExecuteAsync(Text("Mda.Text.Context.ReplaceModel.Preparing"), async token =>
         {
             _ = shell.Workspace.Session ?? throw new InvalidOperationException(Text("请先载入模型。"));
-            var asset = await Task.Run(() => EditorProjectWorkspace.LoadModelAssetWithLimits(path, _preferences.PmxMaxBytes, token), token);
+            var asset = await Task.Run(() => EditorProjectWorkspace.LoadModelAssetWithLimits(path, _preferences, token), token);
             if (shell.Workspace.RenderEngine is EditorClassicRenderEngine classic)
                 asset = await Task.Run(() => classic.PrepareModelAsset(asset, path, token), token);
             preparedAsset = asset;

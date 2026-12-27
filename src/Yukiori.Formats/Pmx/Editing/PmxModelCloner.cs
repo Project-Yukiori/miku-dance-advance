@@ -65,19 +65,7 @@ public static class PmxModelCloner
     public static PmxHeader CloneHeader(PmxHeader header)
     {
         ArgumentNullException.ThrowIfNull(header);
-        return new PmxHeader
-        {
-            Version = header.Version,
-            HeaderDataSize = header.HeaderDataSize,
-            TextEncoding = header.TextEncoding,
-            AdditionalUvCount = header.AdditionalUvCount,
-            VertexIndexSize = header.VertexIndexSize,
-            TextureIndexSize = header.TextureIndexSize,
-            MaterialIndexSize = header.MaterialIndexSize,
-            BoneIndexSize = header.BoneIndexSize,
-            MorphIndexSize = header.MorphIndexSize,
-            RigidBodyIndexSize = header.RigidBodyIndexSize,
-        };
+        return header.CopyWithVersion(header.Version);
     }
 
     public static PmxVertex CloneVertex(PmxVertex vertex)

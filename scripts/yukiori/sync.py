@@ -240,6 +240,7 @@ def synchronize(args):
     require(git(".", "rev-parse", "HEAD").decode().strip() == head, "wrong checkout")
     record = json.loads(git(".", "show", head + ":SOURCE.json"))
     old = checked_sha(record["source"])
+    require(approved(old)[1] == record["run"], "wrong build run")
     repo = args.output.with_name("upstream.git")
     repo.mkdir()
     git(repo, "init", "--bare")
@@ -247,9 +248,7 @@ def synchronize(args):
     previous = project(repo, old, record["run"])
     verify_tree(".", head, previous)
     files = previous
-    if args.action == "check":
-        require(approved(old)[1] == record["run"], "wrong build run")
-    else:
+    if args.action != "check":
         require(os.environ["GITHUB_REF"] == "refs/heads/main" and remote_head() == head,
                 "stale target or wrong ref")
         commit, run = approved(os.environ.get("SOURCE_SHA", ""))

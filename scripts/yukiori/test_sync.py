@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Offline tests over the actual commit. No credentials or network required."""
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -74,6 +75,23 @@ class Projection(unittest.TestCase):
                     sync.verify_tree(".", self.head, files)
         with patch.object(sync, "objects", return_value=good):
             sync.verify_tree(".", self.head, files)
+
+    def test_prior_run_before_selection(self):
+        wrong = sync.project(self.repo, self.head, "999")
+        self.assertEqual({k for k in wrong if wrong[k] != self.original[k]},
+                         {"README.md", "SOURCE.json"})
+        for action in ("check", "prepare", "publish"):
+            for requested in (self.head, "a" * 40):
+                with (
+                    self.subTest(action=action, requested=requested),
+                    patch.object(sync, "os", environ=dict(GITHUB_SHA=self.head, SOURCE_SHA=requested,
+                                                          GITHUB_REPOSITORY="Project-Yukiori/Yukiori")),
+                    patch.object(sync, "git", side_effect=[self.head.encode(), wrong["SOURCE.json"]]),
+                    patch.object(sync, "approved", return_value=(self.head, "11")) as approve,
+                    self.assertRaisesRegex(ValueError, "wrong build run"),
+                ):
+                    sync.synchronize(SimpleNamespace(action=action))
+                approve.assert_called_once_with(self.head)
 
     def test_provenance(self):
         run = dict(head_sha=self.head, head_branch="main", event="push", id=11,

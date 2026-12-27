@@ -10,6 +10,12 @@
   <ItemGroup><ProjectReference Include="../Yukiori.Core/Yukiori.Core.csproj" /></ItemGroup>
   <ItemGroup><PackageReference Include="SharpZipLib" Version="1.4.2" /></ItemGroup>
   <ItemGroup><None Update="LICENSE.*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="Resources/cp932-duplicates.bin" LogicalName="Yukiori.Formats.cp932-duplicates.bin" /></ItemGroup>
+  <ItemGroup>
+    <Compile Remove="LegacyAnsiEncoding.cs" />
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.TypeForwardedToAttribute">
+      <_Parameter1>typeof(Yukiori.Formats.LegacyAnsiEncoding)</_Parameter1>
+      <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
+    </AssemblyAttribute>
+  </ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Mda.Rendering.D3D9.Compatibility.Tests" /></ItemGroup>
 </Project>

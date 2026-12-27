@@ -511,6 +511,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             (Vector3 Center, Vector3 Forward, Vector3 Right)>(faceMatsByGroup.Count);
         foreach (var (groupKey, groupMats) in faceMatsByGroup)
         {
+            PreferMainFace(groupMats, scene, frame.Materials, surfaceStyles, pluginDraws);
             faceBasisByGroup[groupKey] = faceMatsByGroup.Count == 1
                 ? GetCachedFaceBasisWorld(scene, groupMats)
                 : ComputeFaceBasisWorld(scene, groupMats);
@@ -1304,6 +1305,39 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         if (isHair) semFlags |= ModernV2SemanticFlags.IsHair;
         if (isFace || isFacialDetail) semFlags |= ModernV2SemanticFlags.IsFaceOrEye;
         return semFlags;
+    }
+
+    // A mouth, expression sheet or eyelid needs facial shading, but should not drag
+    // the head basis around during animation. Never discard an authored selection.
+    internal static void PreferMainFace(List<int> group, SceneSnapshot scene,
+        IReadOnlyList<OriginalFrameMaterialFlags> flags, D3D12SurfaceStyleMap? styles,
+        ModernV2PluginMaterialDrawData?[]? plugins)
+    {
+        if (group.Count < 2) return;
+        bool ActiveFace(int index)
+        {
+            var mat = scene.Materials[index];
+            return flags[index].SurfaceEnabled && mat.IndexCount > 0 && mat.Diffuse.W > 0 &&
+                mat.InferredPart == CharacterMaterialPart.Face;
+        }
+
+        bool hasMain = false;
+        foreach (int i in group)
+        {
+            if (plugins?[i] is not null || HasExplicitUserRole(flags[i], styles, i) ||
+                styles is not null && ((uint)i >= (uint)styles.StyleIds.Count || !styles.IsDefaultStyle(i)))
+                return;
+            hasMain |= ActiveFace(i);
+        }
+        if (!hasMain) return;
+
+        int kept = 0;
+        for (int j = 0; j < group.Count; j++)
+        {
+            int i = group[j];
+            if (ActiveFace(i)) group[kept++] = i;
+        }
+        group.RemoveRange(kept, group.Count - kept);
     }
 
     internal static bool IsStageFlagged(OriginalFrameMaterialFlags flags)

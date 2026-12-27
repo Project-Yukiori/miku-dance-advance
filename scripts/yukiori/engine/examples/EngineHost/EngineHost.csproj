@@ -1,0 +1,26 @@
+<!--
+  Copyright (c) 2026 luochen Yukitsune.
+  SPDX-License-Identifier: MPL-2.0
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Info/**/*.cs" />
+    <ProjectReference Include="Info/EngineInfo.csproj" ReferenceOutputAssembly="false" OutputItemType="InfoAssembly" />
+    <ProjectReference Include="../../src/Yukiori.Physics.Runtime/Yukiori.Physics.Runtime.csproj" />
+    <ProjectReference Include="../../src/Yukiori.ViewOutput.D3D12/Yukiori.ViewOutput.D3D12.csproj" />
+    <ProjectReference Include="../../src/Yukiori.ViewOutput.FFmpeg/Yukiori.ViewOutput.FFmpeg.csproj" />
+    <ProjectReference Include="../../src/Yukiori.Plugins/Yukiori.Plugins.csproj" />
+    <None Update="Info/mda-plugin.json" TargetPath="plugins/Info/mda-plugin.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="StageInfo" AfterTargets="Build">
+    <Copy SourceFiles="@(InfoAssembly)" DestinationFolder="$(TargetDir)plugins/Info" />
+  </Target>
+</Project>

@@ -511,8 +511,80 @@ public sealed class EditorViewportPipelineTests(EditorViewportPipelineSession fi
         finally { await Cleanup(f, first, repeatedFailure, recovered); }
     }
 
+    [Theory]
+    [InlineData(100, 80, 100, 80)]
+    [InlineData(4096, 2160, 4096, 2160)]
+    [InlineData(5120, 2880, 4096, 2304)]
+    [InlineData(7680, 4320, 4096, 2304)]
+    [InlineData(2880, 5120, 2304, 4096)]
+    public async Task ClientSizeFitsPreviewAtInitializationAndAfterResize(int width, int height, int expectedWidth, int expectedHeight)
+    {
+        var size = (width, height);
+        var renderer = new FakeRenderer();
+        renderer.ReleaseAll();
+        var requests = Channel.CreateUnbounded<ViewRenderRequest>();
+        var f = await Create(request =>
+        {
+            requests.Writer.TryWrite(request);
+            renderer.Capabilities.Validate(request, capture: false);
+            return renderer;
+        }, captureSize: () => size);
+        try
+        {
+            var request = await Next(requests);
+            Assert.Equal((expectedWidth, expectedHeight), (request.Width, request.Height));
+            var initial = await Next(renderer.Frames);
+            Assert.Equal((expectedWidth, expectedHeight), (initial.Width, initial.Height));
+            await Next(f.Callbacks);
+
+            await Resize((800, 600), (800, 600));
+            await Resize((7680, 4320), (4096, 2304));
+            await Resize((640, 480), (640, 480));
+            Assert.False(requests.Reader.TryRead(out _));
+            Assert.False(f.Errors.Reader.TryRead(out _));
+        }
+        finally { await Cleanup(f, renderer); }
+
+        async Task Resize((int, int) client, (int, int) expected)
+        {
+            await Ui(() => { size = client; f.Host.RequestRender(); return true; });
+            var frame = await Next(renderer.Frames);
+            Assert.Equal(expected, (frame.Width, frame.Height));
+            Assert.Equal(expected, await Next(renderer.Resizes));
+            await Next(f.Callbacks);
+        }
+    }
+
+    [Fact]
+    public async Task ShrinkingClientDoesNotClearAnUnsupportedRendererFailure()
+    {
+        var size = (5120, 2880);
+        int calls = 0;
+        var f = await Create(request =>
+        {
+            Interlocked.Increment(ref calls);
+            Assert.Equal((4096, 2304), (request.Width, request.Height));
+            throw new NotSupportedException("Unavailable presentation mode");
+        }, captureSize: () => size);
+        try
+        {
+            var failure = Assert.IsType<NotSupportedException>(await Next(f.Errors));
+            Assert.Equal("Unavailable presentation mode", failure.Message);
+            await Ui(() =>
+            {
+                size = (100, 80);
+                f.Host.RequestRender();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(f.Host.HasRendererError);
+                Assert.Equal(2, Volatile.Read(ref calls));
+                return true;
+            });
+        }
+        finally { await Cleanup(f); }
+    }
+
     private async Task<Fixture> Create(Func<ViewRenderRequest, IEditorViewportRenderer> factory,
-        Action<EditorViewportHost>? configure = null) => await Ui(() =>
+        Action<EditorViewportHost>? configure = null, Func<(int, int)>? captureSize = null) => await Ui(() =>
     {
         var camera = new SceneCamera(new(0, 1, -3), Vector3.Zero, Vector3.UnitY, 4, .1f, 100);
         var layout = new SceneCompositionEditor();
@@ -526,7 +598,7 @@ public sealed class EditorViewportPipelineTests(EditorViewportPipelineSession fi
         layout.Add("triangle", "triangle.pmx", ModelRole.Character, new OriginalFrameScene(new(mesh, [new(new(.5f))]),
             outline, new(Vector4.Zero, Matrix4x4.Identity, new(0, 0, 10), 30, 1)));
         var project = new SceneProjectSession(layout, new(), [], new StarMcBodyViewProfileTests.NoPhysics(), cancellationToken: Token);
-        var host = new EditorViewportHost(() => (100, 80), factory);
+        var host = new EditorViewportHost(captureSize ?? (() => (100, 80)), factory);
         var f = new Fixture(host, project, Token);
         host.SnapshotProvider = requests => { f.Captures++; return project.CaptureRenderSnapshot(requests); };
         host.FramePresented += value => f.Callbacks.Writer.TryWrite(value);
@@ -611,7 +683,12 @@ public sealed class EditorViewportPipelineTests(EditorViewportPipelineSession fi
             cancellationToken.ThrowIfCancellationRequested();
             await PresentAsync(frame, cancellationToken).ConfigureAwait(false);
         }
-        public ValueTask ResizeAsync(int width, int height, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+        public Channel<(int, int)> Resizes { get; } = Channel.CreateUnbounded<(int, int)>();
+        public ValueTask ResizeAsync(int width, int height, CancellationToken cancellationToken = default)
+        {
+            Resizes.Writer.TryWrite((width, height));
+            return ValueTask.CompletedTask;
+        }
         public ValueTask UpdateQualityAsync(ViewQualityOptions quality, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
         public ValueTask DisposeAsync() { Interlocked.Increment(ref disposals); return ValueTask.CompletedTask; }
         public void Fail(int index) => gates[index].TrySetException(new InvalidOperationException("present failure"));

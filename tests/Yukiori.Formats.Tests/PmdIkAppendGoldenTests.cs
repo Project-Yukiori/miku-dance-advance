@@ -16,6 +16,65 @@ public sealed class PmdIkAppendGoldenTests
     private const float PoseTolerance = 1e-5f;
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void ZeroTailIsNotADisplayLinkToTheRoot(byte type)
+    {
+        var source = MinimalPmd([new("root", -1, Vector3.Zero),
+            new("end", 0, Vector3.UnitY) { Type = type, TailIndex = 0 }], []);
+        var bytes = PmdWriter.ToBytes(source);
+        var parsed = PmdReader.Read(new MemoryStream(bytes));
+        var end = PmdPmxAdapter.Convert(parsed).Bones[1];
+        Assert.False(end.Flags.HasFlag(PmxBoneFlags.TargetShowMode));
+        Assert.Equal(-1, end.LinkBoneIndex);
+        Assert.Equal(0, parsed.Bones[1].TailIndex);
+        Assert.Equal(bytes, PmdWriter.ToBytes(parsed));
+    }
+
+    [Fact]
+    public void TwistNeedsAnExplicitTailButRotationInheritanceCanUseBoneZero()
+    {
+        var source = MinimalPmd([new("root", -1, Vector3.Zero),
+            new("twist", 0, Vector3.UnitX) { Type = 8, TailIndex = 0 },
+            new("end", 1, Vector3.UnitX + Vector3.UnitY)], []);
+        Assert.Throws<InvalidDataException>(() => PmdPmxAdapter.Convert(source));
+        source.Bones[1] = source.Bones[1] with { TailIndex = 2 };
+        var twist = PmdPmxAdapter.Convert(source).Bones[1];
+        Assert.Equal(Vector3.UnitY, twist.FixedAxis);
+        Assert.Equal(2, twist.LinkBoneIndex);
+        source.Bones[1] = source.Bones[1] with { Type = 5, IkParent = 0 };
+        var grant = PmdPmxAdapter.Convert(source).Bones[1];
+        Assert.Equal(0, grant.AppendBoneIndex);
+        Assert.Equal(2, grant.LinkBoneIndex);
+    }
+
+    [Theory]
+    [InlineData(-32768)]
+    [InlineData(-100)]
+    [InlineData(-50)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(50)]
+    [InlineData(32767)]
+    public void TypeNinePreservesRawBitsAndUsesSignedPercentage(int percent)
+    {
+        ushort bits = unchecked((ushort)percent);
+        var source = MinimalPmd([new("root", -1, Vector3.Zero),
+            new("grant", 0, Vector3.UnitX) { Type = 9, TailIndex = 0, IkParent = bits }], []);
+        var bytes = PmdWriter.ToBytes(source);
+        var parsed = PmdReader.Read(new MemoryStream(bytes));
+        var converted = PmdPmxAdapter.Convert(parsed);
+        var grant = PmxReader.Read(new MemoryStream(PmxWriter.ToBytes(converted))).Bones[1];
+        Assert.Equal(bits, parsed.Bones[1].IkParent);
+        Assert.Equal(bytes, PmdWriter.ToBytes(parsed));
+        Assert.Equal(-1, grant.LinkBoneIndex);
+        Assert.Equal(0, grant.AppendBoneIndex);
+        Assert.Equal(percent * .01f, grant.AppendWeight);
+    }
+
+    [Theory]
     [InlineData(true, 5, 100)]
     [InlineData(false, 5, 100)]
     [InlineData(true, 9, 100)]

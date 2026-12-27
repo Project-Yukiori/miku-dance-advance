@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-27T04:27:07.3196810Z",
+    "generatedAtUtc":  "2026-12-27T04:58:42.0850240Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -58,15 +58,15 @@
                      "cache":  "../.dev-cache"
                  },
     "coverage":  {
-                     "expectedCsharpAndProjectFiles":  2068,
-                     "indexedCsharpAndProjectFiles":  2068,
+                     "expectedCsharpAndProjectFiles":  2069,
+                     "indexedCsharpAndProjectFiles":  2069,
                      "missing":  [
 
                                  ],
                      "extra":  [
 
                                ],
-                     "srcCsharpAndProjectFiles":  1000,
+                     "srcCsharpAndProjectFiles":  1001,
                      "testCsharpAndProjectFiles":  1049,
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
@@ -181,7 +181,7 @@
                                                    ],
                          "purpose":  "角色/工程会话、格式到动画/物理适配、外亲与光源编辑事务",
                          "status":  "partial-implementation; evidence-is-scoped",
-                         "sourceAndProjectFileCount":  203,
+                         "sourceAndProjectFileCount":  204,
                          "projectReferences":  [
                                                    "src/Yukiori.Core/Yukiori.Core.csproj",
                                                    "src/Yukiori.Formats/Yukiori.Formats.csproj",
@@ -3054,8 +3054,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  39322,
-                      "sha256":  "718249b48a39fbfd022e6ed1b5afe6bc299f1b709ca5655264fe9cbbcb079cfe",
+                      "bytes":  38565,
+                      "sha256":  "b4ced2133a0477588a64735f41a50a80960ae5b17a9e3c35df431356886d9e9f",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -7382,6 +7382,19 @@
                       "kind":  "csharp",
                       "bytes":  3539,
                       "sha256":  "92822f1a780f867cb4009ca8370d6c0606ff8634b11d36cb00ce4b8edabab0e9",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
+                      "path":  "src/Yukiori.Application/PmmMediaImport.cs",
+                      "project":  "Yukiori.Application",
+                      "role":  "product",
+                      "productModule":  "MMD核心",
+                      "relatedProductModules":  [
+                                                    "MMD核心"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  4606,
+                      "sha256":  "711fbc03f25f3b6020de36c5ab3f01511b40a7f01fe14addf5741d7405fc43f8",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -14545,8 +14558,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  111003,
-                      "sha256":  "f9bcdb8a8539b00ce6be8503d0c652098ff0192cc694c29ba2d6b5dbef5b7c29",
+                      "bytes":  111032,
+                      "sha256":  "cfc5bb72143564c2bd4a5a90fe9730a1fe65ad7a0b8f6f23a1982a582004e40f",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16113,8 +16126,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  96992,
-                      "sha256":  "7622bbf673533f5bb5f25a1edfb83f9829810fe182140d38120d1499bdaa68f6",
+                      "bytes":  98562,
+                      "sha256":  "93bf4e999491ff28cace5363f2fa4d95b29e50f4584776c549443786cc674091",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {

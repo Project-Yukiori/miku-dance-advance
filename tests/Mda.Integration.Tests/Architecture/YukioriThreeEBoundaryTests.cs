@@ -270,6 +270,7 @@ public sealed class YukioriThreeEBoundaryTests
         "PluginAssetInterchangeConverters.cs",
         "PmmAssetPathResolver.cs",
         "PmmEditedMotionExporter.cs",
+        "PmmMediaImport.cs",
         "PmmModelRoleSelection.cs",
         "PmmNameResolver.cs",
         "PmmProjectImport.cs",

@@ -365,6 +365,9 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData(SceneMediaKind.Audio, "secret.txt")]
     [InlineData(SceneMediaKind.Video, "secrets.json")]
     [InlineData(SceneMediaKind.BackgroundImage, "private.key")]
+    [InlineData(SceneMediaKind.Audio, "wrong.wav")]
+    [InlineData(SceneMediaKind.Video, "wrong.avi")]
+    [InlineData(SceneMediaKind.BackgroundImage, "wrong.bmp")]
     public async Task CreatePmmCandidateRejectsDisallowedMediaFilesEndToEnd(SceneMediaKind kind, string fileName)
         => await dispatcher.Dispatch(() =>
         {
@@ -377,7 +380,8 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
             }, Token);
             string pmmPath = files.Path("media.pmm");
             EditorProjectInterchange.ExportPmm(pmmPath, workspace.Session, token: Token);
-            File.WriteAllText(files.Path(fileName), "not a media file");
+            const string contents = "not a media file";
+            File.WriteAllText(files.Path(fileName), contents);
 
             PmmDocument original;
             using (var input = File.OpenRead(pmmPath))
@@ -420,7 +424,9 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
                 AccessoryNames = original.AccessoryNames, Accessories = original.Accessories, CurrentFrame = original.CurrentFrame,
                 Settings = updatedSettings, Gravity = original.Gravity, SelfShadow = original.SelfShadow, UnknownTail = original.UnknownTail
             };
-            File.WriteAllBytes(pmmPath, PmmWriter.ToBytes(modified));
+            var sourceBytes = PmmWriter.ToBytes(modified);
+            File.WriteAllBytes(pmmPath, sourceBytes);
+            var session = workspace.Session;
 
             var plan = EditorProjectInterchange.PreparePmm(pmmPath, token: Token)
                 .ConfirmRoles(new Dictionary<int, ModelPurpose> { [0] = new(ModelRole.Prop) });
@@ -430,8 +436,36 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
                 workspace.PhysicsProviderFactory(),
                 token: Token));
             Assert.Equal(EditorLocalization.Format("Mda.Text.Pmm.UnsupportedMediaType", fileName), error.Message);
+            Assert.Same(session, workspace.Session);
+            Assert.Equal(sourceBytes, File.ReadAllBytes(pmmPath));
+            Assert.Equal(contents, File.ReadAllText(files.Path(fileName)));
             return true;
         }, Token);
+
+    [Fact]
+    public void PmmMediaPreservesMatchingPayloadsAndRejectsMismatchedContainers()
+    {
+        using var files = new Fixture();
+        byte[] wave = SyntheticCreatorCorpus.CreateDeterministicWav(0.05);
+        byte[] bitmap = EditorClassicToonPackageTests.Bitmap();
+        Check(SceneMediaKind.Audio, "sound.WAV", wave, bitmap);
+        Check(SceneMediaKind.BackgroundImage, "image.bmp", bitmap, wave);
+
+        string video = files.Path("video.avi");
+        File.WriteAllBytes(video, wave);
+        Assert.Null(PmmMediaImport.LoadIfSupported(SceneMediaKind.Video, video, Token));
+
+        void Check(SceneMediaKind kind, string name, byte[] expected, byte[] other)
+        {
+            string path = files.Path(name);
+            File.WriteAllBytes(path, expected);
+            var asset = PmmMediaImport.LoadIfSupported(kind, path, Token);
+            Assert.NotNull(asset);
+            File.WriteAllBytes(path, other);
+            Assert.Null(PmmMediaImport.LoadIfSupported(kind, path, Token));
+            Assert.Equal(expected, asset.CopyBytes());
+        }
+    }
 
     private static string[] ReadPackageFiles(string packagePath)
     {
@@ -468,7 +502,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     [InlineData(SceneMediaKind.BackgroundImage, "private.key", false)]
     public void PmmMediaAllowlistAcceptsOnlyMatchingMediaExtensions(SceneMediaKind kind, string fileName, bool expected)
     {
-        Assert.Equal(expected, EditorProjectInterchange.IsAllowedMedia(kind, fileName));
+        Assert.Equal(expected, PmmMediaImport.SupportsPath(kind, fileName));
     }
 
     [Fact]

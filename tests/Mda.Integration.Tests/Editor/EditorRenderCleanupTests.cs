@@ -5,10 +5,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System.Numerics;
+using System.Reflection;
+using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Threading;
 using Mda.App;
 using Yukiori.Application;
 using Yukiori.Core;
+using Yukiori.Plugins.Contracts;
 using Yukiori.ViewOutput;
 using Xunit;
 
@@ -19,6 +23,96 @@ public sealed class EditorRenderCleanupTests : IAsyncDisposable
 {
     private readonly HeadlessUnitTestSession session = HeadlessTestHost.Start(QualityLoadingAppBuilder.BuildAvaloniaApp);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WindowCloseIsolatesViewportAndStartupFailuresAndLeavesTheRendererRetryable(bool failStartupCancellation)
+        => await session.Dispatch(async () =>
+        {
+            using var shell = new EditorShellViewModel();
+            var window = new EditorWindow(false) { DataContext = shell };
+            var viewport = window.FindControl<EditorViewportHost>("SceneViewport")!;
+            viewport.IsVisible = false;
+            window.Show();
+            var renderer = new ViewportRenderer { DisposeFailures = 1 };
+            var field = typeof(EditorViewportHost).GetField("renderer", Hidden)!;
+            Assert.Null(field.GetValue(viewport));
+            field.SetValue(viewport, renderer);
+            using var startup = new CancellationTokenSource();
+            bool cancelled = false;
+            if (failStartupCancellation)
+            {
+                startup.Token.Register(() =>
+                {
+                    cancelled = true;
+                    throw new IOException("startup cancellation failed");
+                });
+                typeof(EditorWindow).GetField("_startupPreviewMigrationProbeCts", Hidden)!.SetValue(window, startup);
+            }
+            var escaped = new List<Exception>();
+            void Capture(object? sender, DispatcherUnhandledExceptionEventArgs args)
+            {
+                escaped.Add(args.Exception);
+                args.Handled = true;
+            }
+            Dispatcher.UIThread.UnhandledException += Capture;
+            try
+            {
+                window.Close();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.Empty(escaped);
+                Assert.Equal(failStartupCancellation, cancelled);
+                Assert.Equal(1, renderer.Disposals);
+                Assert.Throws<ObjectDisposedException>(shell.Workspace.New);
+                viewport.Dispose();
+                viewport.Dispose();
+                Assert.Equal(2, renderer.Disposals);
+            }
+            finally
+            {
+                Dispatcher.UIThread.UnhandledException -= Capture;
+                renderer.DisposeFailures = 0; // Teardown must not mask an earlier assertion failure.
+                viewport.Dispose();
+            }
+            return true;
+        }, Token);
+
+    [Fact]
+    public async Task RepeatedCloseCannotBypassPendingPluginShutdown()
+        => await session.Dispatch(async () =>
+        {
+            using var files = new Fixture();
+            using var shell = new EditorShellViewModel();
+            var window = new EditorWindow(false) { DataContext = shell };
+            window.FindControl<EditorViewportHost>("SceneViewport")!.IsVisible = false;
+            await using var host = new EditorPluginService(files.PathFor("empty"), files.PathFor("enabled.json"),
+                new PluginHostInfo(new Version(0, 2, 0), 3, "en"), workspace: shell.Workspace);
+            window.AttachPlugins(host);
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Closed += (_, _) => closed.TrySetResult();
+            window.Show();
+
+            // Hold the lifecycle gate after the window drops its Plugins reference.
+            var gate = (SemaphoreSlim)typeof(EditorPluginService).GetField("gate", Hidden)!.GetValue(host)!;
+            await gate.WaitAsync(Token);
+            bool closedEarly;
+            try
+            {
+                window.Close();
+                Assert.Null(window.Plugins);
+                Assert.True(window.IsVisible);
+                window.Close();
+                closedEarly = closed.Task.IsCompleted;
+            }
+            finally { gate.Release(); }
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            Assert.False(closedEarly);
+            Assert.Throws<ObjectDisposedException>(shell.Workspace.New);
+            return true;
+        }, Token);
+
+    private const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Instance;
 
     [Fact]
     public async Task ViewportRetainsFailedInitializationCleanupUntilTheSameOwnerCanBeReleased()
@@ -321,6 +415,7 @@ public sealed class EditorRenderCleanupTests : IAsyncDisposable
     {
         private readonly string directory = Path.Combine(Path.GetTempPath(), "mda-render-cleanup-" + Guid.NewGuid().ToString("N"));
         internal Fixture() => Directory.CreateDirectory(directory);
+        internal string PathFor(string name) => Path.Combine(directory, name);
         internal EditorProjectWorkspace Workspace(TestEngine engine)
         {
             var workspace = new EditorProjectWorkspace(engine);

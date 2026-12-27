@@ -71,17 +71,7 @@ public partial class EditorWindow : Window
         EnsureTopBarMenuHooks();
         InitializeRecovery();
         DataContextChanged += (_, _) => AttachShell(DataContext as EditorShellViewModel);
-        Closed += async (_, _) =>
-        {
-            CancelStartupPreviewMigrationProbe();
-            FlushWorkspaceLayoutSave(captureCurrent: true);
-            var old = _shell;
-            AttachShell(null);
-            this.FindControl<EditorViewportHost>("SceneViewport")!.Dispose();
-            try { await ReleasePluginsAsync(); }
-            catch (Exception error) { System.Diagnostics.Trace.WriteLine(error); }
-            finally { old?.Dispose(); }
-        };
+        Closed += OnEditorClosed;
         Closing += CheckClosing;
         AddHandler(KeyDownEvent, OnEditorPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         KeyDown += OnEditorKeyDown;
@@ -101,6 +91,34 @@ public partial class EditorWindow : Window
             sceneInspectorView.CameraHelpersToggled += OnSceneInspectorHelpersToggled;
         }
         this.FindControl<EditorViewportHost>("SceneViewport")!.ContextClick += OpenViewportContextMenu;
+    }
+
+    private async void OnEditorClosed(object? sender, EventArgs args)
+    {
+        Closed -= OnEditorClosed;
+        var shell = _shell;
+        // Closed cannot be cancelled. A failed release must not strand unrelated owners.
+        RunCloseStep(DrainRecoveryOnClose);
+        RunCloseStep(CancelStartupPreviewMigrationProbe);
+        RunCloseStep(() => FlushWorkspaceLayoutSave(captureCurrent: true));
+        RunCloseStep(() => AttachShell(null));
+        RunCloseStep(() => this.FindControl<EditorViewportHost>("SceneViewport")!.Dispose());
+        try { await ReleasePluginsAsync(); }
+        catch (Exception error) { RecordCloseFailure(error); }
+        finally { if (shell is not null) RunCloseStep(shell.Dispose); }
+    }
+
+    private void RunCloseStep(Action release)
+    {
+        try { release(); }
+        catch (Exception error) { RecordCloseFailure(error); }
+    }
+
+    private void RecordCloseFailure(Exception error)
+    {
+        if (_persistPreferences) EditorFailureLog.Write("shutdown", error);
+        try { System.Diagnostics.Trace.WriteLine(error); }
+        catch (Exception) { /* A failing listener cannot interrupt shutdown. */ }
     }
 
     private void AttachShell(EditorShellViewModel? shell)

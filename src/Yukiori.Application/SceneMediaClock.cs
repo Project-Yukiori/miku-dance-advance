@@ -103,7 +103,12 @@ public sealed class SceneMediaClock
     public SceneMediaSample Sample(SceneMediaTrack track)
     {
         ArgumentNullException.ThrowIfNull(track); track.Validate();
-        BigInteger requested = seconds.Numerator * TimeSpan.TicksPerSecond / seconds.Denominator - track.OffsetTicks;
+        // Video PTS use nearest 100 ns, with ties rounded up. Check the signed offset before
+        // rounding so an instant just before a track starts cannot activate it early.
+        BigInteger requested = BigInteger.DivRem(seconds.Numerator * TimeSpan.TicksPerSecond,
+            seconds.Denominator, out var remainder) - track.OffsetTicks;
+        if (track.Kind == SceneMediaKind.Video && requested >= 0 && remainder * 2 >= seconds.Denominator)
+            requested++;
         if (requested > long.MaxValue) throw new OverflowException("Media time cannot be represented by the decoder's tick contract.");
         return new(track.Id, track.Kind, track.Asset.Sha256, track.Enabled && requested >= 0, requested < 0 ? 0 : (long)requested, IsPlaying);
     }

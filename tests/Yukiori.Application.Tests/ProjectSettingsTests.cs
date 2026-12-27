@@ -74,6 +74,39 @@ public sealed class ProjectSettingsTests : IDisposable
         clock.SeekOutputFrame(60);Assert.Equal(new OfflineFrameTime(3003,100),clock.SourceFrame);
         Assert.False(clock.Sample(track with {Enabled=false}).Active);
     }
+    [Theory]
+    [InlineData(30, 1, 1, 333333)]
+    [InlineData(30, 1, 2, 666667)]
+    [InlineData(30000, 1001, 1, 333667)]
+    [InlineData(256, 1, 1, 39063)] // 39062.5 ticks
+    public void VideoClockProjectsExactTimeOntoPresentationTicks(int numerator, int denominator, int index, long ticks)
+    {
+        var clock = new SceneMediaClock(new(numerator, denominator));
+        var video = new SceneMediaTrack(Guid.NewGuid(), SceneMediaKind.Video, SceneMediaAsset.FromBytes([1], "v.avi"), 0, true);
+        clock.SeekOutputFrame(index);
+        Assert.Equal(ticks, clock.Sample(video).MediaTicks);
+        clock.Play();
+        clock.Advance(TimeSpan.FromTicks(1));
+        Assert.Equal(ticks + 1, clock.Sample(video).MediaTicks);
+        Assert.Equal(ticks, clock.Sample(video with { OffsetTicks = 1 }).MediaTicks);
+        clock.SeekOutputFrame(index);
+        Assert.Equal(ticks + 1, clock.Sample(video with { OffsetTicks = -1 }).MediaTicks);
+    }
+
+    [Fact]
+    public void RoundingVideoDoesNotStartTracksEarlyOrChangeOtherClocks()
+    {
+        var clock = new SceneMediaClock(new(30));
+        clock.Seek(new(2, 1)); // 666666 + 2/3 ticks
+        var video = new SceneMediaTrack(Guid.NewGuid(), SceneMediaKind.Video, SceneMediaAsset.FromBytes([1], "v.avi"), 0, true);
+        Assert.False(clock.Sample(video with { OffsetTicks = 666667 }).Active);
+        Assert.False(clock.Sample(video with { Enabled = false }).Active);
+        Assert.Equal(666666, clock.Sample(video with { Kind = SceneMediaKind.Audio }).MediaTicks);
+        Assert.Equal(666666, clock.Sample(video with { Kind = SceneMediaKind.BackgroundImage }).MediaTicks);
+        Assert.Equal(long.MaxValue, clock.Sample(video with { OffsetTicks = 666667 - long.MaxValue }).MediaTicks);
+        Assert.Throws<OverflowException>(() => clock.Sample(video with { OffsetTicks = 666666 - long.MaxValue }));
+    }
+
     [Theory] [InlineData(-1)] [InlineData(0)] public void InvalidFpsIsRejected(int fps)
         => Assert.ThrowsAny<ArgumentException>(()=>new ProjectSettings{FpsNumerator=fps}.Validate());
     [Theory]

@@ -1109,8 +1109,19 @@ public sealed partial class EditorTimeline : TemplatedControl
 
     private Rect SelectionRectangle() => new(Math.Min(_gestureStart.X, _gesturePosition.X), Math.Min(_gestureStart.Y, _gesturePosition.Y),
         Math.Abs(_gestureStart.X - _gesturePosition.X), Math.Abs(_gestureStart.Y - _gesturePosition.Y));
-    private void SetSelection(IEnumerable<KeyframeAddress> selection) =>
-        SetCurrentValue(SelectedKeyframesProperty, Array.AsReadOnly(selection.Distinct().OrderBy(k => k.Frame).ThenBy(k => k.Kind).ThenBy(k => k.Name, StringComparer.Ordinal).ToArray()));
+    // A binding refresh (including pruning stale keys) also raises KeyframeSelectionChanged.
+    // Only a selection initiated here may navigate to the selected channel and frame.
+    private IReadOnlyList<KeyframeAddress>? interactionSelection;
+    internal bool IsInteractiveSelection => interactionSelection is not null && ReferenceEquals(SelectedKeyframes, interactionSelection);
+
+    private void SetSelection(IEnumerable<KeyframeAddress> selection)
+    {
+        var previous = interactionSelection;
+        interactionSelection = Array.AsReadOnly(selection.Distinct().OrderBy(k => k.Frame).ThenBy(k => k.Kind)
+            .ThenBy(k => k.Name, StringComparer.Ordinal).ToArray());
+        try { SetCurrentValue(SelectedKeyframesProperty, interactionSelection); }
+        finally { interactionSelection = previous; }
+    }
 
     private static bool SameTrackContents(IReadOnlyList<EditorTimelineTrack>? before, IReadOnlyList<EditorTimelineTrack> after)
     {

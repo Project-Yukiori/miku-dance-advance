@@ -13,6 +13,65 @@ namespace Yukiori.Formats.Tests;
 
 public sealed class PmdWriterTests
 {
+    [Theory]
+    [InlineData("name", 20)]
+    [InlineData("comment", 256)]
+    [InlineData("bones[0].name", 20)]
+    [InlineData("materials[0].texture", 20)]
+    public void FixedTextRejectsTruncationAndRetainsOnlyUnchangedAliases(string field, int width)
+    {
+        string marker = new('A', width);
+        var model = new PmdModel(field == "name" ? marker : "header", [], [],
+            [new(Vector4.One, default, default, 0, field.StartsWith("materials") ? marker : "image", 0, 0)],
+            [new(field.StartsWith("bones") ? marker : "bone", -1, default)], 0)
+        { Comment = field == "comment" ? marker : "" };
+        var bytes = PmdWriter.ToBytes(model);
+        int offset = bytes.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(marker));
+        Assert.True(offset >= 0);
+        bytes[offset + width - 1] = 0x82;
+        var error = Assert.Throws<InvalidDataException>(() => PmdReader.Read(new MemoryStream(bytes)));
+        Assert.Contains(field, error.Message);
+        Assert.IsType<System.Text.DecoderFallbackException>(error.InnerException);
+
+        bytes[offset + width - 2] = 0x87;
+        bytes[offset + width - 1] = 0x90;
+        var parsed = PmdReader.Read(new MemoryStream(bytes));
+        Assert.Equal(bytes, PmdWriter.ToBytes(parsed with { }));
+        var changed = parsed with
+        {
+            Name = "new", Comment = "new", Bones = [parsed.Bones[0] with { Name = "new" }],
+            Materials = [parsed.Materials[0] with { Texture = "new" }]
+        };
+        Assert.Equal("new"u8.ToArray(), PmdWriter.ToBytes(changed).AsSpan(offset, 3).ToArray());
+        bytes[offset] = 0;
+        bytes[offset + 1] = 0x82;
+        Assert.Equal(0, PmdWriter.ToBytes(PmdReader.Read(new MemoryStream(bytes)))[offset]);
+    }
+
+    [Fact]
+    public void OriginalSpellingsFollowBoneAndMaterialWhenReordered()
+    {
+        ModelMaterial material = new(Vector4.One, default, default, 0, "≒", 0, 0);
+        var model = new PmdModel("header", [], [], [material, material],
+            [new("≒", -1, default), new("≒", -1, default)], 0);
+        byte[] bytes = PmdWriter.ToBytes(model);
+        // Fixed layout with no geometry. Material records are 70 bytes, bones 39.
+        const int texture = 345, bone = 437;
+        foreach (int index in new[] { texture, bone })
+        {
+            Assert.Equal(new byte[] { 0x81, 0xe0 }, bytes.AsSpan(index, 2).ToArray());
+            bytes[index] = 0x87;
+            bytes[index + 1] = 0x90;
+        }
+        var read = PmdReader.Read(new MemoryStream(bytes));
+        var reordered = read with { Materials = [read.Materials[1], read.Materials[0]], Bones = [read.Bones[1], read.Bones[0]] };
+        var encoded = PmdWriter.ToBytes(reordered);
+        Assert.Equal(0x81, encoded[texture]);
+        Assert.Equal(0x87, encoded[texture + 70]);
+        Assert.Equal(0x81, encoded[bone]);
+        Assert.Equal(0x87, encoded[bone + 39]);
+    }
+
     [Fact]
     public void FullModelRetainsAllRepresentedFieldsAndUnknownTrailer()
     {

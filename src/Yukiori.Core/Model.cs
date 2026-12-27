@@ -12,9 +12,14 @@ namespace Yukiori.Core;
 public readonly record struct ModelVertex(Vector3 Position, Vector3 Normal, Vector2 Uv, ushort Bone0, ushort Bone1, float Weight0)
 { public byte EdgeFlag { get; init; } }
 public sealed record ModelMaterial(Vector4 Diffuse, Vector3 Specular, Vector3 Ambient, float Shininess, string Texture, int StartIndex, int IndexCount)
-{ public byte ToonIndex { get; init; } = 255; public byte EdgeFlag { get; init; } }
+{
+    public byte ToonIndex { get; init; } = 255;
+    public byte EdgeFlag { get; init; }
+    internal PmdSpelling? OriginalTexture { get; init; }
+}
 public sealed record ModelBone(string Name, int Parent, Vector3 Position)
 {
+    internal PmdSpelling? OriginalName { get; init; }
     public int TailIndex { get; init; } = -1;
     public byte Type { get; init; }
     public ushort IkParent { get; init; }
@@ -22,6 +27,8 @@ public sealed record ModelBone(string Name, int Parent, Vector3 Position)
 }
 public sealed record PmdModel(string Name, ModelVertex[] Vertices, ushort[] Indices, ModelMaterial[] Materials, ModelBone[] Bones, long UnparsedTailBytes)
 {
+    internal PmdSpelling? OriginalName { get; init; }
+    internal PmdSpelling? OriginalComment { get; init; }
     public string Comment { get; init; } = "";
     public string EnglishName { get; init; } = "";
     public string EnglishComment { get; init; } = "";
@@ -40,8 +47,13 @@ public sealed record PmdModel(string Name, ModelVertex[] Vertices, ushort[] Indi
     public byte[] UnknownTailData { get; init; } = [];
 }
 
+// Keep only noncanonical CP932 spellings on the record owning the field, never by list position.
+internal sealed record PmdSpelling(string Value, ReadOnlyMemory<byte> Bytes);
+
 public static class PmdReader
 {
+    private static readonly Encoding Cp932 = Yukiori.Formats.LegacyAnsiEncoding.Create(932);
+
     public static PmdModel Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -52,8 +64,8 @@ public static class PmdReader
             using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
             if (!reader.ReadBytes(3).AsSpan().SequenceEqual("Pmd"u8) || reader.ReadSingle() != 1.0f)
                 throw new InvalidDataException("Expected PMD 1.0 header.");
-            var name = ReadText(reader, 20);
-            string comment = ReadText(reader, 256);
+            var name = ReadText(reader, 20, "name", out var originalName);
+            string comment = ReadText(reader, 256, "comment", out var originalComment);
             int vertexCount = Count(reader, reader.ReadUInt32(), 38, 65535, "vertices");
             var vertices = new ModelVertex[vertexCount];
             for (int i = 0; i < vertexCount; i++)
@@ -85,7 +97,9 @@ public static class PmdReader
                 if (toon != 255 && toon > 9) throw new InvalidDataException("Invalid PMD toon index.");
                 uint count = reader.ReadUInt32();
                 if (count % 3 != 0 || count > indexCount - start) throw new InvalidDataException("Material spans exceed indices.");
-                materials[i] = new(diffuse, specular, ambient, shine, ReadText(reader, 20), start, (int)count) { ToonIndex = toon, EdgeFlag = edge };
+                var texture = ReadText(reader, 20, $"materials[{i}].texture", out var originalTexture);
+                materials[i] = new(diffuse, specular, ambient, shine, texture, start, (int)count)
+                    { ToonIndex = toon, EdgeFlag = edge, OriginalTexture = originalTexture };
                 start += (int)count;
             }
             if (start != indexCount) throw new InvalidDataException("Material spans do not cover indices.");
@@ -93,16 +107,18 @@ public static class PmdReader
             var bones = new ModelBone[boneCount];
             for (int i = 0; i < boneCount; i++)
             {
-                var boneName = ReadText(reader, 20); ushort rawParent = reader.ReadUInt16();
+                var boneName = ReadText(reader, 20, $"bones[{i}].name", out var originalBoneName);
+                ushort rawParent = reader.ReadUInt16();
                 int parent = rawParent == ushort.MaxValue ? -1 : rawParent;
                 ushort tail = reader.ReadUInt16(); byte type = reader.ReadByte(); ushort ikParent = reader.ReadUInt16();
                 if (parent < -1 || parent >= boneCount || parent == i) throw new InvalidDataException("Invalid bone parent.");
                 if (type > 9) throw new InvalidDataException("Invalid PMD bone type.");
-                bones[i] = new(boneName, parent, ReadVector3(reader)) { TailIndex = tail == ushort.MaxValue ? -1 : tail, Type = type, IkParent = ikParent };
+                bones[i] = new(boneName, parent, ReadVector3(reader)) { OriginalName = originalBoneName, TailIndex = tail == ushort.MaxValue ? -1 : tail, Type = type, IkParent = ikParent };
             }
             foreach (var vertex in vertices)
                 if (vertex.Bone0 >= boneCount || vertex.Bone1 >= boneCount) throw new InvalidDataException("Invalid vertex bone.");
-            var model = new PmdModel(name, vertices, indices, materials, bones, 0) { Comment = comment };
+            var model = new PmdModel(name, vertices, indices, materials, bones, 0)
+                { Comment = comment, OriginalName = originalName, OriginalComment = originalComment };
             model = PmdTailReader.Read(reader, model);
             Skinning.CreateSkinMatrices(model);
             return model;
@@ -122,13 +138,24 @@ public static class PmdReader
         return float.IsFinite(value) ? value : throw new InvalidDataException("Non-finite PMD number.");
     }
     private static Vector3 ReadVector3(BinaryReader reader) => new(Number(reader), Number(reader), Number(reader));
-    private static string ReadText(BinaryReader reader, int count)
+    private static string ReadText(BinaryReader reader, int count, string field, out PmdSpelling? original)
     {
+        long offset = reader.BaseStream.Position;
         var data = reader.ReadBytes(count);
         if (data.Length != count) throw new EndOfStreamException();
         int end = Array.IndexOf(data, (byte)0);
-        // PMD uses CP932. The provider ships in the .NET 10 shared runtime.
-        return CodePagesEncodingProvider.Instance.GetEncoding(932)!.GetString(data, 0, end < 0 ? count : end);
+        var bytes = data.AsSpan(0, end < 0 ? count : end);
+        try
+        {
+            string value = Cp932.GetString(bytes);
+            original = bytes.ContainsAnyExceptInRange((byte)0, (byte)127) && !bytes.SequenceEqual(Cp932.GetBytes(value))
+                ? new(value, data.AsMemory(0, bytes.Length)) : null;
+            return value;
+        }
+        catch (DecoderFallbackException error)
+        {
+            throw new InvalidDataException($"Invalid PMD CP932 text in {field} at offset {offset}.", error);
+        }
     }
 }
 

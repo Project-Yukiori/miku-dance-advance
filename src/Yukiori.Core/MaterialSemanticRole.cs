@@ -148,6 +148,8 @@ public static class MaterialSemanticClassifier
             return explicitRole;
         bool isStage = flags is { UseSceneLighting: true } or { PhysicalStage: true } or { GiToonResponseOverride: RayGiToonResponse.Continuous };
         bool isTransparent = material.Diffuse.W < 0.99f;
+        if (!isStage && material.InferredPart != CharacterMaterialPart.Unknown && material.InferredRole is { } inferred)
+            return material.InferredRoleFollowsAlpha && isTransparent ? MaterialSemanticRole.Translucent : inferred;
         var role = Guess(material.Name, isStageOrEnvironment: isStage, diffuseAlpha: material.Diffuse.W, isTransparent: isTransparent);
         // An import hint may disambiguate a generic name or veto a weak limb match.
         if (role == MaterialSemanticRole.Skin && material.InferredRole == MaterialSemanticRole.Body)
@@ -211,7 +213,9 @@ public static class MaterialSemanticClassifier
         var tokens = string.IsNullOrWhiteSpace(name) ? [] : MaterialSemanticRules.TokenizeAsciiWords(name);
 
         // Alpha can select the transparent pass without turning skin into leather or glass.
-        if (role == MaterialSemanticRole.Translucent && !hasExplicitRole && MaterialSemanticRules.HasSkinCue(name, tokens))
+        if (role == MaterialSemanticRole.Translucent && !hasExplicitRole &&
+            (material is { InferredRoleFollowsAlpha: true, InferredRole: MaterialSemanticRole.Skin } ||
+             MaterialSemanticRules.HasSkinCue(name, tokens)))
             return MaterialSurfaceClass.Skin;
 
         // Eyewear takes precedence over the generic sheer cue 透 in 透明眼鏡.

@@ -4,37 +4,73 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-param([string]$OutputDirectory,[string]$EvidenceDirectory)
-$ErrorActionPreference='Stop'
-$projectRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$workspaceRoot=[IO.Path]::GetFullPath((Join-Path $projectRoot '..'))
-$sourceOutput=if($OutputDirectory){[IO.Path]::GetFullPath($OutputDirectory)}else{Join-Path $workspaceRoot 'deliverables/Source'}
-$stamp=Get-Date -Format 'yyyyMMdd_HHmmss'
-$staging=Join-Path $workspaceRoot ".dev-cache/source-packages/MmdModern_$stamp"
-if(Test-Path -LiteralPath $staging){throw 'Source staging directory already exists.'}
-New-Item -ItemType Directory -Force -Path $staging,$sourceOutput|Out-Null
-Push-Location $projectRoot
-try{
- $files=@(& rg --files src tests fixtures scripts docs third_party tools native installer .github compatibility/d3d9-mme-host)+@('AGENTS.md','README.md','PRODUCT.md','DESIGN.md','Directory.Build.props','global.json','Yukiori.slnx','NuGet.Config','THIRD_PARTY_NOTICES.md','.gitignore','.gitattributes')
- $manifest=@()
- foreach($relative in $files|Sort-Object -Unique){
-  $source=[IO.Path]::GetFullPath((Join-Path $projectRoot $relative))
-  $target=[IO.Path]::GetFullPath((Join-Path $staging $relative))
-  if(-not $target.StartsWith($staging+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw "Invalid source entry: $relative"}
-  New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($target))|Out-Null
-  Copy-Item -LiteralPath $source -Destination $target
-  $hash=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
-  if((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash){throw "Source copy differs: $relative"}
-  $manifest+=[pscustomobject]@{path=$relative.Replace('\','/');bytes=(Get-Item -LiteralPath $source).Length;sha256=$hash}
- }
- $manifest|ConvertTo-Json -Depth 4|Set-Content -LiteralPath (Join-Path $staging 'source-manifest.json') -Encoding UTF8
- if($EvidenceDirectory){
-  $sourceEvidence=[IO.Path]::GetFullPath($EvidenceDirectory)
-  $evidenceTarget=Join-Path $staging 'verification';New-Item -ItemType Directory -Force -Path $evidenceTarget|Out-Null
-  foreach($evidenceFile in Get-ChildItem -LiteralPath $sourceEvidence -File|Where-Object{$_.Extension -in '.json','.trx'}){Copy-Item -LiteralPath $evidenceFile.FullName -Destination (Join-Path $evidenceTarget $evidenceFile.Name)}
- }
- $zip=Join-Path $sourceOutput "MmdModern_${stamp}_Source.zip"
- Compress-Archive -Path (Join-Path $staging '*') -DestinationPath $zip -CompressionLevel Optimal
- [pscustomobject]@{createdUtc=[DateTime]::UtcNow.ToString('o');archive=$zip;sha256=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant();sourceFiles=$manifest.Count;moduleIndex='docs/SOURCE_INDEX.md';originalUserAssetsIncluded=$false;buildCachesIncluded=$false}|ConvertTo-Json|Set-Content -LiteralPath ($zip+'.json') -Encoding UTF8
- Write-Output $zip
-}finally{Pop-Location}
+# Package one committed tree. Local edits must be committed first. Untracked files never enter the archive.
+[CmdletBinding()]
+param([string]$OutputDirectory, [string]$EvidenceDirectory)
+
+$ErrorActionPreference = 'Stop'
+$projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$workspaceRoot = if ($env:MDA_WORKSPACE) { $env:MDA_WORKSPACE } else { Split-Path $projectRoot -Parent }
+if (-not $OutputDirectory) { $OutputDirectory = Join-Path $workspaceRoot 'deliverables/Source' }
+$output = [IO.Path]::GetFullPath($OutputDirectory)
+$zip = Join-Path $output ("MmdModern_{0}_Source.zip" -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
+$partial = Join-Path $output ([IO.Path]::GetRandomFileName())
+
+# Do not accidentally archive a parent repository when running from an extracted source tree.
+$prefix = & git -C $projectRoot rev-parse --show-prefix
+if ($LASTEXITCODE -ne 0 -or $prefix) { throw 'Run this script from a Git checkout of the project.' }
+$commit = & git -C $projectRoot rev-parse --verify HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the source commit.' }
+& git -C $projectRoot diff --quiet --no-ext-diff $commit --
+if ($LASTEXITCODE -ne 0) { throw 'Source packaging requires a clean tracked tree.' }
+
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[void][IO.Directory]::CreateDirectory($output)
+try {
+    & git -C $projectRoot archive --format=zip "--output=$partial" $commit
+    if ($LASTEXITCODE -ne 0) { throw 'Git source archive failed.' }
+    $archive = [IO.Compression.ZipFile]::OpenRead($partial)
+    try {
+        $moduleIndex = 'src/SOURCE_INDEX.json'
+        foreach ($required in 'LICENSE', 'LICENSING.md', 'CHANGELOG.md', 'THIRD_PARTY_NOTICES.md', $moduleIndex) {
+            if (-not $archive.GetEntry($required)) { throw "Missing required source entry: $required" }
+        }
+        $manifest = foreach ($entry in $archive.Entries) {
+            if (-not $entry.Name) { continue }
+            $stream = $entry.Open()
+            try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant() }
+            finally { $stream.Dispose() }
+            [pscustomobject]@{ path = $entry.FullName; bytes = $entry.Length; sha256 = $hash }
+        }
+    } finally { $archive.Dispose() }
+
+    $archive = [IO.Compression.ZipFile]::Open($partial, [IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $writer = [IO.StreamWriter]::new($archive.CreateEntry('source-manifest.json').Open())
+        try { $writer.Write(($manifest | ConvertTo-Json -Depth 4)) }
+        finally { $writer.Dispose() }
+
+        if ($EvidenceDirectory) {
+            foreach ($file in Get-ChildItem -LiteralPath $EvidenceDirectory -File) {
+                if ($file.Extension -notin '.json', '.trx') { continue }
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, "verification/$($file.Name)")
+            }
+        }
+    } finally { $archive.Dispose() }
+
+    [IO.File]::Move($partial, $zip)
+    [pscustomobject]@{
+        createdUtc = [DateTime]::UtcNow.ToString('o')
+        archive = $zip
+        commit = $commit
+        sha256 = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        sourceFiles = $manifest.Count
+        moduleIndex = $moduleIndex
+        originalUserAssetsIncluded = $false
+        buildCachesIncluded = $false
+    } | ConvertTo-Json | Set-Content -LiteralPath ($zip + '.json') -Encoding UTF8
+    Write-Output $zip
+} finally {
+    if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial }
+}

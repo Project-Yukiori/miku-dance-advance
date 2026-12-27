@@ -26,7 +26,14 @@ public sealed class EditorPreviewSettingsAsyncTests : IAsyncDisposable
     [InlineData(true)]
     [InlineData(false)]
     public async Task ReadOnlyPreferenceReportsFailureAndAllowsTheNextChange(bool theme)
-        => await session.Dispatch(() =>
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("This test requires Windows read-only file replacement semantics.");
+            return;
+        }
+
+        await session.Dispatch(() =>
         {
             Mda.Testing.EditorTestHost.RequireWorkerDirectory(
                 Environment.GetEnvironmentVariable("ModernCacheRoot"), EditorPreferences.DirectoryPath);
@@ -73,6 +80,7 @@ public sealed class EditorPreviewSettingsAsyncTests : IAsyncDisposable
             }
             return true;
         }, Token);
+    }
 
     [Fact]
     public async Task OpensImmediatelyWhileProbingAndAppliesNonCapabilityChangesWithoutWaiting() => await session.Dispatch(() =>

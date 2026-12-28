@@ -65,19 +65,26 @@ public sealed class D3D12EndfieldHairBindingTests
         Assert.Null(new D3D12CharacterMaterialStyle().PluginDraw);
     }
 
-    public static IEnumerable<object[]> InvalidValues()
+    public static IEnumerable<TheoryDataRow<int, float, float, float, float>> InvalidValues()
     {
         foreach (float value in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -10.01f, 10.01f })
-            yield return [T8dTestHelpers.EndfieldHair(0, Vector3.One, value)];
+            yield return new(0, value, 1, 1, 1);
         foreach (float value in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -.001f, 16.001f })
-            for (int i = 0; i < 3; i++)
-                yield return [T8dTestHelpers.EndfieldHair(0, i == 0 ? new(value, 1, 1) : i == 1 ? new(1, value, 1) : new(1, 1, value))];
-        yield return [T8dTestHelpers.EndfieldHair(-1, Vector3.One)];
+        {
+            yield return new(0, 0, value, 1, 1);
+            yield return new(0, 0, 1, value, 1);
+            yield return new(0, 0, 1, 1, value);
+        }
+        yield return new(-1, 0, 1, 1, 1);
     }
 
     [Theory, MemberData(nameof(InvalidValues))]
-    public void NonFiniteAndOutOfDomainValuesFailBeforeRecording(StyleMaterialBindingData binding)
-        => Assert.False(T8dTestHelpers.ValidateEndfield(binding, StyleMaterialRole.Hair, 1).IsValid);
+    public void NonFiniteAndOutOfDomainValuesFailBeforeRecording(
+        int textureSlot, float brightness, float red, float green, float blue)
+    {
+        var binding = T8dTestHelpers.EndfieldHair(textureSlot, new(red, green, blue), brightness);
+        Assert.False(T8dTestHelpers.ValidateEndfield(binding, StyleMaterialRole.Hair, 1).IsValid);
+    }
 
     [Fact]
     public void InclusiveSignedBrightnessAndHdrPaletteRemainUnclamped()

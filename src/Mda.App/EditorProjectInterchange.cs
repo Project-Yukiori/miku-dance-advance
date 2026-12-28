@@ -219,15 +219,7 @@ public static class EditorProjectInterchange
                     CastSelfShadow = flags.CastSelfShadow && prepared.Source.SelfShadowEnabled,
                     ReceiveSelfShadow = flags.ReceiveSelfShadow && prepared.Source.SelfShadowEnabled
                 }), source.Lighting, source.EditorOverlay);
-            var display = PmmNameResolver.ResolveDisplay(prepared.Source.Name, [prepared.Model.Name, prepared.Model.EnglishName]);
-            string name = display.BoundName ?? prepared.Source.Name.Value;
-            if (displayNameOverrides?.TryGetValue(prepared.Source.Index, out var selectedName) == true)
-            {
-                if (!display.Candidates.Any(candidate => candidate.Value == selectedName))
-                    throw new ArgumentException("A display-name override must select an original PMM encoding interpretation.", nameof(displayNameOverrides));
-                name = selectedName;
-            }
-            if (string.IsNullOrWhiteSpace(name)) name = Path.GetFileNameWithoutExtension(prepared.Path);
+            string name = prepared.ResolveDisplayName(displayNameOverrides);
             var item = composition.Add(name, prepared.Path, prepared.Purpose.Role, source);
             lighting.SetModelRole(item.Key, prepared.Purpose.Role, prepared.Purpose.EnvironmentIndoor, prepared.Purpose.PhysicalStage);
             if (classicEngine is null && prepared.Purpose is { Role: ModelRole.Environment, EnvironmentIndoor: true })

@@ -128,6 +128,28 @@ foreach (string backend in new[] { "Bullet", "BepuMmd" })
     Check(original.SequenceEqual(File.ReadAllBytes(legacy)), "PMM original");
 }
 
+// Change only the length-prefixed PMM v2 display name in this generated fixture.
+var document = PmmReader.Read(new MemoryStream(original, writable: false));
+var field = document.Models.Single().Name;
+int offset = checked((int)field.Offset);
+Check(document.Version == 2 && original[offset] == field.RawBytes.Count, "PMM name field");
+foreach (string label in new[] { "", "  ", "Named" })
+{
+    byte[] text = System.Text.Encoding.ASCII.GetBytes(label);
+    byte[] input = [.. original[..offset], (byte)text.Length, .. text, .. original[(offset + 1 + field.RawBytes.Count)..]];
+    string source = Path.Combine(src, $"label{text.Length}.pmm");
+    string output = Path.Combine(root, $"label{text.Length}.pma");
+    File.WriteAllBytes(source, input);
+    Run(0, "import-pmm", source, output, "--physics", "Bullet", "--style", "mmd", "--verify");
+    var reopened = Run(0, "validate", output);
+    Check(reopened.GetProperty("models")[0].GetProperty("name").GetString() ==
+        (string.IsNullOrWhiteSpace(label) ? "actor" : label), "PMM display name");
+    var saved = SHA256.HashData(File.ReadAllBytes(output));
+    Run(1, "import-pmm", source, output, "--physics", "Bullet", "--style", "mmd");
+    Check(input.SequenceEqual(File.ReadAllBytes(source)) && saved.SequenceEqual(SHA256.HashData(File.ReadAllBytes(output))),
+        "PMM name import must preserve both files");
+}
+
 Directory.Move(src, Path.Combine(root, "offline"));
 string corrupt = Path.Combine(root, "corrupt.pma");
 File.Copy(package, corrupt);

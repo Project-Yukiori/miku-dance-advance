@@ -33,9 +33,7 @@ internal static class Pmm
         var sources = new List<ScenePmmActorSource>();
         foreach (var model in plan.Models.OrderBy(m => m.Source.DrawOrderIndex))
         {
-            var name = PmmNameResolver.ResolveDisplay(model.Source.Name, [model.Model.Name, model.Model.EnglishName]);
-            var item = layout.Add(name.BoundName ?? model.Source.Name.Value, model.Path,
-                model.Purpose.Role, Models.Rest(model.Model));
+            var item = layout.Add(model.ResolveDisplayName(), model.Path, model.Purpose.Role, Models.Rest(model.Model));
             lighting.SetModelRole(item.Key, model.Purpose.Role, model.Purpose.EnvironmentIndoor, model.Purpose.PhysicalStage);
             var asset = SceneMotionAsset.FromActorMotion(model.Model, model.Motion, "actor.vmd",
                 new() { AnsiCodePage = doc.AnsiCodePage });

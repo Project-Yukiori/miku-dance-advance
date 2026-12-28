@@ -12,6 +12,21 @@ namespace Yukiori.Application;
 public sealed record PreparedPmmModel(PmmModel Source, string Path, PmxModel Model, VmdMotion Motion, VmdMotion SavedPoseMotion)
 {
     public ModelPurpose Purpose { get; init; } = new(ModelRole.Unspecified);
+
+    public string ResolveDisplayName(IReadOnlyDictionary<int, string>? displayNameOverrides = null)
+    {
+        var display = PmmNameResolver.ResolveDisplay(Source.Name, [Model.Name, Model.EnglishName]);
+        string name = display.BoundName ?? Source.Name.Value;
+        if (displayNameOverrides?.TryGetValue(Source.Index, out var selectedName) == true)
+        {
+            if (!display.Candidates.Any(candidate => candidate.Value == selectedName))
+                throw new ArgumentException("A display-name override must select an original PMM encoding interpretation.", nameof(displayNameOverrides));
+            name = selectedName;
+        }
+        if (string.IsNullOrWhiteSpace(name)) name = System.IO.Path.GetFileNameWithoutExtension(Path);
+        return name;
+    }
+
     public bool VisibleAt(uint frame)
         => Motion.IkKeyframes.Count == 0
             ? Source.InitialModelKeyframe.Visible

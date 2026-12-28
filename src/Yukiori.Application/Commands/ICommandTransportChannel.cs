@@ -350,6 +350,10 @@ public sealed class NamedPipeCommandTransportListener : ICommandTransportListene
     private readonly int _maxServerInstances;
     private readonly Lock _gate = new();
     private NamedPipeServerStream? _acceptingPipe;
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes when the first OS pipe exists and immediate clients can connect.</summary>
+    public Task Ready => _ready.Task;
     private int _disposed;
 
     public NamedPipeCommandTransportListener(
@@ -376,12 +380,17 @@ public sealed class NamedPipeCommandTransportListener : ICommandTransportListene
         if (Volatile.Read(ref _disposed) != 0)
             return null;
 
-        NamedPipeServerStream server = new(
-            _pipeName,
-            PipeDirection.InOut,
-            _maxServerInstances,
-            PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        NamedPipeServerStream server;
+        try
+        {
+            server = new(_pipeName, PipeDirection.InOut, _maxServerInstances, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        }
+        catch (Exception error)
+        {
+            _ready.TrySetException(error);
+            throw;
+        }
 
         lock (_gate)
         {
@@ -392,6 +401,7 @@ public sealed class NamedPipeCommandTransportListener : ICommandTransportListene
             }
 
             _acceptingPipe = server;
+            _ready.TrySetResult();
         }
 
         try
@@ -429,6 +439,7 @@ public sealed class NamedPipeCommandTransportListener : ICommandTransportListene
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return ValueTask.CompletedTask;
 
+        _ready.TrySetCanceled();
         NamedPipeServerStream? pending;
         lock (_gate)
         {

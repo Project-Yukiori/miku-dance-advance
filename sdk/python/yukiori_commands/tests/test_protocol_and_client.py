@@ -458,6 +458,30 @@ class ProtocolAndClientTests(unittest.TestCase):
             client_t.close()
             server_t.close()
 
+    def test_authoring_payloads_and_target_forwarding(self) -> None:
+        from unittest.mock import create_autospec
+        client = create_autospec(YukioriCommandClient, instance=True)
+        target = {"document_id": "doc", "expected_revision": 7}
+
+        def check(method, name, payload, *args, **kwargs):
+            method(client, *args, **kwargs, **target)
+            client.submit.assert_called_once_with(name, payload, **target)
+            client.submit.reset_mock()
+
+        cls = YukioriCommandClient
+        check(cls.import_motion_vmd, "motion.vmd.import",
+              {"objectId": "a", "path": "a.vmd", "ansiCodePage": 936}, "a", "a.vmd", ansi_code_page=936)
+        check(cls.import_camera_vmd, "camera.vmd.import", {"path": "c.vmd", "ansiCodePage": 932}, "c.vmd")
+        check(cls.add_audio, "media.audio.add", {"path": "a.wav"}, "a.wav")
+        check(cls.open_scene, "scene.open", {"path": "a.pma"}, "a.pma")
+        check(cls.save_scene_as, "scene.save_as", {"path": "b.pma"}, "b.pma")
+        check(cls.get_look, "look.get", {})
+        check(cls.set_look, "look.set", {"modelOverrides": {"a": None}, "postProcessStack": []},
+              model_overrides={"a": None}, post_process_stack=[])
+        check(cls.set_camera, "camera.set", {"lookAt": [0]*3, "angleRadians": [0]*3, "distance": -10,
+              "fovDegrees": 42, "interpolation": list(range(24)), "registerKeyframe": True},
+              [0]*3, [0]*3, -10, 42, interpolation=range(24), register_keyframe=True)
+
     def test_handshake_ping_scope_escalation_and_six_domains(self) -> None:
         server = _InMemoryMockIpcServer(
             token="secret-token-123",

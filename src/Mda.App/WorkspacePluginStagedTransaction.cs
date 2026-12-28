@@ -257,6 +257,8 @@ internal sealed class WorkspacePluginStagedTransaction : IWorkspaceTransaction
             liveEdit.Accessories.AddRange(stagedEdit.Accessories);
 
             // Reconcile scene motion & settings & controls & styles
+            liveEdit.Media.Clear();
+            liveEdit.Media.AddRange(stagedEdit.Media);
             liveEdit.SceneMotion = stagedEdit.SceneMotion;
             liveEdit.Settings = stagedEdit.Settings;
             liveEdit.PmmControls = stagedEdit.PmmControls;
@@ -507,15 +509,18 @@ internal sealed class WorkspacePluginStagedTransaction : IWorkspaceTransaction
 
     // --- workspace.materials ---
 
-    public void SetDefaultStyle(string styleId)
+    public void SetDefaultStyle(string styleId) => SetDefaultStyle(styleId, allowMissing: false);
+
+    internal void SetDefaultStyle(string styleId, bool allowMissing)
     {
         RequireCapability(PluginCapabilities.WorkspaceMaterials);
         if (!string.Equals(styleId, ViewStyleConstants.DefaultStyleId, StringComparison.Ordinal))
             RequireModernEngine(nameof(SetDefaultStyle));
         var edit = RequireExistingEdit();
         var styleRef = new RenderingPresetReference(styleId);
-        ValidateStyleCompatibility(styleRef, edit.Composition.Objects.Where(o =>
-            !edit.HasSupportedRenderingStyles || !edit.RenderingStyles.ModelOverrides.ContainsKey(o.Id)));
+        if (!allowMissing || host.StyleCatalog.FindPreset(styleId).IsAvailable)
+            ValidateStyleCompatibility(styleRef, edit.Composition.Objects.Where(o =>
+                !edit.HasSupportedRenderingStyles || !edit.RenderingStyles.ModelOverrides.ContainsKey(o.Id)));
         edit.SetDefaultRenderingStyle(styleRef);
         sceneProjectEdited = true;
         nonLightingSessionMutated = true;
@@ -525,7 +530,10 @@ internal sealed class WorkspacePluginStagedTransaction : IWorkspaceTransaction
         snapshotDirty = true;
     }
 
-    public void SetModelStyleOverride(Guid objectId, string? styleId)
+    public void SetModelStyleOverride(Guid objectId, string? styleId) =>
+        SetModelStyleOverride(objectId, styleId, allowMissing: false);
+
+    internal void SetModelStyleOverride(Guid objectId, string? styleId, bool allowMissing)
     {
         RequireCapability(PluginCapabilities.WorkspaceMaterials);
         if (styleId is not null && !string.Equals(styleId, ViewStyleConstants.DefaultStyleId, StringComparison.Ordinal))
@@ -537,7 +545,8 @@ internal sealed class WorkspacePluginStagedTransaction : IWorkspaceTransaction
         var effectiveRef = styleRef ?? (edit.HasSupportedRenderingStyles
             ? edit.RenderingStyles.DefaultStyle
             : RenderingPresetReference.BuiltIn(RenderingStyleId.Mmd));
-        ValidateStyleCompatibility(effectiveRef, [obj]);
+        if (!allowMissing || host.StyleCatalog.FindPreset(effectiveRef.StableId).IsAvailable)
+            ValidateStyleCompatibility(effectiveRef, [obj]);
         edit.SetModelRenderingStyle(objectId, styleRef);
         sceneProjectEdited = true;
         nonLightingSessionMutated = true;
@@ -818,6 +827,49 @@ internal sealed class WorkspacePluginStagedTransaction : IWorkspaceTransaction
         LastAnimationObjectId = objectId;
         LastAnimationChangeKind = "morph-draft-clear";
         snapshotDirty = true;
+    }
+
+    internal void ImportVmd(Guid? objectId, string path, int codePage, CancellationToken token)
+    {
+        RequireCapability(PluginCapabilities.WorkspaceAnimation);
+        var edit = RequireExistingEdit();
+        if (objectId is Guid id)
+        {
+            int index = FindActorIndex(edit, id);
+            var actor = edit.Motions[index];
+            var asset = EditorProjectInterchange.PrepareVmd(path, actor.Model, codePage, token: token);
+            var motion = asset.Motion;
+            if (motion.BoneKeyframes.Count == 0 && motion.MorphKeyframes.Count == 0 && motion.IkKeyframes.Count == 0)
+                throw new InvalidDataException("VMD has no actor tracks.");
+            edit.Motions[index] = actor with { Motion = motion, Asset = asset, BindingMetadata = null };
+        }
+        else
+        {
+            var source = EditorProjectInterchange.PrepareVmd(path, ansiCodePage: codePage, token: token);
+            var cameras = source.Motion.CameraKeyframes;
+            if (cameras.Count == 0) throw new InvalidDataException("VMD has no camera keys.");
+            var merged = EditorProjectInterchange.MergeSceneVmd(edit.SceneMotion?.Motion,
+                new VmdMotion { ModelName = source.Motion.ModelName, CameraKeyframes = cameras });
+            edit.SceneMotion = SceneMotionAsset.FromMotion(merged, edit.SceneMotion?.Name ?? "scene.vmd",
+                new VmdWriteOptions { AnsiCodePage = edit.SceneMotion?.AnsiCodePage ?? codePage });
+        }
+        sceneProjectEdited = nonLightingSessionMutated = AnimationMutated = snapshotDirty = true;
+        LastAnimationObjectId = objectId;
+        LastAnimationChangeKind = "import-vmd";
+    }
+
+    internal Guid AddAudio(SceneMediaAsset asset)
+    {
+        RequireCapability(PluginCapabilities.WorkspaceScene);
+        var edit = RequireExistingEdit();
+        if (edit.Media.Any(track => track.Kind == SceneMediaKind.Audio))
+            throw new InvalidDataException("Project already contains audio.");
+        var track = new SceneMediaTrack(Guid.NewGuid(), SceneMediaKind.Audio, asset, 0, true);
+        edit.Media.Add(track);
+        EditorSceneAudioInputs.Validate(edit.Media);
+        sceneProjectEdited = nonLightingSessionMutated = SceneMutated = snapshotDirty = true;
+        LastSceneChangeKind = "add-audio";
+        return track.Id;
     }
 
     public void RegisterBoneKeyframes(Guid objectId, IReadOnlyList<BoneKeyframeData> keyframes)

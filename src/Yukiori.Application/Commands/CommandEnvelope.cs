@@ -86,6 +86,12 @@ public static class CommandScopes
     public const string LightingWrite = "lighting.write";
     public const string SceneRead = "scene.read";
     public const string SceneWrite = "scene.write";
+    public const string MotionImport = "motion.import";
+    public const string CameraImport = "camera.import";
+    public const string ProjectIo = "project.io";
+    public const string MediaWrite = "media.write";
+    public const string LookRead = "look.read";
+    public const string LookWrite = "look.write";
     public const string ExportRun = "export.run";
 }
 
@@ -218,6 +224,12 @@ public sealed class CommandEnvelope
 {
     // Host-only guard. It is never a wire field or a permission supplied by a client.
     internal Action<CommandEditEffect>? EffectGuard { get; init; }
+    public void RequireSensitiveApproval()
+    {
+        if (EffectGuard is null)
+            throw new CommandRejectedException(new(CommandErrorCode.Unauthorized, "Host confirmation required."));
+        EffectGuard(new(CommandName, Sensitive: true));
+    }
 
     /// <summary>Check the actual effect, once the workspace owner has resolved the edit or history entry.</summary>
     public void AuthorizeEffect(CommandEditEffect effect) => EffectGuard?.Invoke(effect);

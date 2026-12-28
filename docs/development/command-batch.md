@@ -8,9 +8,33 @@ title: C# 无界面批处理
 
 本页适用于 Windows x64 上的主线源码（.NET SDK 10.0.102）。预发行版 `v0.7.1-dev` 没有这个批处理入口。
 
+## 直接拉起本地服务
+
+Windows 上可用 `Mda.App.exe --command-pipe <随机管道名> --scopes scene.read,character.write,project.io` 启动独立空工作区。父进程用密码学随机源生成 32 字节，转成 64 位十六进制字符串，仅通过子进程环境变量 `MDA_COMMAND_TOKEN` 传入。重定向标准输入和输出，等输出一行 `ready` 后再用同一令牌连接当前用户管道。向标准输入写一行或关闭输入即可退出。不要把令牌写入命令行或日志。省略 `--scopes` 仅开放读取，指定时完整替换权限列表。不要向不可信客户端开放本地文件权限。
+
+## 创作并另存工程
+
+先用 `character.add` 建立角色或用 `scene.open` 打开工程。以下新增写命令都要传入当前 `documentId` 和 `expectedRevision`。每步从成功回执更新目标，切换工程后重新抓取快照。路径须为绝对路径。
+
+| 命令 | 权限 | 载荷和行为 |
+| --- | --- | --- |
+| `motion.vmd.import` | `motion.import` | `path`、`objectId` 和可选 `ansiCodePage`（默认 932），替换该角色动作 |
+| `camera.vmd.import` | `camera.import` | `path` 和可选 `ansiCodePage`，仅替换相机轨，保留原灯光与自阴影 |
+| `media.audio.add` | `media.write` | `path` 指向 PCM WAV，已有音轨时拒绝 |
+| `look.get` / `look.set` | `look.read` / `look.write` | 查询或按下例局部更新现代外观 |
+| `scene.open` / `scene.save_as` | `project.io` | `path` 指向现代 PMA。默认另存只创建新文件，成功后工作区采用新路径。原始 IPC 无法批准丢弃未保存修改、升级或覆盖，请走 MCP 单次确认 |
+
+`motion.bone.set` 的每个键和登记关键帧的 `camera.set` 可传 `interpolation`，分别使用 VMD 文件顺序的 64 和 24 个整数，每项 0 到 127。骨骼前 16 项按 X、Y、Z、旋转四列交错排列，依次是 x1、y1、x2、y2。相机按 X、Y、Z、旋转、距离、视角分组，每组 x1、x2、y1、y2。省略时沿用原行为，覆盖相机键保留入段曲线。
+
+```json
+{"defaultStyleId":"star-rail","modelOverrides":{"00000000-0000-0000-0000-000000000001":"endfield"},"styleGlobalParameters":{"star-rail":{"styleId":"star-rail","modeId":"base","numberValues":{"gain":1.0}}},"skyEnvironment":{"enabled":false,"environmentId":null},"postProcessStack":[]}
+```
+
+把示例 ID 换成实际角色 ID。角色覆写值设为 `null` 恢复继承。全局参数按画风 ID 更新，天空和后处理分别整体替换，未传的部分保持原状。支持 `mmd`、`star-rail`、`wuthering-waves`、`endfield` 和自定义稳定 ID。未安装的预设可保留引用，实际渲染仍需对应插件。
+
 ## 准备连接和角色 ID
 
-1. **宿主启动服务。** 默认打开编辑器不会监听命令通道。宿主需显式创建并启动 `HostCommandIpcService`。本例只需读角色和改名，请把主会话的 `HostCommandIpcServiceOptions.DefaultGrantedScopes` 设为 `CommandScopeSet.Of(CommandScopes.CharacterRead, CommandScopes.CharacterWrite)`。省略此设置会默认授予全部命令域权限。
+1. **宿主启动服务。** 默认打开编辑器不会监听命令通道。宿主需显式创建并启动 `HostCommandIpcService`。本例只需读角色和改名，请把主会话的 `HostCommandIpcServiceOptions.DefaultGrantedScopes` 设为 `CommandScopeSet.Of(CommandScopes.CharacterRead, CommandScopes.CharacterWrite)`。省略此设置沿用原六域权限。文件导入、工程读写和外观命令需要显式授权。
 2. **调用端认证。** 在引用 `Yukiori.Application` 的项目中，用获准的通道创建 `YukioriCommandClient` 实例 `client`，再用宿主提供的会话令牌调用 `ConnectAsync`。下文的 `ct` 是 `CancellationToken`。批处理不会创建身份。MCP 对端仍须通过自己的桥接服务授权和确认。
 3. **确定改名对象。** 调用 `await client.ListCharactersAsync(new CommandCallOptions(RequestedScopes: [CommandScopes.CharacterRead]), ct)`。检查回执的 `Succeeded`，失败时查看 `Error` 并停止。成功后，在 `ResultJson` 的 `models` 数组中找到目标角色，把它的 `objectId` 读成 `Guid`，记为 `actorId`。保留这次查询的 `Revision` 用于下一步核对。
 

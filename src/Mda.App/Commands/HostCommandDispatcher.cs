@@ -186,7 +186,7 @@ public sealed record HostCommandRegistration(
 }
 
 /// <summary>
-/// Contract implemented by each of the 6 host command domain handlers.
+/// Contract implemented by each of the host command domain handlers.
 /// </summary>
 public interface IHostCommandDomainHandler
 {
@@ -196,11 +196,19 @@ public interface IHostCommandDomainHandler
 internal sealed record EmptyCommandPayload;
 
 /// <summary>
-/// Strict JSON codec and numeric/vector validators shared by all 6 host command handlers.
+/// Strict JSON codec and numeric/vector validators shared by all host command handlers.
 /// Enforces <see cref="JsonUnmappedMemberHandling.Disallow"/> and finite floating-point checks.
 /// </summary>
 internal static class HostCommandJson
 {
+    internal static ReadOnlyMemory<byte> Interpolation(int[]? values, int length)
+    {
+        if (values is null) return default;
+        if (values.Length != length || values.Any(v => v is < 0 or > 127))
+            throw RejectInvalidPayload($"interpolation must contain {length} VMD bytes in [0,127].");
+        return Array.ConvertAll(values, v => (byte)v);
+    }
+
     internal static readonly JsonSerializerOptions ReadOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -368,8 +376,8 @@ internal static class HostCommandJson
 
 /// <summary>
 /// Single-owner host command router implementing <see cref="ICommandExecutionTarget"/> for
-/// <see cref="UnifiedCommandCoordinator"/> across all 6 host domains (character, motion, camera,
-/// lighting, scene, export). Enforces scope authorization, least-privilege workspace capabilities,
+/// <see cref="UnifiedCommandCoordinator"/> across all host domains.
+/// Enforces scope authorization, least-privilege workspace capabilities,
 /// and exact single-step cancellation rollback when (and only when) a command committed 1 undo step
 /// on an unchanged <see cref="ICommandHostAdapter.DocumentId"/>.
 /// </summary>
@@ -435,6 +443,7 @@ public sealed class HostCommandDispatcher : ICommandExecutionTarget
         new CameraCommandHandler(),
         new LightingCommandHandler(),
         new SceneCommandHandler(),
+        new AuthoringCommandHandler(),
         new ExportCommandHandler()
     ];
 

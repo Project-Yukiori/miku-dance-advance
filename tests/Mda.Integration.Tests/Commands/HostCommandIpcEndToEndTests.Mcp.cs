@@ -17,7 +17,7 @@ namespace Mda.Integration.Tests.Commands;
 
 public sealed partial class HostCommandIpcEndToEndTests
 {
-    private sealed class McpPeer : IAsyncDisposable
+    internal sealed class McpPeer : IAsyncDisposable
     {
         private readonly MemoryStream _input = new();
         private readonly MemoryStream _output = new();
@@ -88,7 +88,7 @@ public sealed partial class HostCommandIpcEndToEndTests
         public ValueTask DisposeAsync() => Bridge.DisposeAsync();
     }
 
-    private static object Target(string commandId, ProjectRevision target, object? confirmation = null) =>
+    internal static object Target(string commandId, ProjectRevision target, object? confirmation = null) =>
         new { commandId, documentId = target.DocumentId, expectedRevision = target.Revision, confirmation };
 
     private static JsonElement Content(JsonElement result) => result.GetProperty("structuredContent");
@@ -107,23 +107,24 @@ public sealed partial class HostCommandIpcEndToEndTests
         var resize = new { width = 1080 };
 
         var read = await peer.ListAsync();
-        Assert.Equal(["mda.camera.get", "mda.character.list", "mda.lighting.get", "mda.motion.get", "mda.scene.snapshot"],
+        Assert.Equal(["mda.camera.get", "mda.character.list", "mda.lighting.get", "mda.look.get", "mda.motion.get", "mda.scene.snapshot"],
             read.Keys.Order(StringComparer.Ordinal).ToArray());
         await peer.CallAsync("scene.settings.update", resize, write, McpErrorCode.Unauthorized);
         peer.Bridge.Session.UpdatePolicy(McpAuthorizationPolicy.AssistedAuthoring);
         var assisted = await peer.ListAsync();
-        Assert.Equal(32, assisted.Count);
+        Assert.Equal(34, assisted.Count);
         Assert.DoesNotContain("mda.export.run", assisted.Keys);
         await peer.CallAsync("export.run", error: McpErrorCode.Unauthorized);
         await peer.CallAsync("scene.settings.update", resize, error: McpErrorCode.InvalidParams);
         await peer.CallAsync("scene.settings.update", new { width = 1080, unknown = 1 }, write, McpErrorCode.InvalidParams);
         peer.Bridge.Session.UpdatePolicy(McpAuthorizationPolicy.FullControl);
         var all = await peer.ListAsync();
-        Assert.Equal(34, all.Count);
+        Assert.Equal(41, all.Count);
         Assert.True(all["mda.scene.settings.update"].GetProperty("inputSchema").GetProperty("properties")
             .TryGetProperty("width", out _));
-        Assert.Equal(["mda.character.remove", "mda.export.run", "mda.lighting.group.remove", "mda.lighting.native.remove",
-                "mda.motion.bone.remove", "mda.motion.morph.remove", "mda.scene.new"],
+        Assert.Equal(["mda.camera.vmd.import", "mda.character.remove", "mda.export.run", "mda.lighting.group.remove", "mda.lighting.native.remove",
+                "mda.media.audio.add", "mda.motion.bone.remove", "mda.motion.morph.remove", "mda.motion.vmd.import",
+                "mda.scene.new", "mda.scene.open", "mda.scene.save_as"],
             all.Where(p => p.Value.GetProperty("annotations").GetProperty("requiresConfirmation").GetBoolean())
                 .Select(p => p.Key).Order(StringComparer.Ordinal).ToArray());
 

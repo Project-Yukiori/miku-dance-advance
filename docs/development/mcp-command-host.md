@@ -8,6 +8,12 @@ title: 在命令宿主中接入 MCP
 
 本文适用于已有 MDA 命令宿主的开发者，基于 Windows x64 主线源码和 .NET SDK 10.0.102。公开预发行版 `v0.7.1-dev` 和独立单角色 SDK 不在本文范围内。默认启动 MDA 不会为 MCP 打开监听端口或接管标准流。
 
+## 直接启动标准流模式
+
+由可信父进程重定向输入输出，启动 `Mda.App.exe --mcp-stdio`。进程使用独立空工作区，按行收发 UTF-8 JSON-RPC，输入结束时退出。它只创建进程内命令服务。默认只读，可用 `--scopes scene.read,character.write,look.read,look.write` 指定完整权限列表。通过 `tools/list` 查看当前可用工具。新增的 `mda.look.get`、`mda.look.set` 以及导入、工程工具沿用[创作命令载荷](command-batch.md)。`mda.motion.vmd.import`、`mda.camera.vmd.import`、`mda.media.audio.add`、`mda.scene.open` 和 `mda.scene.save_as` 均需单次确认。只有明确提供 `overwrite: true` 并获批准才允许替换已有目标。旧工程首存仍要另选新文件。
+
+需要人工确认时，可信启动器可额外传入 `--approval-handles <读句柄> <写句柄>`，对应两个仅由宿主子进程继承的匿名管道客户端句柄。授权端必须与 MCP 调用方隔离。先独立核对原请求、规范化参数摘要、目标工程、修订号和路径，再向控制管道写一行 `approve <challengeId> <argumentsHash>` 或 `deny <challengeId>`。响应是一行 JSON，只有批准成功时 `token` 才非空。按下文步骤仅交给原调用者。控制管道关闭会结束服务。没有独立确认通道时，敏感请求停在挑战阶段。
+
 ## 让宿主接入一个客户端
 
 1. 在宿主中准备 `EditorProjectWorkspace` 和 `ICommandTransportListener`。演练写入时，打开一个尺寸与目标不同的工程副本，保留原件。

@@ -16,6 +16,9 @@ internal static class Program
     {
         if (IsolatedPluginWorkerHost.TryRunFromArgs(args, out int workerExitCode))
             return workerExitCode;
+        if (Commands.LocalCommandHost.IsRequested(args))
+            return Commands.LocalCommandHost.RunAsync(args).GetAwaiter().GetResult();
+
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             if (args.ExceptionObject is Exception error) EditorFailureLog.Write("crash", error);

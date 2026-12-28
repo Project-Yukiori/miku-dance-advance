@@ -224,7 +224,7 @@ public sealed class HostCommandIpcService : IAsyncDisposable
                 primaryToken,
                 new CommandSessionPrincipal(
                     effective.DefaultCallerId,
-                    effective.DefaultGrantedScopes ?? CommandDomainScopes.All)
+                    effective.DefaultGrantedScopes ?? CommandDomainScopes.LegacyDefaults)
             )
         };
 

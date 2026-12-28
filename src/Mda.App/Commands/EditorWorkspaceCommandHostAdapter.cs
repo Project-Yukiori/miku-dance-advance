@@ -226,6 +226,30 @@ public sealed class EditorWorkspaceCommandHostAdapter : ICommandHostAdapter
         }, cancellationToken);
     }
 
+    internal Task<Guid> ProjectIoAsync(Guid expected, string path, bool open, bool overwrite, CancellationToken token)
+        => _workspace.ExecuteOnUiOwnerAsync(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            ThrowIfDocumentMismatch(_workspace.DocumentId, expected);
+            if (_workspace.ProjectFormat != EditorProjectFormat.Modern)
+                throw new NotSupportedException("Project commands require a modern workspace.");
+
+            // Only the trusted MCP dispatcher supplies a host-side effect guard.
+            if (overwrite || (open ? _workspace.IsDirty : _workspace.NeedsUpgradeCopy))
+            {
+                if (Envelope is null)
+                    throw new UnauthorizedAccessException("Host confirmation required.");
+                Envelope.RequireSensitiveApproval();
+            }
+            if (open)
+                _workspace.Open(path, token);
+            else if (overwrite)
+                _workspace.Save(path, token);
+            else
+                _workspace.SaveAsNew(path, token);
+            return Task.FromResult(_workspace.DocumentId);
+        }, token);
+
     public Task<CommandHostHistoryState> NewProjectAsync(Guid expectedDocumentId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -81,6 +81,9 @@ public sealed class CameraCommandHandler : IHostCommandDomainHandler
             : HostCommandJson.RequireVector2(payload.ViewOffset, "viewOffset");
         bool registerKeyframe = payload.RegisterKeyframe ?? false;
 
+        var interpolation = HostCommandJson.Interpolation(payload.Interpolation, 24);
+        if (!registerKeyframe && !interpolation.IsEmpty)
+            throw HostCommandJson.RejectInvalidPayload("interpolation requires registerKeyframe.");
         var pose = new CameraSnapshot(
             lookAt,
             angleRadians,
@@ -101,7 +104,7 @@ public sealed class CameraCommandHandler : IHostCommandDomainHandler
                 uint? resolvedFrame = registerKeyframe
                     ? (payload.Frame ?? (uint)Math.Max(0, (long)Math.Floor(tx.Snapshot.Playback.CurrentFrame)))
                     : null;
-                tx.SetCameraPose(pose, registerKeyframe, tx is WorkspacePluginStagedTransaction ? payload.Frame : resolvedFrame);
+                tx.SetCameraPose(pose, registerKeyframe, tx is WorkspacePluginStagedTransaction ? payload.Frame : resolvedFrame, interpolation);
                 return ValueTask.FromResult(resolvedFrame);
             },
             cancellationToken).ConfigureAwait(false);
@@ -152,6 +155,7 @@ public sealed class CameraCommandHandler : IHostCommandDomainHandler
         public bool? IgnoreParentRotation { get; init; }
         public float[]? ViewOffset { get; init; }
         public bool? RegisterKeyframe { get; init; }
+        public int[]? Interpolation { get; init; }
         public uint? Frame { get; init; }
     }
 }

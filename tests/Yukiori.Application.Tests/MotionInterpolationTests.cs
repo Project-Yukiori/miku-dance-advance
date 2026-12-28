@@ -13,6 +13,43 @@ namespace Yukiori.Application.Tests;
 public sealed class MotionInterpolationTests
 {
     [Fact]
+    public void BoneImportChecksOnlyTheSixteenActiveControlsAndReportsTheirSource()
+    {
+        string[] channels = ["X", "Y", "Z", "Rotation"];
+        string[] coordinates = ["x1", "y1", "x2", "y2"];
+        for (int index = 0; index < 64; index++)
+        foreach (byte value in new byte[] { 127, 128, 255 })
+        {
+            var table = new byte[64];
+            table[index] = value;
+            var motion = new VmdMotion
+            {
+                ModelName = "test",
+                BoneKeyframes = [
+                    new() { BoneName = "root", Frame = 4 },
+                    new() { BoneName = "arm", Frame = 7, Interpolation = table },
+                    new() { BoneName = "arm", Frame = 7 }
+                ]
+            };
+            var bytes = VmdWriter.ToBytes(motion);
+            var loaded = VmdReader.Read(new MemoryStream(bytes));
+            if (value > 127 && index % 4 == 0)
+            {
+                var error = Assert.Throws<ArgumentOutOfRangeException>(() => MmdBoneMotionAdapter.Convert(loaded));
+                Assert.Equal($"bones[1].interpolation[{index}]", error.ParamName);
+                Assert.Equal(value, error.ActualValue);
+                Assert.Contains($"{channels[index / 16]}.{coordinates[index % 16 / 4]}", error.Message);
+                Assert.Contains("frame 7", error.Message);
+            }
+            else
+            {
+                MmdBoneMotionAdapter.Convert(loaded);
+            }
+            Assert.Equal(bytes, VmdWriter.ToBytes(loaded));
+        }
+    }
+
+    [Fact]
     public void EditingYUpdatesOriginalRuntimeAndCanonicalSlotsButPreservesPhysicsMarkerAndOtherCurves()
     {
         var source = Motion(); var before = source.BoneKeyframes[0].Interpolation.ToArray();

@@ -60,7 +60,7 @@ public partial class EditorWindow
         bool committed = false;
         await ExecuteAsync(Text("正在打开工程…"), async token =>
         {
-            var assets = new EditorPmmAssetLoader();
+            var assets = new EditorPmmAssetLoader(_preferences.ModelTextureMaxBytes);
             using var candidate = await Task.Run(() =>
             {
                 var physics = EditorProjectWorkspace.CreatePhysicsProvider();

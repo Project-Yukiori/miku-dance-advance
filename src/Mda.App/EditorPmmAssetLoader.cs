@@ -14,6 +14,10 @@ namespace Mda.App;
 public sealed class EditorPmmAssetLoader(bool retainToonTextures = false,
     Func<int, SceneTexture?>? loadCommonToon = null, Func<SceneTexture?>? loadDefaultToon = null)
 {
+    private readonly EditorTextureBudget budget = new();
+
+    internal EditorPmmAssetLoader(long textureMaxBytes) : this() => budget = new(textureMaxBytes);
+
     private readonly Dictionary<string, (PmxModel Model, SceneAnimationModelAsset Asset)> assets =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly Dictionary<string, SceneTexture?> textures =
@@ -27,7 +31,7 @@ public sealed class EditorPmmAssetLoader(bool retainToonTextures = false,
         if (assets.TryGetValue(path, out var cached) && ReferenceEquals(cached.Model, prepared.Model)) return cached.Asset;
         string root = Path.GetDirectoryName(path)!;
         // Images not already retained by this import decode in parallel; the adapter still consumes them in order.
-        using var decoded = new SceneTextureCache();
+        using var decoded = new EditorTextureBatch(budget);
         EditorAssetPrefetch.PrefetchTextures(decoded, prepared.Model, root, token, textures.ContainsKey);
         var asset = EditorProjectWorkspace.CreateModelAsset(prepared.Model, path, relative =>
         {

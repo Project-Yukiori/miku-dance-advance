@@ -63,7 +63,8 @@ public sealed class MotionCommandHandler : IHostCommandDomainHandler
                 boneName = k.BoneName,
                 frame = k.Frame,
                 translation = HostCommandJson.ToArray(k.Translation),
-                rotation = HostCommandJson.ToArray(k.Rotation)
+                rotation = HostCommandJson.ToArray(k.Rotation),
+                interpolation = k.Interpolation.ToArray().Select(v => (int)v).ToArray()
             }).ToArray(),
             morphKeyframes = motion.MorphKeyframes.Select(static k => new
             {
@@ -139,7 +140,8 @@ public sealed class MotionCommandHandler : IHostCommandDomainHandler
             Quaternion rotation = item.Rotation is null
                 ? Quaternion.Identity
                 : HostCommandJson.RequireNormalizedQuaternion(item.Rotation, $"keyframes[{i}].rotation");
-            keyframes[i] = new BoneKeyframeData(boneName, item.Frame.Value, translation, rotation);
+            keyframes[i] = new BoneKeyframeData(boneName, item.Frame.Value, translation, rotation,
+                HostCommandJson.Interpolation(item.Interpolation, 64));
         }
 
         await execution.ExecuteWorkspaceEditAsync(
@@ -376,6 +378,7 @@ public sealed class MotionCommandHandler : IHostCommandDomainHandler
 
     private sealed record BoneKeyframeInput
     {
+        public int[]? Interpolation { get; init; }
         public string? BoneName { get; init; }
         public uint? Frame { get; init; }
         public float[]? Translation { get; init; }

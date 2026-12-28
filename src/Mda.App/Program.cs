@@ -18,6 +18,9 @@ internal static class Program
             return workerExitCode;
         if (args is ["--preview-frames", ..])
             return PreviewFrames.RunCommandLine(args);
+        if (Commands.LocalCommandHost.IsRequested(args))
+            return Commands.LocalCommandHost.RunAsync(args).GetAwaiter().GetResult();
+
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             if (args.ExceptionObject is Exception error) EditorFailureLog.Write("crash", error);

@@ -240,7 +240,7 @@ class YukioriCommandClient:
 
     Supports context manager (``with``), correlated request/response over a dedicated
     reader thread, idempotent retries reusing the same ``command_id``, built-in
-    ``LateResponseGuard`` filtering, and typed helper methods for all 6 host domains.
+    ``LateResponseGuard`` filtering, and typed helper methods for the host command domains.
     """
 
     def __init__(
@@ -606,6 +606,43 @@ class YukioriCommandClient:
 
     # ==================== 2. Motion Domain (8 commands) ====================
 
+    def import_motion_vmd(
+        self, object_id: str, path: str, *, ansi_code_page: int = 932, **call_opts: Any,
+    ) -> CommandReceipt:
+        return self.submit("motion.vmd.import", {
+            "objectId": object_id, "path": path, "ansiCodePage": ansi_code_page,
+        }, **call_opts)
+
+    def import_camera_vmd(self, path: str, *, ansi_code_page: int = 932, **call_opts: Any) -> CommandReceipt:
+        return self.submit("camera.vmd.import", {"path": path, "ansiCodePage": ansi_code_page}, **call_opts)
+
+    def add_audio(self, path: str, **call_opts: Any) -> CommandReceipt:
+        return self.submit("media.audio.add", {"path": path}, **call_opts)
+
+    def open_scene(self, path: str, **call_opts: Any) -> CommandReceipt:
+        return self.submit("scene.open", {"path": path}, **call_opts)
+
+    def save_scene_as(self, path: str, **call_opts: Any) -> CommandReceipt:
+        """Publish a new copy. IPC cannot approve overwrites or upgrades."""
+        return self.submit("scene.save_as", {"path": path}, **call_opts)
+
+    def get_look(self, **call_opts: Any) -> CommandReceipt:
+        return self.submit("look.get", {}, **call_opts)
+
+    def set_look(
+        self, *, default_style_id: str | None = None,
+        model_overrides: Mapping[str, str | None] | None = None,
+        style_global_parameters: Mapping[str, Mapping[str, Any]] | None = None,
+        sky_environment: Mapping[str, Any] | None = None,
+        post_process_stack: Sequence[Mapping[str, Any]] | None = None,
+        **call_opts: Any,
+    ) -> CommandReceipt:
+        return self.submit("look.set", _compact_dict(
+            defaultStyleId=default_style_id, modelOverrides=model_overrides,
+            styleGlobalParameters=style_global_parameters, skyEnvironment=sky_environment,
+            postProcessStack=post_process_stack,
+        ), **call_opts)
+
     def get_motion(self, object_id: str, **call_opts: Any) -> CommandReceipt:
         return self.submit("motion.get", {"objectId": object_id}, **call_opts)
 
@@ -712,6 +749,7 @@ class YukioriCommandClient:
         parent_bone_index: int | None = None,
         ignore_parent_rotation: bool | None = None,
         view_offset: Sequence[float] | None = None,
+        interpolation: Sequence[int] | None = None,
         register_keyframe: bool | None = None,
         frame: int | None = None,
         **call_opts: Any,
@@ -726,6 +764,7 @@ class YukioriCommandClient:
             parentBoneIndex=parent_bone_index,
             ignoreParentRotation=ignore_parent_rotation,
             viewOffset=list(view_offset) if view_offset is not None else None,
+            interpolation=list(interpolation) if interpolation is not None else None,
             registerKeyframe=register_keyframe,
             frame=frame,
         )
@@ -948,6 +987,17 @@ class YukioriCommandClient:
         return self.submit("scene.new", {}, **call_opts)
 
     # ==================== 6. Export Domain (2 commands) ====================
+
+    def preview_frames(
+        self, frames: Sequence[int], width: int, height: int, destination: str, *,
+        physics_mode: str = "off", pre_roll_frames: int = 0, **call_opts: Any,
+    ) -> CommandReceipt:
+        """Publish a new preview directory beneath the host-configured root."""
+        return self.submit("export.preview_frames", {
+            "frames": list(frames), "width": width, "height": height,
+            "physicsMode": physics_mode, "preRollFrames": pre_roll_frames,
+            "destination": destination,
+        }, **call_opts)
 
     def validate_export(
         self,

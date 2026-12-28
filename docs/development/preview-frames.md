@@ -34,6 +34,8 @@ if ($LASTEXITCODE -ne 0) { throw '预览未完成，请检查错误输出。' }
 
 ## 命令宿主
 
+独立宿主 `--command-pipe` 和 `--mcp-stdio` 可追加 `--preview-output-root <已有绝对目录>`，并在 `--scopes` 中加入 `export.preview`。只给目录不会授予权限，只给权限也不会启用目录。Python 客户端可在打开工程后调用 `client.preview_frames([12, 0, 12], 320, 180, "review", document_id=doc, expected_revision=rev)`，成功后检查根目录下的 `preview-review`。
+
 在[命令宿主](mcp-command-host.md)中通过 `HostCommandIpcServiceOptions.PreviewOutputRoot` 指定可信的绝对输出根。默认未配置时拒绝写入。IPC 命令 `export.preview_frames` 和 MCP 工具 `mda.export.preview_frames` 取当前工程，载荷与示例的请求对象相同。宿主负责限定根目录，调用方只能指定子目录名。
 
 单独授予 `export.preview`，并按宿主协议携带命令标识、文档标识和期望修订号。MCP 还需要本次敏感操作确认。仅有 `export.run` 不能调用抽帧，只有抽帧权限也不能运行正式导出。成功发布不推进工程修订号。

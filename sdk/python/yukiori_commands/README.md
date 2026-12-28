@@ -10,7 +10,26 @@ Official **pure-stdlib Python 3.10+** client SDK for Yukiori Wire Protocol v1.0 
   - `NamedPipeTransport` (Windows): pure `ctypes` + `kernel32` `FILE_FLAG_OVERLAPPED` async full-duplex pipe I/O.
   - `UnixSocketTransport` (Linux/macOS): `socket.AF_UNIX`.
   - `StreamTransport`: wraps binary streams or `socket.socketpair()` for deterministic offline testing and custom embeddings.
-- **Six host command domains**: typed helpers covering all 34 commands (`character.*`, `motion.*`, `camera.*`, `lighting.*`, `scene.*`, `export.*`), plus `get_receipt()`, `replay_events_since()`, `subscribe_events()` (with built-in `LateResponseGuard`), and `ping()`.
+- **Host commands** with typed helpers (`character.*`, `motion.*`, `camera.*`, `lighting.*`, `scene.*`, `look.*`, `media.*`, `export.*`), plus `get_receipt()`, `replay_events_since()`, `subscribe_events()` (with built-in `LateResponseGuard`), and `ping()`.
+
+## Authoring a project
+
+Start a private Windows host with `Mda.App.exe --command-pipe <random-name> --scopes scene.read,character.write,motion.import,camera.import,media.write,look.read,look.write,project.io`.
+Redirect stdin and stdout. Pass `secrets.token_hex(32)` only in the child environment as `MDA_COMMAND_TOKEN`.
+Wait for `ready`, connect with the same token and keep stdin open for the session. Close stdin to stop the host.
+
+After adding a character, pass the current `document_id` and `expected_revision` to each new write helper.
+Use absolute paths for `import_motion_vmd(object_id, path, ansi_code_page=932)`, `import_camera_vmd(path)`,
+`add_audio(path)`, `open_scene(path)` and `save_scene_as(path)`. Re-read the target after a document switch.
+IPC saves to a new PMA. Use a trusted MCP confirmation channel for upgrades, overwrites or discarding dirty work.
+Read `get_look()` and update with `set_look(default_style_id="star-rail", model_overrides={actor_id: "endfield"}, **target)`.
+Each bone key dictionary accepts a 64-element VMD `interpolation` array. For registered camera keys pass
+`interpolation` with 24 integers. Each value must be within 0–127.
+
+For previews, add `export.preview` to the granted scopes and pass `--preview-output-root` with an existing
+absolute directory to the host. Call `client.preview_frames([12, 0, 12], 320, 180, "review", **target)`
+to publish frames 0 and 12 in a new `preview-review` directory. For independent physics pre-roll,
+pass `physics_mode="preroll", pre_roll_frames=4`. Publishing does not advance the project revision.
 
 ## Quick Usage
 

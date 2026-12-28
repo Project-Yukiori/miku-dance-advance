@@ -90,16 +90,18 @@ public sealed class MdaMcpHostBridge : IAsyncDisposable
     // New commands must be classified explicitly before the host can advertise them.
     private static McpToolRiskLevel Classify(string name) => name switch
     {
-        CharacterCommandHandler.ListCommand or MotionCommandHandler.GetCommand or
+        AuthoringCommandHandler.LookGet or CharacterCommandHandler.ListCommand or MotionCommandHandler.GetCommand or
         CameraCommandHandler.GetCommand or LightingCommandHandler.GetCommand or
         SceneCommandHandler.SnapshotCommand or ExportCommandHandler.ValidateCommand => McpToolRiskLevel.ReadOnly,
 
+        AuthoringCommandHandler.Open or AuthoringCommandHandler.SaveAs or AuthoringCommandHandler.Audio or
+        AuthoringCommandHandler.Motion or AuthoringCommandHandler.Camera or
         CharacterCommandHandler.RemoveCommand or MotionCommandHandler.BoneRemoveCommand or
         MotionCommandHandler.MorphRemoveCommand or LightingCommandHandler.NativeRemoveCommand or
         LightingCommandHandler.GroupRemoveCommand or SceneCommandHandler.NewCommand or
         ExportCommandHandler.PreviewCommand or ExportCommandHandler.RunCommand => McpToolRiskLevel.Sensitive,
 
-        CharacterCommandHandler.AddCommand or CharacterCommandHandler.TransformCommand or
+        AuthoringCommandHandler.LookSet or CharacterCommandHandler.AddCommand or CharacterCommandHandler.TransformCommand or
         CharacterCommandHandler.RenameCommand or CharacterCommandHandler.VisibilityCommand or
         CharacterCommandHandler.PurposeCommand or MotionCommandHandler.SeekCommand or
         MotionCommandHandler.BoneSetCommand or MotionCommandHandler.MorphSetCommand or

@@ -33,6 +33,8 @@ public sealed record PmaSaveOptions
     /// <summary>For a pre-v10 import, allow replacing a copy after the host has adopted its
     /// new destination. The original legacy package remains protected. Ignored for current projects.</summary>
     public bool AllowReplacingUpgradeCopy { get; init; }
+    /// <summary>Require an absent destination at guarded publication, even for a previously saved project.</summary>
+    public bool RequireNewDestination { get; init; }
     /// <summary>Optional package content constraints, applied only to this detached save capture.</summary>
     public PmaContentSelection? ContentSelection { get; init; }
     /// <summary>Snapshots used only by this Save call. Does not edit the live session or affect a subsequent default Save.

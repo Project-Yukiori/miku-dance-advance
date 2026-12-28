@@ -58,7 +58,9 @@ DefaultDirName=D:\MDA
 ; Keep the destination editor and Browse button available, including during upgrades.
 DisableDirPage=no
 DefaultGroupName=MDA
-DisableProgramGroupPage=yes
+; A foreign Start Menu link must remain intact even when changing the app directory.
+DisableProgramGroupPage=no
+SetupLogging=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
@@ -172,7 +174,31 @@ english.associatepmm=MMD projects (.pmm)
 english.associatemodels=MMD models (.pmx / .pmd)
 english.associatemotions=MMD motions (.vmd)
 english.associateposes=MMD poses (.vpd)
-english.TransferFailed=Close MDA and retry with the same package, folder and components. Check the setup log for conflicting files, shortcuts or associations. Keep the backup folder intact.
+english.SetupKeep=Keep the original files and backups intact.
+english.SetupLog=Setup log: %1
+english.SetupNoLog=No setup log is available. Make a note of this message.
+english.SetupOccupied=Setup cannot establish ownership. Go back and choose a new empty folder. Do not move the old installation.
+english.SetupChanged=An installed file has changed. Check the old installation and backup. Changing the destination alone will not help.
+english.SetupDenied=Access denied. Check the path and your account permissions.
+english.SetupBusy=A file is in use. Save your work and close the application using it before retrying.
+english.SetupPreviousFolder=The registered installation folder is missing. Check the original drive. For a fresh install, select a separate empty folder and confirm when asked.
+english.SetupFresh=Keep the moved files and backups untouched and install a new copy in the empty destination? Setup will update the uninstall registration for this account. The moved copy will no longer be managed. If shortcuts or associations conflict, go back, select a new Start Menu folder and clear the conflicting options.
+english.SetupPreviousManifest=The previous folder lacks its manifest. Do not mix files or overwrite existing content. Check the complete original backup or seek help.
+english.SetupDrive=A required drive is unavailable. Reconnect it and verify its original drive letter before retrying.
+english.SetupMissing=A required file or folder is missing. Check the registered location, original folder and installer.
+english.SetupRegistration=The previous installation record is incomplete or inconsistent. Check the original location. Do not move files manually.
+english.SetupOverlap=Installation folders must not be nested. Use the original folder or a separate empty one.
+english.SetupUnsafe=Invalid or redirected path. Choose a local folder without links.
+english.SetupDataOverlap=The installation and personal data folders overlap. Choose separate folders.
+english.SetupRetry=An earlier transfer is pending. Check for conflicts and retry with the same installer, destination and components.
+english.SetupIncomplete=An installed file is missing or failed verification. Check the installer and retry with the same folder and components.
+english.SetupTransfer=Transfer failed. Check the installer, previous folder and details below.
+english.SetupReceipt=Invalid or missing transfer receipt. Check the installer and temporary folder permissions.
+english.SetupShortcut=Shortcut conflict or verification failure. Check its target. Choose another Start Menu folder or clear the desktop shortcut option.
+english.SetupAssociation=File association conflict. Check the registration below or go back and clear the affected association options.
+english.SetupRegistry=Could not update a registration. Check write access for the current user.
+english.SetupRecovery=Rollback was incomplete. Stop setup, keep the original folder and backups intact, and seek help.
+english.SetupLaunch=Setup could not start the transfer script. Check Windows PowerShell and execution permissions.
 english.UserDataTitle=Settings, plugins, and autosave
 english.UserDataDescription=Choose a folder for MDA personal files, or keep the default.
 english.UserDataPrompt=Settings, plugins, recovery copies, temporary files, and logs are kept here in separate folders. Settings are retained. Old plugins stay at their original location and must be adapted and rebuilt for API 3. Projects, source models, and exported videos stay where they are. You can keep the default location, or choose an MDA-only folder on another drive. Uninstall keeps these files by default.
@@ -214,7 +240,31 @@ chinesesimplified.associatepmm=MMD 工程（.pmm）
 chinesesimplified.associatemodels=MMD 模型（.pmx / .pmd）
 chinesesimplified.associatemotions=MMD 动作（.vmd）
 chinesesimplified.associateposes=MMD 姿势（.vpd）
-chinesesimplified.TransferFailed=请关闭 MDA，使用同一安装包、目录和组件重试。请在安装日志中查看文件、快捷方式或关联冲突，保留备份目录。
+chinesesimplified.SetupKeep=请保留原文件和备份。
+chinesesimplified.SetupLog=安装日志：%1
+chinesesimplified.SetupNoLog=安装日志不可用。请记下此提示。
+chinesesimplified.SetupOccupied=无法确认下列项目归安装程序管理。请返回并选择新的空安装目录，不要移动旧目录。
+chinesesimplified.SetupChanged=旧版文件已更改。请核对原安装和备份。仅更换目标目录无法解决。
+chinesesimplified.SetupDenied=访问被拒绝。请检查路径和当前用户的权限。
+chinesesimplified.SetupBusy=文件正在使用。请保存工作并正常退出占用它的程序后重试。
+chinesesimplified.SetupPreviousFolder=找不到登记的旧安装目录。请确认原盘符。如需全新安装，请另选独立的空目录，并在提示时确认。
+chinesesimplified.SetupFresh=是否保留移走的旧文件和备份，在下方空目录全新安装？本账户的卸载登记将指向新安装，不再管理移走的副本。若快捷方式或关联冲突，请返回另选开始菜单文件夹并取消有冲突的选项。
+chinesesimplified.SetupPreviousManifest=旧目录中缺少安装清单。不要拼接文件或覆盖现有内容。请核对原版完整备份或寻求帮助。
+chinesesimplified.SetupDrive=无法访问安装所需的驱动器。请重新连接并确认原盘符后重试。
+chinesesimplified.SetupMissing=找不到安装所需的文件或目录。请核对旧版登记位置、原目录与安装包。
+chinesesimplified.SetupRegistration=旧版安装登记与目录不符或不完整。请确认原安装位置，不要手动搬迁。
+chinesesimplified.SetupOverlap=新旧安装目录不能相互包含。请使用原目录或独立的空目录。
+chinesesimplified.SetupUnsafe=路径无效或经过链接。请选择没有链接的本地目录。
+chinesesimplified.SetupDataOverlap=安装目录与个人数据目录重叠。请分别选择互不包含的目录。
+chinesesimplified.SetupRetry=上次迁移未完成。请核对冲突项，用原安装包、目标目录和组件重试。
+chinesesimplified.SetupIncomplete=安装文件缺失或校验不符。请核对安装包并使用原目录和组件重试。
+chinesesimplified.SetupTransfer=无法完成迁移。请核对安装包、旧版目录和下方错误详情。
+chinesesimplified.SetupReceipt=无法读取有效的迁移回执。请核对安装包及临时目录的访问权限。
+chinesesimplified.SetupShortcut=快捷方式冲突或无法验证。请检查其目标，另选开始菜单文件夹或取消桌面快捷方式。
+chinesesimplified.SetupAssociation=文件关联冲突。请核对以下登记项，或返回取消相应的关联选项。
+chinesesimplified.SetupRegistry=无法更新登记项。请检查当前用户的写入权限。
+chinesesimplified.SetupRecovery=未能完全恢复原状。请暂停安装，保留原目录和备份并寻求帮助。
+chinesesimplified.SetupLaunch=无法启动安装迁移脚本。请检查 Windows PowerShell 和执行权限。
 chinesesimplified.ThirdPartyLicenseTitle=第三方专有运行库条款
 chinesesimplified.ThirdPartyLicenseDescription=现代渲染引擎（Direct3D 12）随附第三方专有运行库。
 chinesesimplified.ThirdPartyLicensePrompt=随附 Microsoft DXC（下文为 LICENSE-MS.txt 原文），装配超分时还包含 Microsoft VC++ v14 Runtime、AMD FSR 与 Intel XeSS（完整声明位于 tools\dxc\ 与 tools\upscaling\licenses\）。这些专有运行库不适用 MPL-2.0，仅限 Windows，须同意不低于下文条款的同等保护约束。
@@ -232,7 +282,31 @@ japanese.associatepmm=MMD プロジェクト（.pmm）
 japanese.associatemodels=MMD モデル（.pmx / .pmd）
 japanese.associatemotions=MMD モーション（.vmd）
 japanese.associateposes=MMD ポーズ（.vpd）
-japanese.TransferFailed=MDA を終了し、同じパッケージ、フォルダー、コンポーネントで再試行してください。ファイル、ショートカット、関連付けの競合はログで確認し、バックアップは残してください。
+japanese.SetupKeep=元のファイルとバックアップはそのまま残してください。
+japanese.SetupLog=インストールログ：%1
+japanese.SetupNoLog=インストールログを利用できません。このメッセージを控えてください。
+japanese.SetupOccupied=次の項目の所有元を確認できません。元のフォルダーを移動せず、前の画面で新しい空のフォルダーを選んでください。
+japanese.SetupChanged=以前のファイルが変更されています。元のインストールとバックアップを確認してください。保存先の変更だけでは解決しません。
+japanese.SetupDenied=アクセスが拒否されました。パスと現在のユーザーの権限を確認してください。
+japanese.SetupBusy=ファイルは使用中です。作業を保存し、使用中のアプリを終了してから再試行してください。
+japanese.SetupPreviousFolder=登録済みの旧フォルダーがありません。元のドライブを確認してください。新規インストールする場合は別の空フォルダーを選び、確認画面で同意してください。
+japanese.SetupFresh=移動したファイルとバックアップを残して、下記の空フォルダーに新規インストールしますか？このアカウントのアンインストール登録は新しいコピーを指し、移動したコピーは管理対象外になります。競合時は戻って別のスタートメニューフォルダーを選び、競合する項目の選択を解除してください。
+japanese.SetupPreviousManifest=以前のフォルダーにマニフェストがありません。ファイルを混在、上書きせず、元の完全なバックアップを確認するかサポートにご相談ください。
+japanese.SetupDrive=必要なドライブを利用できません。再接続し、元のドライブ文字を確認してから再試行してください。
+japanese.SetupMissing=必要なファイルまたはフォルダーがありません。登録先、元のフォルダー、インストーラーを確認してください。
+japanese.SetupRegistration=以前の登録情報が不完全か一致しません。手動で移動せず元の場所を確認してください。
+japanese.SetupOverlap=インストール先が入れ子です。元のフォルダーか別の空フォルダーを選んでください。
+japanese.SetupUnsafe=パスが無効かリンクを経由しています。リンクのないローカルフォルダーを選んでください。
+japanese.SetupDataOverlap=インストール先と個人データのフォルダーが重なっています。別々の場所を選んでください。
+japanese.SetupRetry=前回の移行が未完了です。競合を確認し、同じインストーラー、保存先、コンポーネントで再試行してください。
+japanese.SetupIncomplete=ファイルが不足しているか検証に失敗しました。パッケージを確認し、同じ場所と構成で再試行してください。
+japanese.SetupTransfer=移行できません。インストーラー、元のフォルダー、以下の詳細を確認してください。
+japanese.SetupReceipt=移行記録を読み取れません。パッケージと一時フォルダーの権限を確認してください。
+japanese.SetupShortcut=ショートカットが競合しているか確認できません。リンク先を確認し、別のスタートメニューフォルダーを選ぶかデスクトップの選択を解除してください。
+japanese.SetupAssociation=ファイルの関連付けが競合しています。次の登録を確認するか、戻って該当する選択を解除してください。
+japanese.SetupRegistry=登録を更新できません。現在のユーザーの書き込み権限を確認してください。
+japanese.SetupRecovery=元に戻せませんでした。インストールを中止し、元のフォルダーとバックアップを残してサポートにご相談ください。
+japanese.SetupLaunch=移行スクリプトを開始できません。Windows PowerShell と実行権限を確認してください。
 japanese.UserDataTitle=設定・プラグイン・自動保存
 japanese.UserDataDescription=MDA 個人ファイルの保存先です。既定の場所も使えます。
 japanese.UserDataPrompt=設定、プラグイン、復元用コピー、一時ファイル、ログをここでフォルダー別に保存します。設定を保持します。旧プラグインは元の場所に残ります。API 3 への対応と再コンパイルが必要です。プロジェクト、元のモデル、書き出した動画は移動しません。通常は既定の場所で構いません。別のドライブを使う場合は MDA 専用フォルダーを選んでください。アンインストール時は既定で保持します。
@@ -297,6 +371,7 @@ var
   DeletePersonalFiles: Boolean;
   PreviousEntry: String;
   Prepared, TransferComplete, AllowCurrent: Boolean;
+  TransferAttempt: Integer;
   UninstallUserDataRoot: String;
   ThirdPartyLicensePage: TOutputMsgMemoWizardPage;
   ThirdPartyLicenseAccepted: TNewCheckBox;
@@ -550,6 +625,9 @@ begin
   if RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', PreviousInstallDir) and (PreviousInstallDir <> '') then
     if PathsOverlap(Root, PreviousInstallDir) then
       Exit;
+  if RegQueryStringValue(HKCU, UninstallKey, 'Inno Setup: App Path', PreviousInstallDir) and (PreviousInstallDir <> '') then
+    if PathsOverlap(Root, PreviousInstallDir) then
+      Exit;
   Marker := AddBackslash(Root) + UserDataMarkerName;
   if FileExists(Marker) or DirExists(Marker) then
   begin
@@ -614,6 +692,31 @@ begin
 #endif
 end;
 
+function LogLocation: String;
+var
+  Path: String;
+begin
+  Path := ExpandConstant('{log}');
+  if (Path <> '') and FileExists(Path) then
+    Result := FmtMessage(CustomMessage('SetupLog'), [Path])
+  else
+    Result := CustomMessage('SetupNoLog');
+end;
+
+function SetupProblem(Reason, Item: String): String;
+begin
+  Result := Reason;
+  if Item <> '' then Result := Result + #13#10 + Item;
+  Log(Result);
+  if not IsUninstaller then
+    Result := Result + #13#10 + CustomMessage('SetupKeep') + #13#10 + LogLocation;
+end;
+
+function Problem(Kind, Item: String): String;
+begin
+  Result := SetupProblem(CustomMessage('Setup' + Kind), Item);
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
@@ -621,7 +724,7 @@ begin
   begin
     Result := IsValidUserDataRoot(UserDataPage.Values[0], WizardDirValue);
     if not Result then
-      MsgBox(CustomMessage('UserDataInvalid'), mbInformation, MB_OK);
+      MsgBox(SetupProblem(CustomMessage('UserDataInvalid'), UserDataPage.Values[0]), mbInformation, MB_OK);
   end;
   if (CurPageID = ThirdPartyLicensePage.ID) and WizardIsComponentSelected('d3d12') and not ThirdPartyLicenseAccepted.Checked then
   begin
@@ -651,16 +754,16 @@ var
 begin
   Root := NormalizeUserDataPath(UserDataPage.Values[0]);
   if not IsValidUserDataRoot(Root, WizardDirValue) or not ForceDirectories(Root) then
-    RaiseException(CustomMessage('UserDataWriteFailed'));
+    RaiseException(SetupProblem(CustomMessage('UserDataWriteFailed'), Root));
   Marker := AddBackslash(Root) + UserDataMarkerName;
   { Never rewrite an existing marker: Initialized belongs to the App's migration
     transaction, and setup must not reset it during upgrades/reinstallation. }
   if not FileExists(Marker) then
     if not SaveStringToFile(Marker,
       '[MDA]'#13#10'AppId=' + UserDataAppId + #13#10'LayoutVersion=1'#13#10, False) then
-      RaiseException(CustomMessage('UserDataWriteFailed'));
+      RaiseException(SetupProblem(CustomMessage('UserDataWriteFailed'), Root));
   if not HasUserDataMarker(Root) then
-    RaiseException(CustomMessage('UserDataWriteFailed'));
+    RaiseException(SetupProblem(CustomMessage('UserDataWriteFailed'), Root));
   if not SameUserDataPath(Root, OriginalUserDataRoot) then
   begin
     MigrationSource := OriginalUserDataRoot;
@@ -671,10 +774,10 @@ begin
       MigrationSource := OriginalPreviousUserDataRoot;
     if not SameUserDataPath(Root, MigrationSource) then
       if not RegWriteStringValue(HKCU, UserDataRegistryKey, 'PreviousUserDataRoot', MigrationSource) then
-        RaiseException(CustomMessage('UserDataWriteFailed'));
+        RaiseException(SetupProblem(CustomMessage('UserDataWriteFailed'), Root));
   end;
   if not RegWriteStringValue(HKCU, UserDataRegistryKey, 'UserDataRoot', Root) then
-    RaiseException(CustomMessage('UserDataWriteFailed'));
+    RaiseException(SetupProblem(CustomMessage('UserDataWriteFailed'), Root));
 end;
 
 { Reconcile only MDA's own values. Do not carry the old uninsdeletekey
@@ -713,7 +816,7 @@ begin
   if RegQueryStringValue(HKCU, Key, Name, Value) and (CompareText(Value, Expected) = 0) then
   begin
     if not RegDeleteValue(HKCU, Key, Name) then
-      RaiseException(CustomMessage('TransferFailed'));
+      RaiseException(Problem('Registry', Key + '\' + Name));
     if Key <> RegisteredApps then RegDeleteKeyIfEmpty(HKCU, Key);
   end;
 end;
@@ -721,7 +824,7 @@ end;
 procedure WriteSetupValue(Key, Name, Value: String);
 begin
   if not RegWriteStringValue(HKCU, Key, Name, Value) then
-    RaiseException(CustomMessage('TransferFailed'));
+    RaiseException(Problem('Registry', Key + '\' + Name));
 end;
 
 function ManagedIcon(Value: String): Boolean;
@@ -773,7 +876,7 @@ begin
       not MatchesOrAbsent(Candidates, ProgId, '') or
       not MatchesOrAbsent(Capabilities + '\FileAssociations', Extension, ProgId) or
       not MatchesOrAbsent(AppKey + '\SupportedTypes', Extension, '') then
-      RaiseException(CustomMessage('TransferFailed'));
+      RaiseException(Problem('Association', Extension + ' / ' + Key));
     if Mode = ApplyShell then
     begin
       WriteSetupValue(Key + OpenVerb, '', OpenCommand(Current));
@@ -821,7 +924,7 @@ begin
     not MatchesOrAbsent(AppKey, 'FriendlyAppName', FriendlyName) or
     not MatchesOrAbsent(Capabilities, 'ApplicationName', UserDataAppId) or
     not MatchesOrAbsent(RegisteredApps, UserDataAppId, Capabilities)) then
-    RaiseException(CustomMessage('TransferFailed'));
+    RaiseException(Problem('Association', AppKey + ' / ' + Capabilities + ' / ' + RegisteredApps));
 
   if Selected and (Mode = ApplyShell) then
   begin
@@ -898,12 +1001,22 @@ end;
 procedure RemoveLink(Path: String);
 begin
   if OwnedLink(Path, False) and not DeleteFile(Path) then
-    RaiseException(CustomMessage('TransferFailed'));
+    RaiseException(Problem('Shortcut', Path));
 end;
 
-function Transfer(Phase: String): Boolean;
+procedure CheckInstallLink(Path: String; Installed: Boolean);
+begin
+  if Installed then
+  begin
+    if OwnedLink(ExpandConstant(Path), True) then Exit;
+  end
+  else if CanWriteLink(Path) then Exit;
+  RaiseException(Problem('Shortcut', ExpandConstant(Path)));
+end;
+
+function RunTransfer(Phase, FreshFrom: String): String;
 var
-  Params, Classic: String;
+  Params, Classic, ReportPath, Detail, Kind: String;
   Code: Integer;
   Lines: TArrayOfString;
 begin
@@ -911,45 +1024,121 @@ begin
 #ifdef HasClassic
   if WizardIsComponentSelected('classic') then Classic := 'yes';
 #endif
+  TransferAttempt := TransferAttempt + 1;
+  ReportPath := ExpandConstant('{tmp}\transfer-') + IntToStr(TransferAttempt) + '.txt';
   Params := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
     ExpandConstant('{tmp}\transfer.ps1') + '" -Phase ' + Phase +
     ' -Destination "' + NormalizeUserDataPath(WizardDirValue) + '" -ClassicSelection ' + Classic +
-    ' -PackageVersion "{#MdaVersion}"';
-  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params,
-    ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
-  if not Result then
+    ' -PackageVersion "{#MdaVersion}" -Attempt ' + IntToStr(TransferAttempt);
+  if FreshFrom <> '' then
+    Params := Params + ' -FreshFrom "' + FreshFrom + '"';
+  Log('MDA transfer: ' + Phase + ' ' + WizardDirValue);
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params,
+    ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) then
   begin
-    Log('MDA transfer failed: ' + Phase + ' (' + IntToStr(Code) + ')');
-    if LoadStringsFromFile(ExpandConstant('{tmp}\transfer-error.txt'), Lines) then
-      if GetArrayLength(Lines) > 0 then Log(Lines[0]);
+    Result := Problem('Launch', Phase + ': ' + SysErrorMessage(Code));
+    Exit;
   end;
+  Result := '';
+  if Code = 0 then Exit;
+  Detail := Phase + ' (' + IntToStr(Code) + ')';
+  Kind := 'Transfer';
+  if LoadStringsFromFile(ReportPath, Lines) and (GetArrayLength(Lines) = 3) then
+  begin
+    Kind := Lines[0];
+    { Another pending transaction was rejected before any moves.
+      Leave it intact for the original installer. }
+    if (Phase = 'Prepare') and (Kind = 'Retry') then Prepared := False;
+    Detail := Detail + #13#10 + Lines[1] + #13#10 + Lines[2];
+    if (Phase = 'Prepare') and (Kind = 'PreviousFolder') then
+    begin
+      Prepared := False;
+      if (FreshFrom = '') and not WizardSilent and IsPlainLocalUserDataPath(Lines[1]) and
+        not PathsOverlap(Lines[1], WizardDirValue) then
+      begin
+        if MsgBox(CustomMessage('SetupPreviousFolder') + #13#10 + Lines[1] + #13#10#13#10 +
+          CustomMessage('SetupFresh') + #13#10 + WizardDirValue + #13#10 + LogLocation,
+          mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        begin
+          Log('MDA fresh installation confirmed after missing registration path: ' + Lines[1]);
+          Result := RunTransfer('Prepare', Lines[1]);
+          Prepared := Result = '';
+          Exit;
+        end;
+      end;
+    end;
+  end
+  else
+    Detail := Detail + #13#10 + WizardDirValue;
+  Result := Problem(Kind, Detail);
 end;
 
-procedure RestorePrevious;
+function Transfer(Phase: String): String;
 begin
-  if Prepared then
+  Result := RunTransfer(Phase, '');
+end;
+
+function RestorePrevious: String;
+begin
+  Result := '';
+  if not Prepared then Exit;
+  Prepared := False;
+  try
+    Result := Transfer('Rollback');
+  except
+    Result := Problem('Transfer', 'Rollback: ' + GetExceptionMessage);
+  end;
+  if Result <> '' then
   begin
-    if not Transfer('Rollback') then Log('Retained MDA transfer for retry');
-    Prepared := False;
+    Result := CustomMessage('SetupRecovery') + #13#10 + Result;
+    Log(Result);
   end;
 end;
 
 procedure DeinitializeSetup;
+var
+  Failure: String;
 begin
-  RestorePrevious;
+  Failure := RestorePrevious;
+  if (Failure <> '') and not WizardSilent then MsgBox(Failure, mbError, MB_OK);
+end;
+
+procedure ReadPreviousEntry;
+var
+  Lines: TArrayOfString;
+  Path: String;
+begin
+  Path := ExpandConstant('{tmp}\previous.txt');
+  if not LoadStringsFromFile(Path, Lines) or (GetArrayLength(Lines) <> 2) or
+    (Copy(Lines[0], 1, 6) <> 'entry=') or
+    ((Lines[1] <> 'resume=True') and (Lines[1] <> 'resume=False')) then
+    RaiseException(Problem('Receipt', Path));
+  PreviousEntry := Copy(Lines[0], 7, Length(Lines[0]));
+  AllowCurrent := Lines[1] = 'resume=True';
 end;
 
 function PrepareTransfer: String;
 var
-  Lines: TArrayOfString;
+  Recovery: String;
 begin
-  Result := CustomMessage('TransferFailed');
   if not IsPlainLocalUserDataPath(WizardDirValue) or
-    not HasNoUserDataReparsePoints(WizardDirValue) or
-    PathsOverlap(WizardDirValue, OriginalUserDataRoot) then Exit;
+    not HasNoUserDataReparsePoints(WizardDirValue) then
+  begin
+    Result := Problem('Unsafe', WizardDirValue);
+    Exit;
+  end;
+  if PathsOverlap(WizardDirValue, OriginalUserDataRoot) then
+  begin
+    Result := Problem('DataOverlap', WizardDirValue + #13#10 + OriginalUserDataRoot);
+    Exit;
+  end;
   if (OriginalPreviousUserDataRoot <> '') and
-    PathsOverlap(WizardDirValue, OriginalPreviousUserDataRoot) then Exit;
-  if not FileExists(ExpandConstant('{tmp}\transfer.ps1')) then
+    PathsOverlap(WizardDirValue, OriginalPreviousUserDataRoot) then
+  begin
+    Result := Problem('DataOverlap', WizardDirValue + #13#10 + OriginalPreviousUserDataRoot);
+    Exit;
+  end;
+  if not FileExists(ExpandConstant('{tmp}\mda-incoming.json')) then
   begin
     ExtractTemporaryFile('components.ini');
     ExtractTemporaryFile('installer-components.ps1');
@@ -958,23 +1147,31 @@ begin
   end;
   Prepared := True;
   try
-    if not Transfer('Prepare') then Exit;
-    if not LoadStringsFromFile(ExpandConstant('{tmp}\previous.txt'), Lines) then Exit;
-    if GetArrayLength(Lines) <> 2 then Exit;
-    if Copy(Lines[0], 1, 6) <> 'entry=' then Exit;
-    PreviousEntry := Copy(Lines[0], 7, Length(Lines[0]));
-    AllowCurrent := Lines[1] = 'resume=True';
-    if (PreviousEntry <> '') and PathsOverlap(ExtractFileDir(PreviousEntry), UserDataPage.Values[0]) then Exit;
-    if not CanWriteLink('{group}\MDA.lnk') or
-      (WizardIsTaskSelected('desktopicon') and not CanWriteLink('{autodesktop}\MDA.lnk')) then Exit;
-    ReconcileShell(CheckShell);
-    Result := '';
-  finally
-    if Result <> '' then RestorePrevious;
+    Result := Transfer('Prepare');
+    if Result = '' then
+    begin
+      ReadPreviousEntry;
+      if (PreviousEntry <> '') and PathsOverlap(ExtractFileDir(PreviousEntry), UserDataPage.Values[0]) then
+        RaiseException(Problem('DataOverlap', PreviousEntry + #13#10 + UserDataPage.Values[0]));
+      CheckInstallLink('{group}\MDA.lnk', False);
+      if WizardIsTaskSelected('desktopicon') then CheckInstallLink('{autodesktop}\MDA.lnk', False);
+      ReconcileShell(CheckShell);
+    end;
+  except
+    Result := GetExceptionMessage;
+    if Pos(LogLocation, Result) = 0 then Result := Problem('Transfer', 'Prepare: ' + Result);
+    Log('MDA Prepare: ' + Result);
+  end;
+  if Result <> '' then
+  begin
+    Recovery := RestorePrevious;
+    if Recovery <> '' then Result := Recovery + #13#10 + Result;
   end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Failure: String;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -982,9 +1179,10 @@ begin
       needs a same-package retry, never an old/new mixture from rollback. }
     Prepared := False;
     AllowCurrent := True;
-    if not Transfer('Verify') or not OwnedLink(ExpandConstant('{group}\MDA.lnk'), True) or
-      (WizardIsTaskSelected('desktopicon') and not OwnedLink(ExpandConstant('{autodesktop}\MDA.lnk'), True)) then
-      RaiseException(CustomMessage('TransferFailed'));
+    Failure := Transfer('Verify');
+    if Failure <> '' then RaiseException(Failure);
+    CheckInstallLink('{group}\MDA.lnk', True);
+    if WizardIsTaskSelected('desktopicon') then CheckInstallLink('{autodesktop}\MDA.lnk', True);
     ReconcileShell(ApplyShell);
     if WizardIsTaskSelected('desktopicon') then
       WriteSetupValue(UninstallKey, 'MdaDesktopTarget', ExpandConstant('{app}\Mda.App.exe'))
@@ -995,7 +1193,8 @@ begin
         RegDeleteValue(HKCU, UninstallKey, 'MdaDesktopTarget');
     end;
     SaveUserDataLocation;
-    if not Transfer('Commit') then RaiseException(CustomMessage('TransferFailed'));
+    Failure := Transfer('Commit');
+    if Failure <> '' then RaiseException(Failure);
     TransferComplete := True;
   end;
 end;
@@ -1039,17 +1238,17 @@ begin
   end;
 #endif
   if (Result = '') and not IsValidUserDataRoot(UserDataPage.Values[0], WizardDirValue) then
-    Result := CustomMessage('UserDataInvalid');
+    Result := CustomMessage('UserDataInvalid') + #13#10 + UserDataPage.Values[0];
   { Refusing a runtime license must leave the previous installation intact. }
   if Result = '' then
   begin
     try
       Result := PrepareTransfer;
     except
-      Log(GetExceptionMessage);
-      Result := CustomMessage('TransferFailed');
+      Result := Problem('Transfer', 'Prepare: ' + GetExceptionMessage);
     end;
-  end;
+  end
+  else Result := SetupProblem(Result, WizardDirValue);
 end;
 
 function InitializeUninstall: Boolean;

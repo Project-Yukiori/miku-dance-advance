@@ -467,6 +467,64 @@ foreach ($receipt in 'missing','partial','complete') {
     }
 }
 
+foreach ($kind in 'empty','blank','cut','unfinished') {
+    Test-Case "receipt-$kind" {
+        New-Fixture "receipt-$kind" 'Mda'
+        $path = "$old\package-manifest.json"
+        $fragment = switch ($kind) {
+            empty { '' }
+            blank { '   ' }
+            cut { '{"schemaVersion":1,"product":"MDA","files":[' }
+            unfinished { '{"files":[{"path":"runtime.dll","sha256":"' + (Get-Digest "$old\runtime.dll") + '"}' }
+        }
+        Write-Text $path $fragment
+        $original = Get-FixtureProof $old
+        Run-Step Prepare
+        Run-Step Rollback
+        Assert-That ((Get-FixtureProof $old) -ceq $original) 'fragment rollback'
+        Run-Step Prepare
+        Finish-Install
+        $dir = @(Get-ChildItem -LiteralPath $old -Directory -Force -Filter '.mda-preserved-*')
+        Assert-That ($dir.Count -eq 1) 'missing retained files'
+        $root = $dir[0].FullName
+        Assert-That ([IO.File]::ReadAllText("$root\package-manifest.json.bak") -ceq $fragment) 'lost fragment'
+        Assert-That ([IO.File]::ReadAllText("$root\runtime.dll.bak") -ceq 'runtime.dll-1.0.0') 'trusted fragment'
+        Assert-That ((Get-Digest $path) -eq (Get-Digest $manifestPath)) 'wrong installed receipt'
+    }
+}
+
+Test-Case receiptBoundaries {
+    New-Fixture receiptBoundaries 'Mda'
+    $path = "$old\package-manifest.json"
+    $cut = '{"schemaVersion":1,"product":"MDA","files":['
+    $full = [IO.File]::ReadAllText($path)
+    foreach ($bad in $full.Replace('"MDA"','"Other"'), $full.Replace('"win-x64"','"other"'),
+        $cut.Replace('"MDA"','"Other"'), '{"product":"Other"', '{"schemaVersion":2,"files":[', '{bad}', '{}') {
+        Write-Text $path $bad
+        $before = Get-FixtureProof $old
+        Expect-Error { Run-Step Prepare } '.+'
+        Assert-That (!$memory.value -and (Get-FixtureProof $old) -ceq $before) 'accepted invalid identity'
+    }
+    Write-Text $path $cut
+    $lock = [IO.File]::Open($path, 'Open', 'Read', 'None')
+    try { Assert-Failure { Run-Step Prepare } Busy $path } finally { $lock.Dispose() }
+    $to = "$old-other"
+    Expect-Error { Run-Step Prepare } '.+'
+    $to = $old
+    Write-Text "$old\plugins\other.dll" 'private'
+    Assert-Failure { Run-Step Prepare } Occupied "$old\plugins\other.dll"
+    Assert-That (!$memory.value -and [IO.File]::ReadAllText($path) -ceq $cut) 'staged invalid source'
+    New-Fixture noRegistration ''
+    $to = $old
+    Write-Text "$old\package-manifest.json" $cut
+    Assert-Failure { Run-Step Prepare } Occupied "$old\package-manifest.json"
+    New-Fixture badIncoming 'Mda'
+    $to = $old
+    Write-Text $manifestPath $cut
+    Expect-Error { Run-Step Prepare } '.+'
+    Assert-That (!$memory.value) 'accepted broken package'
+}
+
 Test-Case preservedConflict {
     New-Fixture preservedConflict 'Mda'
     Write-Text "$old\runtime.dll" 'edited'

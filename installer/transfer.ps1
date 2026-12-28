@@ -61,10 +61,39 @@ function Get-Digest([string]$Path) {
     } finally { $stream.Dispose() }
 }
 
+# Both PowerShell versions report malformed JSON as ArgumentException.
+# Only an unfinished object is eligible. Reject recognizable foreign headers
+# even when cut short. Never recover file names or hashes from the fragment.
+function Test-InterruptedReceipt([string]$Text, [string]$Version) {
+    if ($Text -notmatch '^\s*\{\s*("|$)') { return $false }
+    $tokens = $Text -replace '"(?:[^"\\]|\\.)*(?:"|$)', ''
+    if ([regex]::Matches($tokens, '\{').Count -le [regex]::Matches($tokens, '\}').Count) { return $false }
+    $expected = @{ product = '"MDA"'; schemaVersion = '1'; runtime = '"win-x64"'; version = '"' + $Version + '"'; selfContained = 'true' }
+    foreach ($field in $expected.Keys) {
+        foreach ($match in [regex]::Matches($Text, '(?i)"' + $field + '"\s*:\s*("[^"]*"|[^"\s,}\]]+)(?=\s*(?:[,}\]]|$))')) {
+            if ($match.Groups[1].Value -cne $expected[$field]) { return $false }
+        }
+    }
+    return $true
+}
+
+function Read-Receipt([string]$Manifest, [string]$Version, [bool]$Repair) {
+    $text = [IO.File]::ReadAllText($Manifest)
+    if ($Repair -and [string]::IsNullOrWhiteSpace($text)) { return $null }
+    try { $data = ConvertFrom-Json -InputObject $text }
+    catch [ArgumentException] {
+        if ($Repair -and (Test-InterruptedReceipt $text $Version)) { return $null }
+        throw
+    }
+    if (!$data -or $data.schemaVersion -ne 1 -or $data.product -cne 'MDA' -or $data.runtime -ne 'win-x64' -or
+        !$data.version -or ($Version -and $data.version -ne $Version) -or !$data.selfContained) { throw 'Invalid package identity' }
+    return $data
+}
+
 function Read-Payload([string]$Manifest, [string]$Version, [bool]$Incoming, [bool]$WithClassic, [switch]$Partial) {
-    $data = [IO.File]::ReadAllText($Manifest) | ConvertFrom-Json
-    if ($data.schemaVersion -ne 1 -or $data.product -cne 'MDA' -or $data.runtime -ne 'win-x64' -or
-        !$Version -or $data.version -ne $Version -or !$data.selfContained) { throw 'Invalid package identity' }
+    if (!$Version) { throw 'Invalid package identity' }
+    $data = Read-Receipt $Manifest $Version ($Partial -and !$Incoming)
+    if ($null -eq $data) { return @{} }
     $files = @{}
     foreach ($file in $data.files) {
         $name = $file.path
@@ -260,6 +289,13 @@ function Get-RepairPayload($Registration, [string]$Root, $Incoming) {
     foreach ($name in (@($Incoming.Keys) + @($retire.Keys) | Sort-Object -Unique)) {
         $path = Get-PayloadPath $Root $name
         if (![IO.File]::Exists($path)) { continue }
+        if (!$Registration -and $name -eq 'package-manifest.json') {
+            # A destination receipt without a matching registration confers
+            # no ownership. In particular, never repair an unreadable one.
+            try { [void](Read-Receipt $path '' $false) }
+            catch [ArgumentException] { Stop-Transfer 'Occupied' $path 'Invalid unregistered receipt' }
+            catch { $_.Exception.GetBaseException().Data['Path'] = $path; throw }
+        }
         $digest = Get-Digest $path
         $keep = !$known.ContainsKey($name) -or $known[$name] -ne $digest
         if ($keep -and !$Incoming.ContainsKey($name)) {

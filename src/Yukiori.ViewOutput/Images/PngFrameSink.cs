@@ -11,7 +11,10 @@ using Yukiori.Application;
 namespace Yukiori.ViewOutput.Images;
 
 /// <summary>Writes one PNG into a unique file beside the destination, replacing the old file only at Complete.</summary>
-public sealed class PngFrameSink(string outputPath) : PngOutputSink(outputPath, sequence: false);
+public sealed class PngFrameSink(string outputPath) : PngOutputSink(outputPath, sequence: false)
+{
+    public PngFrameReceipt? Receipt { get; init; }
+}
 
 /// <summary>Publishes a new directory containing ordered PNGs and a complete manifest. An existing directory is never replaced.</summary>
 public sealed class PngSequenceSink(string outputDirectory) : PngOutputSink(outputDirectory, sequence: true);
@@ -19,6 +22,7 @@ public sealed class PngSequenceSink(string outputDirectory) : PngOutputSink(outp
 /// <summary>Single-use, serial PNG output lifecycle shared by still and sequence sinks.</summary>
 public abstract class PngOutputSink : IFrameSink
 {
+    private PngFrameReceipt? ReceiptForImage => (this as PngFrameSink)?.Receipt;
     private readonly string destination;
     private readonly bool sequence;
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -50,6 +54,8 @@ public abstract class PngOutputSink : IFrameSink
             this.request = request;
             string parent = Path.GetDirectoryName(destination) ?? throw new ArgumentException("Output must name a file or job directory.");
             if (!Directory.Exists(parent)) throw new DirectoryNotFoundException(parent);
+            if (ReceiptForImage is not null && AllowOverwrite)
+                throw new InvalidOperationException("Tracked PNG output requires a new file.");
             if (!sequence && !AllowOverwrite && (File.Exists(destination) || Directory.Exists(destination)))
                 throw new IOException("The PNG destination already exists and replacement was not approved.");
             if (sequence && (Directory.Exists(destination) || File.Exists(destination))) throw new IOException("The PNG sequence destination already exists; choose a new job directory.");
@@ -81,7 +87,7 @@ public abstract class PngOutputSink : IFrameSink
             if (written >= request!.Plan.FrameCount || sample != request.Plan.GetSample(written)) throw new InvalidOperationException("PNG frames must exactly follow the planned frame order and rational timestamps.");
             if (frame.Width != request.Plan.Width || frame.Height != request.Plan.Height) throw new InvalidOperationException("PNG dimensions differ from the output plan.");
             string name = "frame-" + written.ToString("D8", CultureInfo.InvariantCulture) + ".png";
-            await PngEncoder.WriteAsync(sequence ? Path.Combine(temporary!, name) : temporary!, frame, cancellationToken).ConfigureAwait(false);
+            await PngEncoder.WriteAsync(sequence ? Path.Combine(temporary!, name) : temporary!, frame, cancellationToken, ReceiptForImage).ConfigureAwait(false);
             if (manifest is not null)
             {
                 manifest.WriteStartObject(); manifest.WriteNumber("index", sample.Index); manifest.WriteString("file", name);
@@ -108,6 +114,7 @@ public abstract class PngOutputSink : IFrameSink
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (sequence) Directory.Move(temporary!, destination); else File.Move(temporary!, destination, overwrite: AllowOverwrite);
+            ReceiptForImage?.Published(destination);
             temporary = null; state = SinkState.Completed;
         }
         catch { MarkFaulted(); throw; }

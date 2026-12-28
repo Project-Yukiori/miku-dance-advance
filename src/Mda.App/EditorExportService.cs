@@ -157,7 +157,8 @@ public static partial class EditorExportService
                 {
                     sink = draft.MediaKind switch
                     {
-                        OutputMediaKind.PngImage => new PngFrameSink(draft.Destination) { AllowOverwrite = draft.AllowPngOverwrite },
+                        OutputMediaKind.PngImage => new PngFrameSink(draft.Destination)
+                        { AllowOverwrite = draft.AllowPngOverwrite, Receipt = draft.PreviewReceipt },
                         OutputMediaKind.PngSequence => new PngSequenceSink(draft.Destination),
                         OutputMediaKind.Video => new FfmpegFrameSink(tools!, videoOptions!),
                         _ => throw new ArgumentOutOfRangeException(nameof(draft))

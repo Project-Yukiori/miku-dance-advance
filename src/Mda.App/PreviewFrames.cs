@@ -86,13 +86,12 @@ internal static class PreviewFrames
             var plan = new OfflineFramePlan(request.Width, request.Height, rate, frame, frame, Math.Min(frame, request.PreRollFrames));
             var draft = new OutputSettingsDraft(preset, new ExportRequest(plan), OutputMediaKind.PngImage,
                 Path.Combine(staging, $"frame-{frame:D8}.png"), false, background, null)
-                { AllowPngOverwrite = false, PreviewPhysicsEnabled = !off };
+                { AllowPngOverwrite = false, PreviewReceipt = new(), PreviewPhysicsEnabled = !off };
             draft.Validate();
             return draft;
         }).ToArray();
 
         // Only the final rename publishes the sequence. No partial output is visible at the requested name.
-        int completed = 0;
         Directory.CreateDirectory(staging);
         try
         {
@@ -104,7 +103,6 @@ internal static class PreviewFrames
                 var result = await render(draft, token).ConfigureAwait(false);
                 if (result.CompletedFrames != 1 || !File.Exists(draft.Destination))
                     throw new InvalidDataException("Expected one exported PNG per preview sample.");
-                completed++;
                 ticks += result.SimulationTicks;
             }
             var receipt = new
@@ -115,23 +113,30 @@ internal static class PreviewFrames
             };
             AssetCatalogFileSystem.EnsureNoReparsePoints(staging);
             token.ThrowIfCancellationRequested();
+            if (Directory.EnumerateFileSystemEntries(staging).Take(drafts.Length + 1).Count() != drafts.Length)
+                throw new IOException("Unexpected preview staging contents.");
+            foreach (var draft in drafts) draft.PreviewReceipt!.Verify();
+            token.ThrowIfCancellationRequested();
             Directory.Move(staging, target);
             return receipt;
         }
         catch (Exception failure)
         {
+            List<Exception> errors = [failure];
             try
             {
-                // Never remove an unclaimed file, including one that raced the PNG sink.
                 AssetCatalogFileSystem.EnsureNoReparsePoints(staging);
-                for (int i = 0; i < completed; i++)
-                    File.Delete(drafts[i].Destination);
+                // Publication precedes renderer disposal. A failed call can still own its PNG.
+                foreach (var draft in drafts)
+                {
+                    try { draft.PreviewReceipt!.Discard(); }
+                    catch (Exception cleanup) { errors.Add(cleanup); }
+                }
                 Directory.Delete(staging);
             }
-            catch (Exception cleanup)
-            {
-                throw new AggregateException("Preview failed and staging could not be fully removed.", failure, cleanup);
-            }
+            catch (Exception cleanup) { errors.Add(cleanup); }
+            if (errors.Count > 1)
+                throw new AggregateException("Preview failed and staging could not be fully removed.", errors);
             throw;
         }
     }

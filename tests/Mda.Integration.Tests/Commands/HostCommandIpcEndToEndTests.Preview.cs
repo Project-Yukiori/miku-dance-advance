@@ -70,13 +70,13 @@ public sealed partial class HostCommandIpcEndToEndTests
         var sample = new PreviewFramesRequest([0], 8, 4, "off", 0, "race");
         string target = Path.Combine(_tempDir, "preview-race");
         string marker = Path.Combine(target, "keep.txt");
-        Task<ExportResult> Capture(OutputSettingsDraft draft, CancellationToken token)
+        async Task<ExportResult> Capture(OutputSettingsDraft draft, CancellationToken token)
         {
             Assert.False(draft.PreviewPhysicsEnabled);
             Directory.CreateDirectory(target);
             File.WriteAllText(marker, "original");
-            File.WriteAllBytes(draft.Destination, [1]);
-            return Task.FromResult(new ExportResult(1, 0, "fake"));
+            await WritePreviewSampleAsync(draft, token);
+            return new ExportResult(1, 0, "fake");
         }
         await Assert.ThrowsAnyAsync<IOException>(() => PreviewFrames.RunAsync(sample, _tempDir, 0, Vector4.Zero, Capture, Ct));
         await Assert.ThrowsAsync<CommandRejectedException>(() => PreviewFrames.RunAsync(sample, _tempDir, 0,
@@ -122,21 +122,106 @@ public sealed partial class HostCommandIpcEndToEndTests
         var sample = new PreviewFramesRequest([30, 0, 15, 30], 640, 360, "preroll", 20, "check");
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         List<(uint, uint)> seen = [];
-        Task<ExportResult> Capture(OutputSettingsDraft draft, CancellationToken token)
+        async Task<ExportResult> Capture(OutputSettingsDraft draft, CancellationToken token)
         {
             Assert.True(draft.PreviewPhysicsEnabled);
             Assert.False(draft.AllowPngOverwrite);
             Assert.Equal(1, draft.BackgroundColor.W);
             var plan = draft.Request.Plan;
             seen.Add((plan.StartFrame, plan.PhysicsPreRollFrames));
-            File.WriteAllBytes(draft.Destination, [1]);
+            await WritePreviewSampleAsync(draft, token);
             if (seen.Count == 3) cancel.Cancel();
-            return Task.FromResult(new ExportResult(1, 0, "fake"));
+            return new ExportResult(1, 0, "fake");
         }
         var prior = Directory.GetFileSystemEntries(_tempDir).Order().ToArray();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             PreviewFrames.RunAsync(sample, _tempDir, 30, Vector4.Zero, Capture, cancel.Token));
         Assert.Equal([(0u, 0u), (15u, 15u), (30u, 20u)], seen);
         Assert.Equal(prior, Directory.GetFileSystemEntries(_tempDir).Order().ToArray());
+    }
+
+    private static async Task WritePreviewSampleAsync(OutputSettingsDraft draft, CancellationToken token)
+    {
+        var plan = draft.Request.Plan;
+        await using var sink = new Yukiori.ViewOutput.Images.PngFrameSink(draft.Destination)
+        { AllowOverwrite = draft.AllowPngOverwrite, Receipt = draft.PreviewReceipt };
+        using var pixels = new FrameBufferLease(plan.Width, plan.Height, plan.Width * 4,
+            new byte[plan.Width * plan.Height * 4]);
+        await sink.BeginAsync(draft.Request, token);
+        await sink.WriteAsync(plan.GetSample(0), pixels, token);
+        await sink.CompleteAsync(token);
+    }
+
+    private sealed class FailingReleaseFrames(int failAt) : CpuFrames, IAsyncDisposable
+    {
+        private int releases;
+        ValueTask IAsyncDisposable.DisposeAsync() => ++releases == failAt
+            ? ValueTask.FromException(new IOException("Renderer release failed."))
+            : ValueTask.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task PreviewFrames_ReleaseFailureAfterPngMoveRemovesOwnedFrames(int failAt)
+    {
+        var frames = new FailingReleaseFrames(failAt);
+        using var workspace = CreateExportWorkspace(frames);
+        var request = new PreviewFramesRequest([0, 1], 8, 4, "off", 0, "late");
+        var error = await Assert.ThrowsAsync<IOException>(() => PreviewFrames.RunAsync(request, _tempDir,
+            2, Vector4.One, (draft, ct) => EditorExportService.ExportAsync(workspace, draft, null, null, token: ct), Ct));
+        Assert.Equal("Renderer release failed.", error.Message);
+        Assert.Equal(failAt, frames.Captures);
+        Assert.False(Directory.Exists(Path.Combine(_tempDir, "preview-late")));
+        Assert.Empty(Directory.GetDirectories(_tempDir, ".preview-*"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PreviewFrames_PreserveUnownedPngDuringFailure(bool replaceFirst)
+    {
+        var frames = new FailingReleaseFrames(2);
+        using var workspace = CreateExportWorkspace(frames);
+        string? foreign = null;
+        frames.BeforeCapture = count =>
+        {
+            if (count != 2) return;
+            string staging = Assert.Single(Directory.GetDirectories(_tempDir, ".preview-*"));
+            foreign = Path.Combine(staging, replaceFirst ? "frame-00000000.png" : "frame-00000001.png");
+            if (replaceFirst) File.Move(foreign, Path.Combine(_tempDir, "first.png"));
+            File.WriteAllText(foreign, "keep");
+        };
+        var request = new PreviewFramesRequest([0, 1], 8, 4, "off", 0, "conflict");
+        await Assert.ThrowsAsync<AggregateException>(() => PreviewFrames.RunAsync(request, _tempDir,
+            2, Vector4.One, (draft, ct) => EditorExportService.ExportAsync(workspace, draft, null, null, token: ct), Ct));
+        Assert.False(Directory.Exists(Path.Combine(_tempDir, "preview-conflict")));
+        Assert.NotNull(foreign);
+        Assert.Equal("keep", File.ReadAllText(foreign));
+        Assert.Equal(foreign, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(foreign)!)));
+    }
+
+    [Fact]
+    public async Task PreviewFrames_RejectsReplacedFirstFrameBeforeDirectoryPublication()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows file IDs.");
+        var frames = new CpuFrames();
+        using var workspace = CreateExportWorkspace(frames);
+        string? first = null;
+        string original = Path.Combine(_tempDir, "original.png");
+        frames.BeforeCapture = count =>
+        {
+            if (count != 2) return;
+            first = Path.Combine(Assert.Single(Directory.GetDirectories(_tempDir, ".preview-*")), "frame-00000000.png");
+            File.Move(first, original);
+            File.Copy(original, first);
+        };
+        var request = new PreviewFramesRequest([0, 1], 8, 4, "off", 0, "replaced");
+        await Assert.ThrowsAsync<AggregateException>(() => PreviewFrames.RunAsync(request, _tempDir,
+            2, Vector4.One, (draft, ct) => EditorExportService.ExportAsync(workspace, draft, null, null, token: ct), Ct));
+        Assert.False(Directory.Exists(Path.Combine(_tempDir, "preview-replaced")));
+        Assert.NotNull(first);
+        Assert.Equal(File.ReadAllBytes(original), File.ReadAllBytes(first));
+        Assert.Equal(first, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(first)!)));
     }
 }

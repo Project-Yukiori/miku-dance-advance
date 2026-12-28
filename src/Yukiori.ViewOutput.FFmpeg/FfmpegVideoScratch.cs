@@ -4,8 +4,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-using System.ComponentModel;
-using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 namespace Yukiori.ViewOutput.FFmpeg;
@@ -25,7 +23,7 @@ internal sealed class FfmpegVideoScratch(string directory, string path)
         Directory.CreateDirectory(directory);
         if (OperatingSystem.IsWindows())
         {
-            directoryOwner = Windows.Open(directory, delete: false);
+            directoryOwner = WindowsScratch.Open(directory, delete: false);
             if ((File.GetAttributes(directoryOwner) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Refusing a redirected video scratch directory.");
         }
@@ -35,8 +33,8 @@ internal sealed class FfmpegVideoScratch(string directory, string path)
         // The writer denies rename until we have pinned the newly created file.
         if (OperatingSystem.IsWindows())
         {
-            fileOwner = Windows.Open(path, delete: false);
-            Windows.RequireSameFile(fileOwner, stream.SafeFileHandle);
+            fileOwner = WindowsScratch.Open(path, delete: false);
+            WindowsScratch.RequireSameFile(fileOwner, stream.SafeFileHandle);
         }
         filePending = true;
         await stream.WriteAsync(bytes, token).ConfigureAwait(false);
@@ -70,95 +68,29 @@ internal sealed class FfmpegVideoScratch(string directory, string path)
         {
             try
             {
-                using var parent = Windows.Verified(directory, directoryOwner!, delete: true);
+                using var parent = WindowsScratch.Verified(directory, directoryOwner!, delete: true);
                 if (filePending)
                 {
-                    using var file = Windows.Verified(path, fileOwner!, delete: true);
-                    Windows.Remove(file);
+                    using var file = WindowsScratch.Verified(path, fileOwner!, delete: true);
+                    WindowsScratch.Remove(file);
                     filePending = false;
                     fileOwner!.Dispose();
                 }
-                Windows.Remove(parent);
+                WindowsScratch.Remove(parent);
                 directoryPending = false;
                 directoryOwner!.Dispose();
                 return;
             }
-            catch (IOException ex) when (ex.HResult == Windows.SharingViolation && attempt < RetryDelaysMs.Length)
+            catch (IOException ex) when (ex.HResult == WindowsScratch.SharingViolation && attempt < RetryDelaysMs.Length)
             {
                 // A reader may briefly deny DELETE. Confirm identity before waiting and again
                 // on the actual delete handles. Never retry permissions or a non-empty directory.
-                using (Windows.Verified(directory, directoryOwner!, delete: false))
+                using (WindowsScratch.Verified(directory, directoryOwner!, delete: false))
                 {
-                    if (filePending) Windows.Verified(path, fileOwner!, delete: false).Dispose();
+                    if (filePending) WindowsScratch.Verified(path, fileOwner!, delete: false).Dispose();
                 }
                 await Task.Delay(RetryDelaysMs[attempt]).ConfigureAwait(false);
             }
         }
-    }
-
-    // A metadata-only owner pins the file ID against reuse without blocking FFmpeg or a rename.
-    // Delete handles deny rename and are used for both the identity check and disposition.
-    private static class Windows
-    {
-        internal const int SharingViolation = unchecked((int)0x80070020);
-        private const uint Delete = 0x10000, OpenExisting = 3, BackupSemantics = 0x02000000, OpenReparsePoint = 0x00200000;
-        private const int FileIdInfo = 18, FileDispositionInfo = 4;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private readonly record struct Identity(ulong Volume, ulong Low, ulong High);
-
-        internal static SafeFileHandle Open(string name, bool delete)
-        {
-            var handle = CreateFileW(name, delete ? Delete : 0, delete ? FileShare.ReadWrite : FileShare.ReadWrite | FileShare.Delete,
-                IntPtr.Zero, OpenExisting, BackupSemantics | OpenReparsePoint, IntPtr.Zero);
-            if (handle.IsInvalid) throw Error();
-            return handle;
-        }
-
-        internal static SafeFileHandle Verified(string name, SafeFileHandle owner, bool delete)
-        {
-            var handle = Open(name, delete);
-            try
-            {
-                RequireSameFile(handle, owner);
-                return handle;
-            }
-            catch { handle.Dispose(); throw; }
-        }
-
-        internal static void RequireSameFile(SafeFileHandle handle, SafeFileHandle owner)
-        {
-            if (Identify(handle) != Identify(owner))
-                throw new IOException("The video scratch entry was replaced. Cleanup refused.");
-        }
-
-        private static Identity Identify(SafeFileHandle handle)
-        {
-            if (!GetFileInformationByHandleEx(handle, FileIdInfo, out var id, (uint)Marshal.SizeOf<Identity>()))
-                throw Error();
-            return id;
-        }
-
-        internal static void Remove(SafeFileHandle handle)
-        {
-            byte remove = 1;
-            if (!SetFileInformationByHandle(handle, FileDispositionInfo, ref remove, 1)) throw Error();
-        }
-
-        private static Exception Error()
-        {
-            int code = Marshal.GetLastWin32Error();
-            var error = new Win32Exception(code);
-            return code == 5 ? new UnauthorizedAccessException(error.Message, error)
-                : new IOException(error.Message, unchecked((int)0x80070000) | code);
-        }
-
-        [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern SafeFileHandle CreateFileW(string name, uint access, FileShare share, IntPtr security,
-            uint creation, uint flags, IntPtr template);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int info, out Identity value, uint size);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int info, ref byte value, uint size);
     }
 }

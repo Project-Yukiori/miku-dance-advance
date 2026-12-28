@@ -12,9 +12,10 @@ namespace Yukiori.ViewOutput.Images;
 /// <summary>Streaming PNG RGBA8 encoder. Uses the runtime zlib implementation; IDAT buffering is bounded to 64KiB.</summary>
 internal static class PngEncoder
 {
-    public static async ValueTask WriteAsync(string path, FrameBufferLease frame, CancellationToken token)
+    public static async ValueTask WriteAsync(string path, FrameBufferLease frame, CancellationToken token, PngFrameReceipt? receipt)
     {
-        await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous);
+        await using var output = new FileStream(path, FileMode.CreateNew,
+            receipt is not null && !OperatingSystem.IsWindows() ? FileAccess.ReadWrite : FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous);
         output.Write(new byte[] {137,80,78,71,13,10,26,10});
         byte[] header = new byte[13];
         BinaryPrimitives.WriteInt32BigEndian(header, frame.Width); BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), frame.Height);
@@ -35,6 +36,7 @@ internal static class PngEncoder
         token.ThrowIfCancellationRequested(); Chunk(output, "IEND"u8, []);
         await output.FlushAsync(token).ConfigureAwait(false);
         output.Flush(flushToDisk: true);
+        receipt?.CaptureIdentity(output);
     }
 
     private static void Chunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)

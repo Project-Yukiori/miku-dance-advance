@@ -347,6 +347,62 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
     }, Token);
 
     [Theory]
+    [InlineData("ruler", 6)]
+    [InlineData("box", 6)]
+    [InlineData("lost", 6)]
+    [InlineData("scroll", 2)]
+    [InlineData("focus", 1)]
+    [InlineData("projection", 0)]
+    [InlineData("reorder", 4)]
+    [InlineData("middle", 2)]
+    [InlineData("restore", 4)]
+    public async Task ResizeDuringCaptureRespectsTrackNavigation(string action, int expectedFirst) => await session.Dispatch(() =>
+    {
+        var tracks = Enumerable.Range(0, 8).Select(i => new EditorTimelineTrack(KeyframeTrackKind.Bone, $"bone{i}", [12u])).ToArray();
+        var timeline = new EditorTimeline { Tracks = tracks, HasTracks = true, TrackHeaderWidth = 120, PixelsPerFrame = 4 };
+        var window = new Window { Width = 500, Height = 132, Content = timeline };
+        try
+        {
+            void Layout()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            }
+            window.Show();
+            Layout();
+            timeline.FocusRow = action == "reorder" ? -1 : 0;
+            int first = action == "middle" ? 2 : 4;
+            timeline.FirstVisibleTrack = first;
+            var point = new Point(200, action is "box" or "lost" ? 40 : 12);
+            IPointer? pointer = null;
+            window.AddHandler(InputElement.PointerPressedEvent, (_, e) => pointer = e.Pointer, RoutingStrategies.Tunnel);
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            Assert.Same(timeline, pointer!.Captured);
+            window.Height = 106;
+            Layout();
+            window.Height = 80;
+            Layout();
+            Assert.Equal(first, timeline.FirstVisibleTrack);
+            switch (action)
+            {
+                case "lost": pointer.Capture(null); break;
+                case "scroll": timeline.FirstVisibleTrack = 2; break;
+                case "focus": timeline.FocusRow = 1; break;
+                case "reorder": timeline.Tracks = tracks.Reverse().ToArray(); break;
+                case "projection": timeline.Tracks = tracks[..5]; break;
+                case "restore": window.Height = 132; Layout(); break;
+            }
+            window.MouseUp(point, MouseButton.Left);
+            Layout();
+            Assert.Equal(expectedFirst, timeline.FirstVisibleTrack);
+            return true;
+        }
+        finally { window.Close(); }
+    }, Token);
+
+    [Theory]
     [InlineData(0)]
     [InlineData(3)]
     [InlineData(10)]

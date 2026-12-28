@@ -256,6 +256,12 @@ public sealed partial class EditorProjectWorkspace : IDisposable
     public static SceneAnimationModelAsset LoadModelAssetWithLimits(string path, long maxBytes, CancellationToken token = default)
         => CreateModelAsset(ReadModel(path, maxBytes, token), path, token);
 
+    internal static SceneAnimationModelAsset LoadModelAssetWithLimits(string path, EditorPreferences preferences, CancellationToken token)
+    {
+        using var scope = EditorAssetPrefetch.Begin(preferences.PmxMaxBytes, preferences.ModelTextureMaxBytes);
+        return scope.LoadModel(path, token);
+    }
+
     internal static PmxModel ReadModel(string path, long maxBytes, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -277,15 +283,15 @@ public sealed partial class EditorProjectWorkspace : IDisposable
     /// <summary>Builds a render source for the exact model already prepared by the PMM/core reader.
     /// The source path is used only to resolve read-only model-local textures.</summary>
     /// <remarks>Referenced images decode in parallel, then the adapter consumes them in its own order, so
-    /// diagnostics, failures and pixels match sequential loading. An open operation's scope shares decodes.</remarks>
+    /// image diagnostics follow request order. Concurrent decodes share the total pixel budget. An open operation's scope shares decodes.</remarks>
     public static SceneAnimationModelAsset CreateModelAsset(PmxModel model, string path, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         token.ThrowIfCancellationRequested();
         string root = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        var scope = EditorAssetPrefetch.Current?.Textures;
-        var textures = scope ?? new SceneTextureCache();
+        var scope = EditorAssetPrefetch.Current?.Batch;
+        var textures = scope ?? new EditorTextureBatch(new());
         try
         {
             EditorAssetPrefetch.PrefetchTextures(textures, model, root, token);
@@ -959,7 +965,7 @@ public sealed partial class EditorProjectWorkspace : IDisposable
         EditorProjectLoadedCandidate loaded;
         EditorPoseDraftPackage drafts;
         // Models and images are prepared in the background for this open only; the ordered loader consumes them.
-        using (var prefetch = EditorAssetPrefetch.Begin(modelMaxBytes))
+        using (var prefetch = EditorAssetPrefetch.Begin(modelMaxBytes, Preferences.ModelTextureMaxBytes))
             loaded = persistence.Load(fullPath, PackageCacheDirectory, prefetch.LoadModel,
                 PhysicsProviderFactory(), limits with { ModelPrefetch = prefetch.PrefetchModels }, token);
         try

@@ -9,5 +9,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <InternalsVisibleTo Include="Yukiori.Application" />
+    <!-- PMD and the higher-level format readers share one strict code-page implementation. -->
+    <Compile Include="../Yukiori.Formats/LegacyAnsiEncoding.cs" Link="LegacyAnsiEncoding.cs" />
+    <EmbeddedResource Include="../Yukiori.Formats/Resources/cp932-duplicates.bin" LogicalName="Yukiori.Formats.cp932-duplicates.bin" />
+    <None Include="../Yukiori.Formats/LICENSE.unicode.txt" Link="LICENSE.unicode.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-28T02:42:53.9602702Z",
+    "generatedAtUtc":  "2026-12-28T03:12:00.8761184Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -30048,8 +30048,8 @@
                                 "project":  "Yukiori.Physics.Bullet",
                                 "role":  "product-support",
                                 "productModule":  "MMD核心",
-                                "bytes":  42683,
-                                "sha256":  "affd80765753b89120da9f3cb3802088cb0960fe00a9b93fbc94299a559e919e"
+                                "bytes":  42914,
+                                "sha256":  "50322a0975029ebd02e48cc731de2e96012b34f63b18a978c342343857ca5cea"
                             },
                             {
                                 "path":  "native/Mmd.Modern.Bullet.SoftBody/mmd_soft_attachment.h",

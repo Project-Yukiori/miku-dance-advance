@@ -127,6 +127,17 @@ class Projection(unittest.TestCase):
             self.assertNotIn(name, files)
             self.assertFalse(sync.selected(name))
 
+    def test_soft_input_contract(self):
+        pair = ("tests/native/soft_input.cpp", "native/Mmd.Modern.Bullet.SoftBody/mmd_soft_input.h")
+        entries = list(sync.objects(self.repo, self.head))
+        for path in pair:
+            self.assertTrue(path in self.original, path)
+            without = [entry for entry in entries if entry[0] != path]
+            with patch.object(sync, "objects", return_value=without):
+                with self.assertRaisesRegex(ValueError, "missing inputs"):
+                    sync.read_source(self.repo, self.head)
+        self.assertFalse(sync.selected("tests/native/other.cpp"))
+
     def test_branding_is_a_closed_set(self):
         directory = "scripts/yukiori/engine/branding/"
         for name in ("other.png", "font.ttf", "powered-by-yukiori-dark.png.bak"):

@@ -24,7 +24,8 @@ internal static class Models
         token.ThrowIfCancellationRequested();
         using var input = File.OpenRead(path);
         var model = Path.GetExtension(path).Equals(".pmd", StringComparison.OrdinalIgnoreCase)
-            ? PmdPmxAdapter.Convert(PmdReader.Read(input)) : PmxReader.Read(input);
+            ? PmdPmxAdapter.Convert(PmdReader.Read(input), Path.GetDirectoryName(Path.GetFullPath(path)))
+            : PmxReader.Read(input);
         return new(model, Rest(model));
     }
 

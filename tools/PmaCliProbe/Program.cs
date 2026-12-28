@@ -150,6 +150,44 @@ foreach (string label in new[] { "", "  ", "Named" })
         "PMM name import must preserve both files");
 }
 
+byte[] toon = File.ReadAllBytes(Path.Combine(src, "map.bmp"));
+foreach (var (slot, local) in new[] { (0, false), (0, true), (9, false), (9, true) })
+{
+    string label = (local ? "local" : "shared") + slot;
+    string folder = Directory.CreateDirectory(Path.Combine(src, label)).FullName;
+    string path = Path.Combine(folder, "actor.pmd");
+    string config = Path.Combine(folder, "pmd.json");
+    string target = Path.Combine(root, label + ".pma");
+    var pmd = new PmdModel("actor", [new(Vector3.Zero, Vector3.UnitZ, Vector2.Zero, 0, 1, 1),
+        new(Vector3.UnitX, Vector3.UnitZ, Vector2.Zero, 0, 1, 1), new(Vector3.UnitY, Vector3.UnitZ, Vector2.Zero, 0, 1, 1)],
+        [0, 1, 2], [new(Vector4.One, Vector3.One, Vector3.Zero, 5, "", 0, 3) { ToonIndex = (byte)slot }],
+        [new("root", -1, Vector3.Zero) { TailIndex = 1, Type = 1 }, new("child", 0, Vector3.UnitY)], 0);
+    byte[] bytes = PmdWriter.ToBytes(pmd);
+    File.WriteAllBytes(path, bytes);
+    string bitmap = Path.Combine(folder, $"toon{slot + 1:00}.bmp");
+    if (local) File.WriteAllBytes(bitmap, toon);
+    File.WriteAllText(config, """{"version":1,"models":[{"id":"actor","path":"actor.pmd","role":"Character"}]}""");
+    Run(0, "pack", config, target, "--verify");
+    Check(bytes.SequenceEqual(File.ReadAllBytes(path)) && (!local || toon.SequenceEqual(File.ReadAllBytes(bitmap))), "PMD original");
+    Directory.Move(folder, folder + "-offline");
+    Run(0, "validate", target);
+    using var reopened = PmaProjectStore.Load(target, Path.Combine(root, "check-" + Path.GetFileName(target)), (file, _) =>
+    {
+        using var stream = File.OpenRead(file);
+        var active = PmxReader.Read(stream);
+        var material = active.Materials.Single();
+        if (local)
+        {
+            Check(material.ToonMode == PmxToonMode.Separate, "local PMD toon");
+            string texture = Path.Combine(Path.GetDirectoryName(file)!, active.Textures[material.ToonTextureIndex]);
+            Check(toon.SequenceEqual(File.ReadAllBytes(texture)), "packaged PMD toon bytes");
+        }
+        else Check(material.ToonMode == PmxToonMode.Common && material.ToonTextureIndex == slot, "shared PMD toon");
+        return new(active, Rest(active));
+    }, ProjectPhysicsRuntime.CreateProjectProvider());
+    Check(reopened.Session.Objects.Count == 1, "PMD actor");
+}
+
 Directory.Move(src, Path.Combine(root, "offline"));
 string corrupt = Path.Combine(root, "corrupt.pma");
 File.Copy(package, corrupt);

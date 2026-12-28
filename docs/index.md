@@ -48,6 +48,7 @@ MDA 负责时间轴、工程和撤销。在自己的应用里，你可以[收到
 
 <h3 id="sec-3">让编辑器执行任务</h3>
 
+- 从外部脚本检查模型、打包或验证工程，可用 [PMA 命令行工具](development/pma-cli.md)。
 - 在 C# 程序中调用工程命令，先跑通[无界面批处理](development/command-batch.md)。需要通过 MCP 调用时，再看[命令宿主接入](development/mcp-command-host.md)。
 - 给 MDA 增加功能，从[插件开发](development/plugins.md)和[打包第一个插件](development/plugins/quickstart.md)开始。主线使用清单 API 3 与 `Yukiori.Plugins.Contracts` 4.0.0。安装版插件请先看[迁移与排错](development/plugins/migration-and-troubleshooting.md)。
 - 按扩展目标查阅[工程与事件](development/plugins/workspace-and-storage.md)、[菜单与面板](development/plugins/ui-and-menus.md)、[D3D12 渲染](development/plugins/rendering-d3d12.md)或[格式与导出](development/plugins/io-and-export.md)。

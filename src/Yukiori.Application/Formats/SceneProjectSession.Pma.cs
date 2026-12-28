@@ -52,7 +52,9 @@ public sealed partial class SceneProjectSession
             content.Accessories.ToArray());
     }
 
-    internal static (int Schema, PmaModelVersion[] Models) StagePma(string stage, PmaProjectInputs input, PmaSaveOptions options, CancellationToken token)
+    internal sealed record SkippedTexture(int Model, int? Slot, string Reason);
+
+    internal static (int Schema, PmaModelVersion[] Models, List<SkippedTexture>? Skipped) StagePma(string stage, PmaProjectInputs input, PmaSaveOptions options, CancellationToken token)
     {
         var ids = input.Composition.Objects.Select(o => o.Id).ToHashSet();
         if (options.ModelOverrides.Keys.Any(id => !ids.Contains(id))) throw new ArgumentException("PMX override refers to an unknown actor.");
@@ -100,7 +102,28 @@ public sealed partial class SceneProjectSession
                 models.Add(new(item.Id, original, originals.Paths[item.Id], edited.Paths[item.Id]));
             }
         }
-        return (schema, models.ToArray());
+        List<SkippedTexture>? skipped = null;
+        if (options.ReportSkippedTextures && (originals.SkippedTextures.Count != 0 || edited.SkippedTextures.Count != 0))
+        {
+            skipped = [];
+            var byModel = originals.SkippedTextures.Concat(edited.SkippedTextures)
+                .Distinct().ToLookup(row => row.Key.Model, ModelTexturePath.PathComparison == StringComparison.Ordinal
+                    ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < input.Composition.Objects.Count; i++)
+            {
+                var item = input.Composition.Objects[i];
+                var slots = overrides.TryGetValue(item.Id, out var model)
+                    ? model.Textures.Select((reference, index) => (reference, index)).ToLookup(s => s.reference, s => s.index)
+                    : null;
+                foreach (var row in byModel[Path.GetFullPath(item.SourcePath)])
+                {
+                    var indices = slots?[row.Key.Reference];
+                    if (indices is null || !indices.Any()) skipped.Add(new(i, null, row.Value));
+                    else foreach (int slot in indices) skipped.Add(new(i, slot, row.Value));
+                }
+            }
+        }
+        return (schema, models.ToArray(), skipped);
     }
 
     internal static SceneProjectSession LoadPma(string path, Func<string, CancellationToken, SceneAnimationModelAsset> loadModel,

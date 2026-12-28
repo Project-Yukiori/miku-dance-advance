@@ -29,6 +29,7 @@ public static partial class PmaProjectStore
     }
 
     public const string Format = "mmd-modern-pma";
+    public const string SkippedTexturesExtensionName = "org.mda.import.skipped-textures";
     public const int Version = 1;
     private const int MaxLogicalPathLength = 512;
     private static readonly JsonSerializerOptions Json = new()
@@ -60,6 +61,8 @@ public static partial class PmaProjectStore
         if (kind != PmaPackageKind.Classic && options.AccessoryPersistence is not null)
             throw new NotSupportedException("Independent accessory persistence is supported only through an explicit Classic package adapter.");
         var captured = project.CapturePmaSaveInputs(options.AccessoryPersistence);
+        if (options.ReportSkippedTextures && (captured.Retained is not null || options.ModelOverrides.Count != 0))
+            throw new ArgumentException("Texture import reports require new projects without model overrides.");
         IDisposable? lease = captured.Retained?.AcquireLease();
         try
         {
@@ -205,7 +208,7 @@ public static partial class PmaProjectStore
         bool committed = false;
         try
         {
-            var (schema, models) = SceneProjectSession.StagePma(stage, project, options, cancellationToken);
+            var (schema, models, skipped) = SceneProjectSession.StagePma(stage, project, options, cancellationToken);
             var (files, sources) = CollectFiles(stage, models, captured, cancellationToken);
             var manifest = new Manifest
             {
@@ -215,6 +218,8 @@ public static partial class PmaProjectStore
                 Files = files.ToArray(), Models = models, RequiredExtensions = [],
                 OptionalExtensions = Rights.PmaAssetRightsExtension.ForSave(captured, models, files),
             };
+            if (skipped is { Count: > 0 })
+                manifest.OptionalExtensions.Add(SkippedTexturesExtensionName, JsonSerializer.SerializeToElement(skipped, Json));
             var limits = options.ValidationOptions;
             ValidateProjectReferences(stage, manifest, limits, token: cancellationToken);
             byte[] bytes = SerializeManifest(manifest, limits);
@@ -417,7 +422,7 @@ public static partial class PmaProjectStore
                 manifest.ProjectId,
                 manifest.Producer,
                 manifest.Files.Length,
-                modelSources);
+                modelSources) { OptionalExtensions = manifest.OptionalExtensions.AsReadOnly() };
         }
         finally
         {

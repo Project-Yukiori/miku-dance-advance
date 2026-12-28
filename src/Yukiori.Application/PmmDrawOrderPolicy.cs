@@ -17,17 +17,26 @@ internal static class PmmDrawOrderPolicy
     {
         int accessoryCount = document.Accessories.Count;
         int cut = document.Settings.AccessoryIndexAfterModels;
-        if (cut < -1 || cut >= accessoryCount && !(accessoryCount == 0 && cut == 0))
-            throw new NotSupportedException("PMM mixed draw order requires an accessory cut of -1 or a zero-based index within the accessory count.");
+        if (cut < -1)
+            throw new NotSupportedException("PMM mixed draw order requires an accessory cut of -1 or a nonnegative index.");
         var items = new List<PmmDrawOrderEntry>(document.Models.Count + accessoryCount);
+        // Real MMD 9.32 initializes AccessoryIndexAfterModels to 1 even with 0 accessories, sets cut == accessoryCount
+        // when every accessory draws before models, and can retain cut > accessoryCount after deleting accessories.
+        // Place models immediately after the highest pre-model accessory draw slot (bounded by byte max + 1),
+        // matching MMD's clamped pre-model count for compact 0-based orders without overflowing on large cuts.
+        int preModelEnd = 0;
         foreach (var accessory in document.Accessories)
         {
             int order = accessory.DrawOrderIndex;
-            if (cut >= 0 && order >= cut) order += document.Models.Count;
+            if (cut >= 0)
+            {
+                if (order >= cut) order += document.Models.Count;
+                else if (order + 1 > preModelEnd) preModelEnd = order + 1;
+            }
             items.Add(new(PmmDrawableKind.Accessory, accessory.Index, accessory.DrawOrderIndex, order));
         }
         foreach (var model in document.Models)
-            items.Add(new(PmmDrawableKind.Model, model.Index, model.DrawOrderIndex, model.DrawOrderIndex + Math.Max(cut, 0)));
+            items.Add(new(PmmDrawableKind.Model, model.Index, model.DrawOrderIndex, model.DrawOrderIndex + preModelEnd));
         var diagnostics = items.GroupBy(item => item.DrawOrderIndex).Where(group => group.Count() > 1)
             .Select(group => $"PMM objects have the same draw order {group.Key}; "
                 + "the deterministic fallback preserves accessory document order followed by model document order. Original MMD tie behavior is unverified.").ToArray();

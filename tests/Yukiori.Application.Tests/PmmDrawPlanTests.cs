@@ -21,6 +21,9 @@ public sealed class PmmDrawPlanTests : IDisposable
     [InlineData(0, "M7,M42,A2,A33,A90")]
     [InlineData(1, "A2,M7,M42,A33,A90")]
     [InlineData(2, "A2,A33,M7,M42,A90")]
+    [InlineData(3, "A2,A33,A90,M7,M42")]
+    [InlineData(17, "A2,A33,A90,M7,M42")]
+    [InlineData(int.MaxValue, "A2,A33,A90,M7,M42")]
     public void NonnegativeCutInsertsWholeModelBlockBeforeZeroBasedAccessoryOrder(int cut, string expected)
     {
         using var project = Project(cut);
@@ -97,8 +100,8 @@ public sealed class PmmDrawPlanTests : IDisposable
 
     [Theory]
     [InlineData(-2)]
-    [InlineData(3)]
-    [InlineData(int.MaxValue)]
+    [InlineData(-100)]
+    [InlineData(int.MinValue)]
     public void UnsupportedRawCutRejectsWithoutReinterpretingIt(int cut)
     {
         using var project = Project(cut);
@@ -109,12 +112,50 @@ public sealed class PmmDrawPlanTests : IDisposable
     [Theory]
     [InlineData(-1)]
     [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(17)]
+    [InlineData(int.MaxValue)]
     public void ModelsOnlyPlanCanOmitAccessorySamplesAndDisposedOwnerRejects(int cut)
     {
         var project = Project(cut, noAccessories: true);
         Assert.Equal("M7,M42", Ids(project.SampleDrawPlan()));
         project.Dispose();
         Assert.Throws<ObjectDisposedException>(() => project.SampleDrawPlan());
+    }
+
+    [Fact]
+    public void SparsePreModelAccessoryDrawOrderRemainsBeforeModelsWhenCutExceedsCount()
+    {
+        var pmd = new PmdModel("model", [new(Vector3.Zero, Vector3.UnitZ, Vector2.Zero, 0, 0, 1),
+            new(Vector3.UnitX, Vector3.UnitZ, Vector2.Zero, 0, 0, 1), new(Vector3.UnitY, Vector3.UnitZ, Vector2.Zero, 0, 0, 1)],
+            [0, 1, 2], [new(Vector4.One, Vector3.Zero, Vector3.Zero, 1, "", 0, 3)], [new("bone", -1, Vector3.Zero)], 0);
+        string modelPath = Path.Combine(folder, "sparse-actor.pmd"); File.WriteAllBytes(modelPath, PmdWriter.ToBytes(pmd));
+        string accessoryPath = Path.Combine(folder, "sparse-part.x"); File.WriteAllText(accessoryPath, XAccessoryTests.Triangle);
+        byte[] curves = Enumerable.Range(0, 4).SelectMany(_ => new byte[] { 20, 20, 107, 107 }).ToArray();
+        var document = new PmmDocument
+        {
+            Models = [new() { Index = 7, DrawOrderIndex = 0, TransformOrderIndex = 7, Path = new(0, modelPath, []), Visible = true,
+                BoneNames = [new(0, "bone", [])], BoneStates = [new(0, Vector3.Zero, Quaternion.Identity, false, false, 0)],
+                InitialBoneKeyframes = [new() { Rotation = Quaternion.Identity, Interpolation = curves }],
+                InitialModelKeyframe = new() { Visible = true } }],
+            Accessories = [new() { Index = 2, DrawOrderIndex = 5, Name = new(0, "part2", []), Path = new(0, accessoryPath, []),
+                Scale = 1, ParentModelIndex = -1, ParentBoneIndex = -1, OpacityAndVisibility = 1,
+                InitialKeyframe = new() { Scale = 1, OpacityAndVisibility = 1, ParentModelIndex = -1, ParentBoneIndex = -1 } }],
+            OutputWidth = 1280, OutputHeight = 720, CameraFov = 30,
+            Settings = new() { PhysicsSimulationMode = 0, CameraLookAtModelIndex = -1, AccessoryIndexAfterModels = 10 },
+            Camera = new() { Position = new(0, 0, -10), Perspective = true, InitialKeyframe = new() { Distance = -10, Fov = 30, Perspective = true, ParentModelIndex = -1,
+                Interpolation = Enumerable.Range(0, 6).SelectMany(_ => new byte[] { 20, 20, 107, 107 }).ToArray() } },
+            Light = new() { Color = Vector3.One, Direction = -Vector3.UnitY, InitialKeyframe = new() { Color = Vector3.One, Direction = -Vector3.UnitY } }
+        };
+        var plan = PmmProjectImport.Prepare(document, Path.Combine(folder, "sparse.pmm"), cancellationToken: Token);
+        var model = PmdPmxAdapter.Convert(pmd);
+        var rest = new OriginalFrameScene(PmxOriginalStyleAdapter.FromRestPose(model).Scene, PmxOriginalOutlineAdapter.FromRestPose(model),
+            new(Vector4.One, Matrix4x4.Identity, new(0, 0, -10), 30, 1), materials: PmxOriginalFrameAdapter.FromMaterials(model));
+        using var project = new PmmProjectPlayback(plan, new Dictionary<int, OriginalFrameScene> { [7] = rest },
+            (_, _) => throw new InvalidOperationException("No physics expected."));
+        var draw = PmmAccessoryPlayback.Prepare(project, cancellationToken: Token).SampleDrawPlan();
+        Assert.Equal("A2,M7", Ids(draw));
+        Assert.Empty(draw.Diagnostics);
     }
 
     [Fact]

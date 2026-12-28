@@ -200,7 +200,24 @@ public sealed class SurfaceAccessoryEncoderTests
         if (authoredLight) Assert.True(expectedAmbient.X < 0);
     }
 
-    private static SceneProjectSession Project(bool visible, string texture, out D3D9SurfaceObjectBinding binding)
+    [Theory]
+    [InlineData(1)]
+    [InlineData(17)]
+    public void AccessorySplitAtOrAboveCountRetainsRawSplitAndClampsModelSignedOrder(int cut)
+    {
+        using var project = Project(true, "", out var binding, accessoryCut: cut);
+        var encoder = Encoder(project, binding);
+        var frame = Capture(project, encoder);
+        var packets = encoder.Serialize(frame, Request, Vector4.One);
+        Assert.Equal(cut, BinaryPrimitives.ReadInt32LittleEndian(packets.Frame.AsSpan(212)));
+        using var reader = new BinaryReader(new MemoryStream(packets.Frame)); reader.BaseStream.Position = 216;
+        Assert.Equal(CarrierNativeId, reader.ReadUInt64()); Assert.Equal(1u, reader.ReadUInt32()); Assert.Equal(2, reader.ReadInt32());
+        reader.BaseStream.Position += 20; SkipString(reader); SkipString(reader);
+        Assert.Equal(0u, reader.ReadUInt32()); Assert.Equal(0u, reader.ReadUInt32());
+        Assert.Equal(42ul, reader.ReadUInt64()); Assert.Equal(2u, reader.ReadUInt32()); Assert.Equal(-1, reader.ReadInt32());
+    }
+
+    private static SceneProjectSession Project(bool visible, string texture, out D3D9SurfaceObjectBinding binding, int accessoryCut = -1)
     {
         string x = $$$"""
             xof 0303txt 0032
@@ -227,7 +244,7 @@ public sealed class SurfaceAccessoryEncoderTests
                 InitialBoneKeyframes = [new() { Rotation = Quaternion.Identity, Interpolation = new byte[16] }],
                 BoneStates = [new(0, Vector3.Zero, Quaternion.Identity, false, false, 0)],
                 InitialModelKeyframe = new() { Visible = false }, Visible = false }],
-            Settings = new() { AccessoryIndexAfterModels = -1, PhysicsSimulationMode = 1, EdgeColorRgb = [0, 0, 0],
+            Settings = new() { AccessoryIndexAfterModels = accessoryCut, PhysicsSimulationMode = 1, EdgeColorRgb = [0, 0, 0],
                 UnknownMatrix = new byte[64], SelectionTrailerFlag = 0, CameraLookAtModelIndex = -1, CameraLookAtBoneIndex = -1 },
             AccessoryNames = [new(0, "part", [])], Accessories = [new() { Index = 7,
             Name = new(0, "part", []), Path = new(0, "part.x", []), InitialKeyframe = key, ParentModelIndex = -1, Scale = 1 }] };

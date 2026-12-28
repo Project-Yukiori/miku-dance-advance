@@ -197,6 +197,21 @@ public sealed class EditorPosePreviewPmmBaselineTests : IAsyncDisposable
         return true;
     }, TestContext.Current.CancellationToken);
 
+    [Fact]
+    public async Task ModelsOnlyPmmWithMmdDefaultPositiveAccessoryCutPublishesPosePreview() => await session.Dispatch(async () =>
+    {
+        await using var f = new Fixture(accessoryCut: 1);
+        f.Restore(selectedBone: 4, otherBone: 3, otherMorph: .5f);
+        f.Request(interactive: false);
+        await f.WaitPublishedAfter(0);
+        await f.WaitIdle();
+        var snapshot = f.Snapshot();
+        Assert.Equal(1, snapshot.AccessoryIndexAfterModels);
+        Assert.Equal(new Vector3(4, 0, 0), snapshot.SceneInputs[f.First].BoneWorldMatrices[0].Translation);
+        f.AssertOtherPose(snapshot, 3, .5f);
+        return true;
+    }, TestContext.Current.CancellationToken);
+
     private static object? Field(object owner, string name) => owner.GetType().GetField(name, Instance)!.GetValue(owner);
 
     private sealed class Fixture : IAsyncDisposable
@@ -210,7 +225,7 @@ public sealed class EditorPosePreviewPmmBaselineTests : IAsyncDisposable
         internal int Publications;
         private Exception? failure;
 
-        internal Fixture(bool secondBone = false)
+        internal Fixture(bool secondBone = false, int accessoryCut = 0)
         {
             var model = CreateModel(secondBone);
             var rest = new OriginalFrameScene(PmxOriginalStyleAdapter.FromRestPose(model).Scene,
@@ -226,7 +241,7 @@ public sealed class EditorPosePreviewPmmBaselineTests : IAsyncDisposable
             }).ToArray() };
             var actors = new[] { new SceneActorMotion(First, model, Motion(), PhysicsEnabled: false), new SceneActorMotion(Second, model, Motion(), PhysicsEnabled: false) };
             Source = new(layout, new(), actors, new NoPhysics(), initialFrame: 7,
-                pmmControls: Controls(First, Second, model), cancellationToken: TestContext.Current.CancellationToken);
+                pmmControls: Controls(First, Second, model, accessoryCut), cancellationToken: TestContext.Current.CancellationToken);
             Actors = Source.CaptureAuthoredContent().Motions.ToArray();
             Requests = [new(First, Enumerable.Range(0, model.Bones.Count)), new(Second, [0])];
             Editor.SetActor(First, Actors[0].Model, Actors[0].Motion);
@@ -294,7 +309,7 @@ public sealed class EditorPosePreviewPmmBaselineTests : IAsyncDisposable
         }
     }
 
-    private static ScenePmmControlState Controls(Guid first, Guid second, PmxModel model)
+    private static ScenePmmControlState Controls(Guid first, Guid second, PmxModel model, int accessoryCut = 0)
     {
         PmmString S(string value) => new(0, value, []);
         byte[] linear = Enumerable.Repeat(new byte[] { 20, 20, 107, 107 }, 4).SelectMany(value => value).ToArray();
@@ -311,7 +326,8 @@ public sealed class EditorPosePreviewPmmBaselineTests : IAsyncDisposable
                 BoneStates = model.Bones.Select(_ => new PmmBoneState(0, Vector3.Zero, Quaternion.Identity, false, false, 0)).ToArray(), MorphStates = [new(0, 0)]
             }).ToArray(),
             Camera = new() { InitialKeyframe = new() { Interpolation = new byte[24], Fov = 30, ParentModelIndex = -1, ParentBoneIndex = -1 } },
-            Settings = new() { PhysicsSimulationMode = 0, EdgeColorRgb = [0, 0, 0], UnknownMatrix = new byte[64], SelectionTrailerFlag = 0 },
+            Settings = new() { PhysicsSimulationMode = 0, EdgeColorRgb = [0, 0, 0], UnknownMatrix = new byte[64], SelectionTrailerFlag = 0,
+                AccessoryIndexAfterModels = accessoryCut },
             Gravity = new() { InitialKeyframe = new() { Acceleration = 1, Direction = -Vector3.UnitY } }
         };
         return ScenePmmControlState.Create(document, [new(first, 0, model), new(second, 1, model)]);

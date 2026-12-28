@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-28T09:34:08.7410170Z",
+    "generatedAtUtc":  "2026-12-28T09:56:01.0908991Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -62,15 +62,15 @@
                      "cache":  "../.dev-cache"
                  },
     "coverage":  {
-                     "expectedCsharpAndProjectFiles":  2092,
-                     "indexedCsharpAndProjectFiles":  2092,
+                     "expectedCsharpAndProjectFiles":  2094,
+                     "indexedCsharpAndProjectFiles":  2094,
                      "missing":  [
 
                                  ],
                      "extra":  [
 
                                ],
-                     "srcCsharpAndProjectFiles":  1009,
+                     "srcCsharpAndProjectFiles":  1011,
                      "testCsharpAndProjectFiles":  1057,
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
@@ -415,7 +415,7 @@
                                                    ],
                          "purpose":  "中立视图合同、独占预览与导出协调、帧lease和PNG输出",
                          "status":  "first-milestone-verified; limited scope",
-                         "sourceAndProjectFileCount":  36,
+                         "sourceAndProjectFileCount":  38,
                          "projectReferences":  [
                                                    "src/Yukiori.Application/Yukiori.Application.csproj"
                                                ],
@@ -440,7 +440,10 @@
                                                ],
                          "evidence":  [
 
-                                      ]
+                                      ],
+                         "linkedSources":  [
+                                               "src/Yukiori.ViewOutput/WindowsScratch.cs"
+                                           ]
                      },
                      {
                          "name":  "Yukiori.ViewOutput.D3D12",
@@ -2063,8 +2066,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  19718,
-                      "sha256":  "f5a86052013ef2cc1b0b1d9615fde27768ec33bee17a587094ec61aa4e2d1d03",
+                      "bytes":  19775,
+                      "sha256":  "8322fdb2933167f0d430ccc14444eb496bcc01e75466e5f093f71f245aa5c196",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -4650,8 +4653,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  58888,
-                      "sha256":  "7c808fdcb80d558d6dbb683bbbf28f752308388e5fcbc52f9a7ca8126cb011bf",
+                      "bytes":  58975,
+                      "sha256":  "13ee024bb4ef37987904ca99eca152ffcc69783dd3066a0528be9afd33e2000d",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -4689,8 +4692,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  7190,
-                      "sha256":  "2e6b167489fa40b0696f0ac101e932d021df85586c6ff47fe8da6fc28c56604a",
+                      "bytes":  7654,
+                      "sha256":  "3718396f5cd80b37e9953563459ccbb4c6f0c4f9a8cd22b89e1710ecfffc5f5b",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13734,8 +13737,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  7066,
-                      "sha256":  "f48a6ae0a1ef2b62eb4be9a8b0020c783aa2053e02cabe80dd51620728f119c8",
+                      "bytes":  4001,
+                      "sha256":  "48ba04bd631de4a4d28061783429b8db90c226ea27dbaf5d93260b72476828e1",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13747,8 +13750,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "project",
-                      "bytes":  524,
-                      "sha256":  "52a4bd000292f0d0a19451f9418efc20f3ea6f394643453966bc56ab688b551d",
+                      "bytes":  636,
+                      "sha256":  "870fd7ae4d190286be2f7875a7eeb3bf16c7a18c38882643853671454c3b0e5a",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13825,8 +13828,21 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  4137,
-                      "sha256":  "ced558c6dff08eed98f6c1f9a04257af4ed112506bba1d486c2623ee5bc3283e",
+                      "bytes":  4294,
+                      "sha256":  "a00ed1b36cabe8129e608052103b674b10ef1f811134e1a71afac489bd307846",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
+                      "path":  "src/Yukiori.ViewOutput/Images/PngFrameReceipt.cs",
+                      "project":  "Yukiori.ViewOutput",
+                      "role":  "product",
+                      "productModule":  "视图模块",
+                      "relatedProductModules":  [
+                                                    "视图模块"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  2659,
+                      "sha256":  "f8cf1db205e111c6bf802a54908041ff769e04790614c9adae3691291429c056",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13838,8 +13854,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  8910,
-                      "sha256":  "a3d5fc7cf7d882becb8427e2455a6c0c1bff61f5bf16f99ca2a26d7a043c6511",
+                      "bytes":  9274,
+                      "sha256":  "4767139e8f29363eeb1afa2d5f8429d424c88ec8e43cbe06d440b54df887d8cf",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -14204,6 +14220,19 @@
                       "kind":  "csharp",
                       "bytes":  8596,
                       "sha256":  "6cb6da8d9c226ba119cd70e47bf3e0483d79b9824596b1c8cfc9d1c2b31a3887",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
+                      "path":  "src/Yukiori.ViewOutput/WindowsScratch.cs",
+                      "project":  "Yukiori.ViewOutput",
+                      "role":  "product",
+                      "productModule":  "视图模块",
+                      "relatedProductModules":  [
+                                                    "视图模块"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  3259,
+                      "sha256":  "2afd60c5d70bf162bd2226778a983faad0d4d8f7af9230b1244dd8d25e305cef",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -14903,8 +14932,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  8045,
-                      "sha256":  "3ed324cefbe9d7c34413e4a1537f2e46d1c263908f4442138806be3388c8ef0c",
+                      "bytes":  12441,
+                      "sha256":  "76baa03ca0cefa5ff00fcf9ea84281e0b5251e6b14a83cbc7e7d1210188e75bc",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {

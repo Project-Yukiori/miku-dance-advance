@@ -9,4 +9,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup><ProjectReference Include="../Yukiori.ViewOutput/Yukiori.ViewOutput.csproj" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Yukiori.ViewOutput.FFmpeg.Tests" /></ItemGroup>
+  <ItemGroup><Compile Include="../Yukiori.ViewOutput/WindowsScratch.cs" Link="WindowsScratch.cs" /></ItemGroup>
 </Project>

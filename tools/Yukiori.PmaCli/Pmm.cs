@@ -6,11 +6,27 @@
 
 using Yukiori.Application;
 using Yukiori.Formats;
+using Yukiori.Formats.Pmx.Editing;
 
 namespace Yukiori.PmaCli;
 
 internal static class Pmm
 {
+    // PMA reloads material flags from the edited PMX, not the transient composition or the PMM metadata.
+    private static PmxModel ActiveModel(PreparedPmmModel model)
+    {
+        const PmxDrawModeFlags shadow = PmxDrawModeFlags.CastSelfShadow | PmxDrawModeFlags.ReceiveSelfShadow;
+        if (model.Source.SelfShadowEnabled) return model.Model;
+        var changes = new List<PmxMaterialPropertyChange>();
+        for (int index = 0; index < model.Model.Materials.Count; index++)
+        {
+            var mode = model.Model.Materials[index].DrawMode;
+            if ((mode & shadow) != 0)
+                changes.Add(new() { MaterialIndex = index, DrawMode = mode & ~shadow });
+        }
+        return changes.Count == 0 ? model.Model : new PmxMaterialEditPatch { MaterialChanges = changes }.Apply(model.Model);
+    }
+
     public static Project Import(string path, string physics, string style, IReadOnlyDictionary<int, string> headers)
     {
         var backend = physics switch
@@ -39,20 +55,21 @@ internal static class Pmm
         var sources = new List<ScenePmmActorSource>();
         foreach (var model in plan.Models.OrderBy(m => m.Source.DrawOrderIndex))
         {
-            var item = layout.Add(model.ResolveDisplayName(), model.Path, model.Purpose.Role, Models.Rest(model.Model));
+            var active = ActiveModel(model);
+            var item = layout.Add(model.ResolveDisplayName(), model.Path, model.Purpose.Role, Models.Rest(active));
             lighting.SetModelRole(item.Key, model.Purpose.Role, model.Purpose.EnvironmentIndoor, model.Purpose.PhysicalStage);
             SceneMotionAsset asset;
             try
             {
-                asset = SceneMotionAsset.FromActorMotion(model.Model, model.Motion, "actor.vmd",
+                asset = SceneMotionAsset.FromActorMotion(active, model.Motion, "actor.vmd",
                     new() { AnsiCodePage = doc.AnsiCodePage, ModelNameOverride = headers.GetValueOrDefault(model.Source.Index) });
             }
             catch (ArgumentException error) when (error.ParamName == "header.modelName")
             {
                 throw new InvalidDataException($"Specify --model-header {model.Source.Index}=NAME with a VMD header of at most 20 bytes in CP{doc.AnsiCodePage}.", error);
             }
-            actors.Add(new(item.Id, model.Model, asset.Motion, PhysicsEnabled: plan.EffectivePhysics.Enabled, Asset: asset));
-            sources.Add(new(item.Id, model.Source.Index, model.Model));
+            actors.Add(new(item.Id, active, asset.Motion, PhysicsEnabled: plan.EffectivePhysics.Enabled, Asset: asset));
+            sources.Add(new(item.Id, model.Source.Index, active));
         }
         var controls = ScenePmmControlState.Create(doc, sources);
         var settings = PmmProjectImport.SettingsFromPmm(plan);

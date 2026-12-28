@@ -258,7 +258,38 @@ foreach (var (slot, local) in new[] { (0, false), (0, true), (9, false), (9, tru
     Check(reopened.Session.Objects.Count == 1, "PMD actor");
 }
 
+const PmxDrawModeFlags cast = PmxDrawModeFlags.CastSelfShadow, receive = PmxDrawModeFlags.ReceiveSelfShadow;
+const PmxDrawModeFlags other = PmxDrawModeFlags.GroundShadow | PmxDrawModeFlags.BothFaces;
+var shadows = new List<(string Key, PmxDrawModeFlags Expected)>();
+foreach (bool enabled in new[] { false, true })
+foreach (var flags in new[] { cast | receive, cast, receive, PmxDrawModeFlags.None })
+{
+    string key = $"shadow-{enabled}-{(byte)flags}";
+    byte[] pmx = PmxWriter.ToBytes(Triangle("map.bmp", flags: other | flags));
+    File.WriteAllBytes(model, pmx);
+    byte[] bytes = original.ToArray();
+    // The single model ends in self-shadow and transform order, just before the camera.
+    bytes[checked((int)document.Camera.Offset) - 2] = (byte)(enabled ? 1 : 0);
+    Check(PmmReader.Read(new MemoryStream(bytes)).Models.Single().SelfShadowEnabled == enabled, "PMM shadow fixture");
+    CheckImport(key, bytes, 0);
+    Check(File.ReadAllBytes(model).SequenceEqual(pmx), "original draw flags");
+    shadows.Add((key, enabled ? other | flags : other));
+}
+File.WriteAllBytes(model, PmxWriter.ToBytes(Triangle("map.bmp")));
 Directory.Move(src, Path.Combine(root, "offline"));
+foreach (var (key, expected) in shadows)
+{
+    using var reopened = PmaProjectStore.Load(Path.Combine(root, key + ".pma"), Path.Combine(root, key), (file, _) =>
+    {
+        using var stream = File.OpenRead(file);
+        var active = PmxReader.Read(stream);
+        Check(active.Materials.Single().DrawMode == expected, key + " active draw flags");
+        return new(active, Rest(active));
+    }, ProjectPhysicsRuntime.CreateProjectProvider());
+    var flags = reopened.Session.Objects.Single().Source.Materials.Single();
+    Check(flags.CastSelfShadow == expected.HasFlag(cast) && flags.ReceiveSelfShadow == expected.HasFlag(receive),
+        key + " scene flags");
+}
 string corrupt = Path.Combine(root, "corrupt.pma");
 File.Copy(package, corrupt);
 using (var zip = ZipFile.Open(corrupt, ZipArchiveMode.Update))
@@ -298,7 +329,7 @@ static OriginalFrameScene Rest(PmxModel model) => new(PmxOriginalStyleAdapter.Fr
     PmxOriginalOutlineAdapter.FromRestPose(model), new(Vector4.One, Matrix4x4.Identity, new(0, 0, -10), 30, 1),
     materials: PmxOriginalFrameAdapter.FromMaterials(model));
 
-static PmxModel Triangle(string texture, string name = "actor") => new()
+static PmxModel Triangle(string texture, string name = "actor", PmxDrawModeFlags flags = PmxDrawModeFlags.None) => new()
 {
     Header = new() { Version = 2, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 0,
         VertexIndexSize = 1, TextureIndexSize = 1, MaterialIndexSize = 1, BoneIndexSize = 1, MorphIndexSize = 1, RigidBodyIndexSize = 1 },
@@ -310,8 +341,8 @@ static PmxModel Triangle(string texture, string name = "actor") => new()
     }).ToArray(),
     Faces = [new(0, 1, 2)], Textures = [texture],
     Materials = [new() { Name = "mat", EnglishName = "", Diffuse = Vector4.One,
-        Specular = Vector3.Zero, SpecularPower = 1, Ambient = Vector3.Zero, EdgeColor = Vector4.Zero, EdgeSize = 1,
-        DrawMode = PmxDrawModeFlags.None, TextureIndex = 0, SphereTextureIndex = -1, SphereMode = PmxSphereMode.None,
+        Specular = Vector3.Zero, SpecularPower = 1, Ambient = Vector3.Zero, EdgeColor = new(0, 0, 0, 1), EdgeSize = 1,
+        DrawMode = flags, TextureIndex = 0, SphereTextureIndex = -1, SphereMode = PmxSphereMode.None,
         ToonMode = PmxToonMode.Separate, ToonTextureIndex = -1, Memo = "", FaceVertexCount = 3 }],
     Bones = [
         new() { Name = "root", EnglishName = "", Position = Vector3.Zero, ParentIndex = -1, DeformDepth = 0,

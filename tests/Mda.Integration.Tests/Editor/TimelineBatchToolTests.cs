@@ -346,6 +346,73 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
         return true;
     }, Token);
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(10)]
+    [InlineData(25)]
+    public async Task ScrollAndFocusRevealLastTrackKeyAndDraft(int extraHeight) => await session.Dispatch(() =>
+    {
+        var tracks = Enumerable.Range(0, 8).Select(i => new EditorTimelineTrack(KeyframeTrackKind.Bone, $"bone{i}", [12u])).ToArray();
+        var timeline = new EditorTimeline
+        {
+            Tracks = tracks, HasTracks = true, TrackHeaderWidth = 120, PixelsPerFrame = 4,
+            Drafts = [KeyframeAddress.Bone("bone7", 30)]
+        };
+        double height = EditorTimeline.RulerHeight + 3 * EditorTimeline.TrackRowHeight + extraHeight;
+        var window = new Window { Width = 500, Height = height, Content = timeline };
+        try
+        {
+            void Layout()
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            }
+            window.Show();
+            Layout();
+            var point = new Point(30, EditorTimeline.RulerHeight + 5);
+            window.MouseMove(point);
+            window.MouseWheel(point, new Avalonia.Vector(0, -10), RawInputModifiers.Shift);
+            Layout();
+            Assert.Equal(5, timeline.FirstVisibleTrack);
+
+            timeline.FirstVisibleTrack = 0;
+            timeline.FocusRow = 7;
+            Assert.Equal(5, timeline.FirstVisibleTrack);
+            window.Height = height + EditorTimeline.TrackRowHeight;
+            Layout();
+            Assert.Equal(4, timeline.FirstVisibleTrack);
+            window.Height = height;
+            Layout();
+            Assert.Equal(5, timeline.FirstVisibleTrack);
+
+            double y = EditorTimeline.RulerHeight + 2.5 * EditorTimeline.TrackRowHeight;
+            void ClickAt(int frame, double center)
+            {
+                var target = new Point(timeline.TrackHeaderWidth + frame * timeline.PixelsPerFrame, center);
+                window.MouseMove(target);
+                window.MouseDown(target, MouseButton.Left);
+                window.MouseUp(target, MouseButton.Left);
+                Layout();
+            }
+            ClickAt(12, y);
+            Assert.Equal(KeyframeAddress.Bone("bone7", 12), Assert.Single(timeline.SelectedKeyframes));
+            EditorTimelineTrack? invoked = null;
+            timeline.TrackHeaderInvoked += (_, args) => invoked = args.Track;
+            ClickAt(30, y + 7);
+            Assert.Equal(30, timeline.CurrentFrame);
+            Assert.Same(tracks[7], invoked);
+
+            timeline.FocusRow = -1;
+            timeline.Tracks = tracks[..2];
+            window.MouseWheel(point, new Avalonia.Vector(0, -10), RawInputModifiers.Shift);
+            Assert.Equal(0, timeline.FirstVisibleTrack);
+            return true;
+        }
+        finally { window.Close(); }
+    }, Token);
+
     [Fact]
     public async Task ClickingDraftMarkerUsesPixelToleranceAcrossZoomLevels() => await session.Dispatch(() =>
     {

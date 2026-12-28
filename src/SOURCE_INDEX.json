@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-28T10:35:10.1998692Z",
+    "generatedAtUtc":  "2026-12-28T11:15:20.5321659Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -62,8 +62,8 @@
                      "cache":  "../.dev-cache"
                  },
     "coverage":  {
-                     "expectedCsharpAndProjectFiles":  2096,
-                     "indexedCsharpAndProjectFiles":  2096,
+                     "expectedCsharpAndProjectFiles":  2097,
+                     "indexedCsharpAndProjectFiles":  2097,
                      "missing":  [
 
                                  ],
@@ -71,7 +71,7 @@
 
                                ],
                      "srcCsharpAndProjectFiles":  1012,
-                     "testCsharpAndProjectFiles":  1058,
+                     "testCsharpAndProjectFiles":  1059,
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
                      "toolProjectCount":  4,
@@ -293,7 +293,7 @@
                                                    ],
                          "purpose":  "PMX/VMD/PMM读取边界与适配测试",
                          "status":  "partial-implementation; evidence-is-scoped",
-                         "sourceAndProjectFileCount":  45,
+                         "sourceAndProjectFileCount":  46,
                          "projectReferences":  [
                                                    "src/Yukiori.Formats/Yukiori.Formats.csproj"
                                                ],
@@ -10227,8 +10227,8 @@
                                                     "MMD核心"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  60766,
-                      "sha256":  "236b0e4d91cac5b4baa3730af144ed7df89719fa2321f850d87038058dafec54",
+                      "bytes":  61805,
+                      "sha256":  "7eff36d4d6606f6818e668beb36eb0e67e12a55ed779a607b1e3c7bdf51e4c56",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -10240,8 +10240,8 @@
                                                     "MMD核心"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  38562,
-                      "sha256":  "f85a155407128dcdaa52d357a8c074ea90b0758f533a9d48071fdbfe9308553e",
+                      "bytes":  38617,
+                      "sha256":  "7ccd67b88e0b6f526339c4805136658973742d8e333d6d1f22e8da2375053f2c",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -29282,6 +29282,19 @@
                       "kind":  "csharp",
                       "bytes":  44628,
                       "sha256":  "e63921709ec5a3ea2b198fb9d8a85ac607c285d0802d0f772c920bc23f86ae0a",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
+                      "path":  "tests/Yukiori.Formats.Tests/Rights/CreditAggregationTests.cs",
+                      "project":  "Yukiori.Formats.Tests",
+                      "role":  "test",
+                      "productModule":  null,
+                      "relatedProductModules":  [
+                                                    "MMD核心"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  7677,
+                      "sha256":  "db133554a15873bcbb5eef89f73f865adcfa8140358a5486edb09add0e3518f1",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {

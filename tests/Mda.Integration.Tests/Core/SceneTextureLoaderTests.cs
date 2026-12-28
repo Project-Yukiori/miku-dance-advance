@@ -10,6 +10,7 @@ using System.Text;
 using Mda.App;
 using Mda.Integration.Tests.Support;
 using Xunit;
+using Yukiori.Core;
 
 namespace Mda.Integration.Tests;
 
@@ -81,6 +82,58 @@ public sealed class SceneTextureLoaderTests : IDisposable
             Put(108, 0x1000); Put(128, unchecked((int)0xff112233));
             return bytes;
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Bc1RequiresCompleteMipChainAndDecodesTopLevelWithStraightAlpha(bool dx10)
+    {
+        byte[] source = Bc1MipChain(dx10);
+        var budget = new EditorTextureBudget(8 * 4 * 4);
+        var token = TestContext.Current.CancellationToken;
+        var error = Assert.Throws<InvalidDataException>(() => Decode(source[..^1]));
+        Assert.IsType<EndOfStreamException>(error.InnerException);
+
+        var image = Decode(source);
+        Assert.Equal(8, image.Width);
+        Assert.Equal(4, image.Height);
+        const string red = "FF0000FF", green = "00FF00FF", blue = "0000FFFF", clear = "00000000";
+        const string even = red + green + red + green + blue + clear + blue + clear;
+        const string odd = green + red + green + red + clear + blue + clear + blue;
+        Assert.Equal(even + odd + even + odd, Convert.ToHexString(image.Rgba));
+        Assert.Throws<InvalidDataException>(() => Decode(source));
+
+        SceneTexture Decode(byte[] data)
+        {
+            using var stream = new MemoryStream(data, writable: false);
+            return EditorTextureLoader.Decode(stream, "blocks.dds", token, budget);
+        }
+    }
+
+    private static byte[] Bc1MipChain(bool dx10)
+    {
+        // 8x4 has two blocks. Each smaller level (4x2, 2x1, 1x1) still needs one full block.
+        int start = dx10 ? 148 : 128;
+        var bytes = new byte[start + 5 * 8];
+        void Put(int offset, int value) => BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset), value);
+        "DDS "u8.CopyTo(bytes);
+        Put(4, 124); Put(8, 0xA1007); Put(12, 4); Put(16, 8); Put(20, 16); Put(28, 4);
+        Put(76, 32); Put(80, 4); Put(108, 0x401008);
+        (dx10 ? "DX10"u8 : "DXT1"u8).CopyTo(bytes.AsSpan(84));
+        if (dx10)
+        {
+            Put(128, 71); // BC1_UNORM
+            Put(132, 3); // Texture2D
+            Put(140, 1); // One slice
+            Put(144, 1); // Straight alpha
+        }
+        // RGB565 red > green, selectors 0/1. Blue < white, selectors 0/3 (transparent).
+        ReadOnlySpan<byte> blocks = [
+            0x00, 0xF8, 0xE0, 0x07, 0x44, 0x11, 0x44, 0x11,
+            0x1F, 0x00, 0xFF, 0xFF, 0xCC, 0x33, 0xCC, 0x33];
+        blocks.CopyTo(bytes.AsSpan(start));
+        return bytes;
     }
 
     [Fact]

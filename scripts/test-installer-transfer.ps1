@@ -158,6 +158,263 @@ Test-Case withoutFileHash {
     Run-Step Prepare
     Finish-Install
 }
+function Assert-Failure([scriptblock]$Operation, [string]$Kind, [string]$Path) {
+    try { & $Operation } catch {
+        $report = @(Get-TransferFailure $_.Exception $to)
+        Assert-That ($report.Count -eq 3 -and $report[0] -ceq $Kind) "Expected $Kind, got $report"
+        Assert-That ($report[1] -ceq $Path -and $report[2]) "Wrong transfer detail: $report"
+        return
+    }
+    throw "Expected transfer failure: $Kind"
+}
+
+function Add-Notice([string]$Root, [string]$Name, [string]$Text) {
+    $receipt = "$Root\package-manifest.json"
+    $data = [IO.File]::ReadAllText($receipt) | ConvertFrom-Json
+    $path = Get-PayloadPath $Root $Name
+    Write-Text $path $Text
+    $data.files += @{ path = $Name; sha256 = (Get-Digest $path) }
+    Write-Text $receipt ($data | ConvertTo-Json -Depth 5)
+    if ($Root -eq $old) {
+        Write-Text "$Root\release-acceptance.json" ('{"mode":"ci-prerelease","status":"passed","payload":{"fileCount":' + $data.files.Count + '}}')
+    }
+}
+
+foreach ($move in $false,$true) {
+    foreach ($identical in $false,$true) {
+        Test-Case "notice-$move-$identical" {
+            if ($move) { New-Fixture "notice-$move-$identical" -Move }
+            else { New-Fixture "notice-$move-$identical" '' }
+            $name = 'licenses/FFmpeg/COPYING.GPLv3'
+            Add-Notice $package $name 'package'
+            $item = Get-PayloadPath $to $name
+            $text = if ($identical) { 'package' } else { 'local' }
+            Write-Text $item $text
+            Assert-Failure { Run-Step Prepare } Occupied $item
+            Assert-That (!$memory.value) 'journal for unowned file'
+            Assert-That ([IO.File]::Exists("$old\Mmd.Modern.App.exe") -eq $move) 'moved before approval'
+            $to = "$old-empty"
+            Run-Step Prepare
+            Run-Step Rollback
+            Run-Step Prepare
+            Finish-Install
+            Assert-That ([IO.File]::ReadAllText($item) -ceq $text) 'adopted foreign file'
+        }
+    }
+
+    Test-Case "registeredNotice-$move" {
+        New-Fixture "registeredNotice-$move" 'Mmd.Modern' -Move:$move
+        $registration | Add-Member NoteProperty AppPath $old
+        $registration.InstallLocation = $null
+        foreach ($name in 'licenses/FFmpeg/COPYING.GPLv3','licenses/other/notice.txt') {
+            Add-Notice $old $name 'original'
+            Add-Notice $package $name 'original'
+        }
+        $path = Get-PayloadPath $old $name
+        Write-Text $path 'edited'
+        Assert-Failure { Run-Step Prepare } Changed $path
+        Assert-That ([IO.File]::ReadAllText($path) -ceq 'edited') 'changed modified file'
+        Write-Text $path 'original'
+        Run-Step Prepare
+        Assert-That (![IO.File]::Exists($path)) 'old notice not staged'
+        Run-Step Rollback
+        Assert-That ([IO.File]::ReadAllText($path) -ceq 'original') 'bad rollback'
+        Run-Step Prepare
+        Finish-Install
+        Write-Text "$to\unins000.exe" 'v2 uninstaller'
+        Write-Text "$to\unins000.dat" 'v2 journal'
+        $registration = [pscustomobject]@{
+            InstallLocation = "$to\"; AppPath = $to; DisplayVersion = '2.0.0'; UninstallString = '"' + $to + '\unins000.exe"'
+        }
+        Run-Step Prepare
+        Run-Step Rollback
+        Assert-That ([IO.File]::ReadAllText((Get-PayloadPath $to $name)) -ceq 'original') 'lost v2 notice'
+    }
+}
+
+Test-Case staleRegistration {
+    New-Fixture staleRegistration -Move
+    $registration | Add-Member NoteProperty AppPath "$old-moved"
+    Assert-Failure { Run-Step Prepare } Registration "$old / $old-moved"
+    $registration.InstallLocation = $null
+    Assert-Failure { Run-Step Prepare } Registration "$old-moved"
+    $registration.UninstallString = '"' + "$old-moved" + '\unins000.exe"'
+    Assert-Failure { Run-Step Prepare } PreviousFolder "$old-moved"
+    $registration.UninstallString = '"' + $old + '\unins000.exe"'
+    $registration.AppPath = $old
+    $registration.InstallLocation = [string[]]@($old)
+    Assert-Failure { Run-Step Prepare } Registration 'InstallLocation'
+    $registration.InstallLocation = $null
+    $registration.UninstallString += ' /unexpected'
+    Assert-Failure { Run-Step Prepare } Registration $old
+    Assert-That (!$memory.value -and [IO.File]::Exists("$old\Mmd.Modern.App.exe")) 'touched original'
+    Check-Private
+}
+
+Test-Case transferDiagnostic {
+    New-Fixture transferDiagnostic
+    $path = "$old\runtime.dll"
+    $lock = [IO.File]::Open($path, 'Open', 'Read', 'None')
+    try { Assert-Failure { Run-Step Prepare } Busy $path } finally { $lock.Dispose() }
+    Assert-Failure { throw [IO.DriveNotFoundException]::new('offline') } Drive $to
+    Assert-Failure { throw [UnauthorizedAccessException]::new('test') } Denied $to
+    Run-Step Prepare
+    $original = $to
+    $to = "$old-other"
+    Assert-Failure { Run-Step Prepare } Retry $original
+    $to = $original
+    Run-Step Rollback
+    Check-Private
+}
+
+Test-Case missingPreviousFolder {
+    New-Fixture lostSource -Move
+    [void][IO.Directory]::CreateDirectory($to)
+    $moved = "$old-moved"
+    [IO.Directory]::Move($old, $moved)
+    Assert-Failure { Run-Step Prepare } PreviousFolder $old
+    Assert-That (!$memory.value -and ![IO.Directory]::Exists($old)) 'lost registration was treated as fresh'
+    Assert-That (![IO.Directory]::GetFileSystemEntries($to).Length) 'touched empty destination'
+    # Simulate restoring the intact original to the registered location.
+    [IO.Directory]::Move($moved, $old)
+    $receipt = "$old\package-manifest.json"
+    [IO.File]::Move($receipt, "$receipt.before")
+    Write-Text "$old\unknown.txt" 'private'
+    Assert-Failure { Run-Step Prepare } PreviousManifest $receipt
+    Assert-That (!$memory.value -and [IO.File]::Exists("$old\Mmd.Modern.App.exe")) 'staged without manifest'
+    [IO.File]::Move("$receipt.before", $receipt)
+    Run-Step Prepare
+    Finish-Install
+    Assert-That ([IO.File]::ReadAllText("$old\unknown.txt") -ceq 'private') 'claimed unrelated file'
+}
+
+function Confirm-Fresh {
+    Invoke-Transfer $memory $registration Prepare $to $selection $manifestPath '2.0.0' $old
+}
+
+function Get-FixtureProof([string]$Root) {
+    return (@(Get-ChildItem -LiteralPath $Root -Force -File -Recurse | Sort-Object FullName |
+        ForEach-Object { $_.FullName + ':' + (Get-Digest $_.FullName) }) -join '|')
+}
+
+foreach ($missing in $false,$true) {
+    Test-Case "separateInstall-$missing" {
+        $prefix = if ($missing) { 'Mmd.Modern' } else { '' }
+        New-Fixture "separateInstall-$missing" $prefix -Move
+        $saved = "$old-preserved"
+        Write-Text "$old\.mda-backup-prior\original.bak" 'prior'
+        if ($missing) {
+            [IO.Directory]::Move($old, $saved)
+        } else {
+            $registration = $null
+            $saved = $old
+            $name = 'licenses/FFmpeg/COPYING.GPLv3'
+            Add-Notice $package $name 'notice'
+            Write-Text "$old\$name" 'notice'
+        }
+        $data = (Split-Path -Parent $old) + '\data'
+        $proof = Get-FixtureProof $saved
+        $personal = Get-FixtureProof $data
+        [void][IO.Directory]::CreateDirectory($to)
+        if ($missing) {
+            Assert-Failure { Run-Step Prepare } PreviousFolder $old
+            Assert-That (!$memory.value) 'claimed source without consent'
+            $receipt = Confirm-Fresh
+            Assert-That (!$receipt.Entry -and !$receipt.Resume) 'inherited shortcut or association'
+            $state = $memory.value | ConvertFrom-Json
+            Assert-That (!$state.source -and !$state.files.Count) 'retired moved files'
+            $journal = $memory.value
+            Assert-Failure { Confirm-Fresh } Retry $to
+            Assert-That ($journal -ceq $memory.value) 'replaced pending transaction'
+        } else {
+            $empty = $to
+            $to = $old
+            Assert-Failure { Run-Step Prepare } Occupied (Get-PayloadPath $old $name)
+            $to = $empty
+            Run-Step Prepare
+        }
+        # Simulate a failed shell precheck and then an explicit retry.
+        Run-Step Rollback
+        Assert-That (!$memory.value -and ![IO.Directory]::GetFileSystemEntries($to).Length) 'rollback'
+        if ($missing) { Confirm-Fresh | Out-Null } else { Run-Step Prepare }
+        Finish-Install -StageOnly
+        Run-Step Verify
+        Run-Step Commit
+        Assert-That (!$memory.value -and [IO.File]::Exists("$to\Mda.App.exe")) 'fresh install'
+
+        # Model Inno publishing the new uninstall entry. A later upgrade and
+        # simulated uninstall must account for only this new installation.
+        Write-Text "$to\unins000.exe" 'v2 uninstaller'
+        Write-Text "$to\unins000.dat" 'v2 journal'
+        $registration = [pscustomobject]@{
+            InstallLocation = "$to\"; AppPath = $to; DisplayVersion = '2.0.0'; UninstallString = '"' + $to + '\unins000.exe"'
+        }
+        Run-Step Prepare
+        Assert-That (($memory.value | ConvertFrom-Json).source -eq $to) 'wrong upgrade source'
+        Finish-Install -StageOnly
+        Run-Step Verify
+        Run-Step Commit
+        Write-Text "$to\unins000.exe" 'replacement'
+        Write-Text "$to\unins000.dat" 'replacement log'
+        $owned = @(Get-OldPayload $registration $to)
+        foreach ($file in $owned) { [IO.File]::Delete((Get-PayloadPath $to $file.name)) }
+        Assert-That (!(Get-FixtureProof $to) -and !$memory.value) 'uninstall residue'
+        Assert-That ((Get-FixtureProof $saved) -ceq $proof) 'changed preserved files'
+        Assert-That ((Get-FixtureProof $data) -ceq $personal) 'changed personal files'
+        if ($missing) { Assert-That (![IO.Directory]::Exists($old)) 'recreated registered folder' }
+    }
+}
+
+Test-Case freshRecheck {
+    New-Fixture freshRecheck -Move
+    $saved = "$old-preserved"
+    [IO.Directory]::Move($old, $saved)
+    $initial = $to
+    Assert-Failure { Run-Step Prepare } PreviousFolder $old
+    Write-Text "$to\unrelated.txt" 'keep'
+    Assert-Failure { Confirm-Fresh } Occupied $to
+    $to = $old
+    Assert-Failure { Confirm-Fresh } Overlap $old
+    $to = "$old\child"
+    Assert-Failure { Confirm-Fresh } Overlap "$old / $to"
+    $to = "$initial-other"
+    $registration.UninstallString += ' /unexpected'
+    Assert-Failure { Confirm-Fresh } Registration $old
+    $registration.UninstallString = '"' + $old + '\unins000.exe"'
+    [IO.Directory]::Move($saved, $old)
+    Assert-Failure { Confirm-Fresh } Registration $old
+    [IO.File]::Move("$old\package-manifest.json", "$old\saved.json")
+    Assert-Failure { Confirm-Fresh } Registration $old
+    Assert-Failure { Run-Step Prepare } PreviousManifest "$old\package-manifest.json"
+    Assert-That (!$memory.value -and [IO.File]::ReadAllText("$initial\unrelated.txt") -ceq 'keep') 'changed target'
+    Check-Private
+}
+
+Test-Case setupDiagnostics {
+    # Do not launch Setup or read the registry here. Check the connection
+    # between the helper's reason codes, localized messages and Inno's log.
+    $iss = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../installer/MDA.iss'))
+    Assert-That ($iss -match '(?m)^SetupLogging=yes\r?$') 'default logging'
+    Assert-That ($iss.Contains("Path := ExpandConstant('{log}');")) 'actual Inno log path'
+    Assert-That ($iss.Contains("if (Path <> '') and FileExists(Path) then")) 'unavailable log'
+    Assert-That ($iss.Contains("ReportPath := ExpandConstant('{tmp}\transfer-') + IntToStr(TransferAttempt)")) 'isolated errors'
+    Assert-That ($iss.Contains("if Recovery <> '' then Result := Recovery")) 'rollback detail'
+    Assert-That ($iss.Contains('DisableProgramGroupPage=no')) 'alternative Start Menu folder'
+    Assert-That ($iss.Contains("and not WizardSilent and IsPlainLocalUserDataPath(Lines[1])")) 'no silent consent'
+    Assert-That ($iss.Contains('MB_YESNO or MB_DEFBUTTON2) = IDYES')) 'explicit consent'
+    Assert-That ($iss.Contains("Result := RunTransfer('Prepare', Lines[1]);")) 'recheck registered path'
+    foreach ($language in 'english','chinesesimplified','japanese') {
+        foreach ($reason in 'Occupied','Changed','Busy','Denied','Missing','Registration','Overlap','Unsafe',
+            'PreviousFolder','Fresh','PreviousManifest','Drive','DataOverlap','Retry','Incomplete','Recovery','Launch','Shortcut','Association','Registry',
+            'Transfer','Receipt','Log','NoLog','Keep') {
+            $lines = [regex]::Matches($iss, "(?m)^$language\.Setup$reason=(.+)$")
+            Assert-That ($lines.Count -eq 1) "$language $reason"
+            $text = $lines[0].Groups[1].Value
+            Assert-That (($text.Contains('%1')) -eq ($reason -eq 'Log')) "log placeholder: $language $reason"
+        }
+    }
+}
+
 Test-Case fresh { New-Fixture fresh ''; Run-Step Prepare; Finish-Install }
 Test-Case legacy { New-Fixture legacy; Run-Step Prepare; Finish-Install }
 Test-Case addClassic {

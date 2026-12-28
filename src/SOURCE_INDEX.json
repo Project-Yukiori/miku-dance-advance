@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-28T04:04:54.9020782Z",
+    "generatedAtUtc":  "2026-12-28T04:33:57.6773305Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -30305,7 +30305,7 @@
                                 "role":  "product-support",
                                 "productModule":  "传统渲染引擎",
                                 "bytes":  2716,
-                                "sha256":  "d88b15b22a2456e8562daac615572d15575584d60c05eb6b76e5f84678eca1a0"
+                                "sha256":  "7437b40cc994e43ae1a5c02906c9ac763dc606507995453569ab856d9a2f9a07"
                             },
                             {
                                 "path":  "native/Mmd.Modern.D3D9.Compatibility/mda_d3d9_session.h",

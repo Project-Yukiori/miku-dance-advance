@@ -10,8 +10,8 @@
     },
     {
       "path": "build.py",
-      "bytes": 11560,
-      "sha256": "3bb43087a2599ed035ea40779679a8eddafffd5fa0858f8aef95ffd261592a9e"
+      "bytes": 11585,
+      "sha256": "a69598ed22ebe4da227cb7c9a2224ffffd6963c528b0341484da48c9cd589d24"
     },
     {
       "path": "dependency.cpp",

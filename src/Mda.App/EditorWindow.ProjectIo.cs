@@ -336,8 +336,7 @@ public partial class EditorWindow
                     path = selected;
                     // The native picker returns a path, not the version its prompt displayed.
                     // Ordinary saves to the active project keep its original load baseline.
-                    if (!string.Equals(Path.GetFullPath(path), shell.Workspace.ProjectPath,
-                        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                    if (!shell.Workspace.IsCurrentProjectPath(path))
                     {
                         expected = await ConfirmSaveDestinationAsync(path, title);
                         if (expected is null) return;

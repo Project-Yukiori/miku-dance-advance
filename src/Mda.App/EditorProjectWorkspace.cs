@@ -108,6 +108,12 @@ public sealed partial class EditorProjectWorkspace : IDisposable
     private Guid documentId = Guid.NewGuid();
     internal Guid DocumentId { get { lock (dirtySync) return documentId; } }
     public string? ProjectPath { get; private set; }
+
+    // Match the save guard's path identity for both picker and command approvals.
+    internal bool IsCurrentProjectPath(string path) =>
+        string.Equals(Path.GetFullPath(path), ProjectPath,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
     public bool IsDirty { get; private set; }
     public bool CanUndo => history.CanUndo;
     public bool CanRedo => history.CanRedo;

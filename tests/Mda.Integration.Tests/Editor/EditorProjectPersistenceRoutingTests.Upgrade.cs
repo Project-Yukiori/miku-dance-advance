@@ -64,6 +64,120 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         Assert.Equal(800, workspace.Session!.Settings.Height);
     }
 
+    private static async Task<object> ApproveCommandSaveAsync(McpPeer peer, ProjectRevisionState state,
+        string id, object payload, Action? beforeApproval = null)
+    {
+        var prior = state.Current;
+        var pending = await peer.CallAsync("scene.save_as", payload, Target(id, prior), McpErrorCode.ConfirmationRequired);
+        Assert.Equal(prior, state.Current);
+        beforeApproval?.Invoke();
+        var data = pending.GetProperty("data");
+        var challengeId = data.GetProperty("challengeId").GetString()!;
+        var hash = data.GetProperty("argumentsHash").GetString()!;
+        using var input = new StringReader($"approve {challengeId} wrong\napprove {challengeId} {hash}\n");
+        using var output = new StringWriter();
+        await LocalCommandHost.RunApprovalsAsync(peer.Bridge.Confirmations, input, output);
+        using var response = new StringReader(output.ToString());
+        Assert.Equal("{\"token\":null}", response.ReadLine());
+        using var approved = JsonDocument.Parse(response.ReadLine()!);
+        var token = approved.RootElement.GetProperty("token").GetString();
+        return Target(id, prior, new { challengeId, token });
+    }
+
+    [Fact]
+    public void SaveAsUsesPlatformPathIdentityForTheLoadedBaseline()
+    {
+        using var files = new Fixture();
+        using var editor = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
+        editor.Open(Legacy(files, false), Token);
+        editor.Save(files.Path("active.pma"), Token);
+        Assert.True(editor.IsCurrentProjectPath(files.Path("active.pma")));
+        Assert.Equal(OperatingSystem.IsWindows(), editor.IsCurrentProjectPath(files.Path("Active.pma")));
+        Assert.False(editor.IsCurrentProjectPath(files.Path("other.pma")));
+    }
+
+    [Theory]
+    [InlineData("before")]
+    [InlineData("appear")]
+    [InlineData("replace")]
+    [InlineData("remove")]
+    [InlineData("current")]
+    [InlineData("stale")]
+    [InlineData("unchanged")]
+    [InlineData("absent")]
+    public async Task CommandSaveApprovalProtectsDestination(string mode)
+    {
+        using var files = new Fixture();
+        using var editor = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
+        string source = files.Path("active.pma");
+        editor.Open(Legacy(files, false), Token);
+        editor.Save(source, Token);
+        editor.Open(source, Token);
+        byte[] original = File.ReadAllBytes(source);
+        bool current = mode is "current" or "stale";
+        string destination = current ? source : files.Path("different.pma");
+        if (!current && mode is not ("absent" or "appear"))
+            File.Copy(source, destination);
+
+        void ChangeDestination()
+        {
+            using var writer = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("other") };
+            writer.Open(source, Token);
+            writer.Edit(x => x.Settings = x.Settings with { Height = 900 });
+            writer.Save(destination, Token);
+        }
+
+        editor.Edit(x => x.Settings = x.Settings with { Height = 800 });
+        if (mode == "stale") ChangeDestination();
+        await using var listener = new InMemoryCommandTransportListener();
+        await using var service = HostCommandIpcService.CreateForWorkspace(editor, listener,
+            new() { DefaultGrantedScopes = CommandScopeSet.Of(CommandScopes.ProjectIo) });
+        await service.StartAsync(Token);
+        await using var peer = new McpPeer(service, McpAuthorizationPolicy.FullControl);
+        await peer.InitializeAsync();
+        var state = service.Coordinator.RevisionState;
+        var prior = state.Current;
+        async Task Save(string id, string path, bool overwrite, Action? afterApproval, bool reject)
+        {
+            var payload = new { path, overwrite };
+            var meta = await ApproveCommandSaveAsync(peer, state, id, payload,
+                mode == "before" ? ChangeDestination : null);
+            afterApproval?.Invoke();
+            byte[]? before = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            await peer.CallAsync("scene.save_as", payload, meta, reject ? McpErrorCode.ExecutionFailed : null);
+            await peer.CallAsync("scene.save_as", payload, meta, McpErrorCode.ConfirmationAlreadyConsumed);
+            if (reject)
+            {
+                Assert.Equal(before, File.Exists(path) ? File.ReadAllBytes(path) : null);
+                Assert.Equal(prior, state.Current);
+                Assert.Equal(source, editor.ProjectPath);
+                Assert.True(editor.IsDirty);
+            }
+            else
+            {
+                Assert.Equal(prior.Revision + 1, state.Current.Revision);
+                Assert.Equal(path, editor.ProjectPath);
+                Assert.False(editor.IsDirty);
+                using var reader = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("read") };
+                reader.Open(path, Token);
+                Assert.Equal(800, reader.Session!.Settings.Height);
+            }
+        }
+
+        bool reject = mode is not ("absent" or "unchanged" or "before");
+        await Save("initial", destination, true, () =>
+        {
+            if (mode is "appear" or "replace" or "current") ChangeDestination();
+            if (mode == "remove") File.Move(destination, files.Path("moved.pma"));
+        }, reject);
+        if (reject)
+        {
+            // Only a new approval can adopt a changed copy. Rescue stale documents under a new name.
+            await Save("retry", current ? files.Path("rescued.pma") : destination, !current, null, false);
+        }
+        if (!current) Assert.Equal(original, File.ReadAllBytes(source));
+    }
+
     private const string Note = "plugin.example.neutral.note";
     private const string Standard = "render-resources/plugins/example.neutral/blob.bin";
     private const string Alias = "legacy-private/example/copy.bin";
@@ -176,20 +290,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         await peer.CallAsync("look.set", new { defaultStyleId = "star-rail" }, Target("style", state.Current));
         async Task Save(string id, object payload)
         {
-            var prior = state.Current;
-            var pending = await peer.CallAsync("scene.save_as", payload, Target(id, prior), McpErrorCode.ConfirmationRequired);
-            Assert.Equal(prior, state.Current);
-            var data = pending.GetProperty("data");
-            var challengeId = data.GetProperty("challengeId").GetString()!;
-            var hash = data.GetProperty("argumentsHash").GetString()!;
-            using var input = new StringReader($"approve {challengeId} wrong\napprove {challengeId} {hash}\n");
-            using var output = new StringWriter();
-            await LocalCommandHost.RunApprovalsAsync(peer.Bridge.Confirmations, input, output);
-            using var response = new StringReader(output.ToString());
-            Assert.Equal("{\"token\":null}", response.ReadLine());
-            using var approved = JsonDocument.Parse(response.ReadLine()!);
-            var token = approved.RootElement.GetProperty("token").GetString();
-            var meta = Target(id, prior, new { challengeId, token });
+            var meta = await ApproveCommandSaveAsync(peer, state, id, payload);
             await peer.CallAsync("scene.save_as", payload, meta);
             await peer.CallAsync("scene.save_as", payload, meta, McpErrorCode.ConfirmationAlreadyConsumed);
         }

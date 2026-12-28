@@ -12,6 +12,8 @@ title: 在命令宿主中接入 MCP
 
 由可信父进程重定向输入输出，启动 `Mda.App.exe --mcp-stdio`。进程使用独立空工作区，按行收发 UTF-8 JSON-RPC，输入结束时退出。它只创建进程内命令服务。默认只读，可用 `--scopes scene.read,character.write,look.read,look.write` 指定完整权限列表。通过 `tools/list` 查看当前可用工具。新增的 `mda.look.get`、`mda.look.set` 以及导入、工程工具沿用[创作命令载荷](command-batch.md)。`mda.motion.vmd.import`、`mda.camera.vmd.import`、`mda.media.audio.add`、`mda.scene.open` 和 `mda.scene.save_as` 均需单次确认。只有明确提供 `overwrite: true` 并获批准才允许替换已有目标。旧工程首存仍要另选新文件。
 
+批准覆盖时，宿主在本地记录目标是否存在及已有文件的内容版本。参数摘要只标识请求参数，不包含目标文件内容。请在批准前核对目标。批准后如果目标出现、消失或内容改变，写入会被拒绝。请保留两份工作，重新核对后以新命令发起确认，或改存到新文件。覆盖当前工程还要通过打开或上次保存时的版本检查，重新确认不能跳过这项检查。
+
 需要人工确认时，可信启动器可额外传入 `--approval-handles <读句柄> <写句柄>`，对应两个仅由宿主子进程继承的匿名管道客户端句柄。授权端必须与 MCP 调用方隔离。先独立核对原请求、规范化参数摘要、目标工程、修订号和路径，再向控制管道写一行 `approve <challengeId> <argumentsHash>` 或 `deny <challengeId>`。响应是一行 JSON，只有批准成功时 `token` 才非空。按下文步骤仅交给原调用者。控制管道关闭会结束服务。没有独立确认通道时，敏感请求停在挑战阶段。
 
 需要[离散帧预览](preview-frames.md)时，另行指定 `--preview-output-root`，授予 `export.preview` 并对 `mda.export.preview_frames` 作单次确认。宿主未指定目录时拒绝输出。

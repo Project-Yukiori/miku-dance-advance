@@ -529,6 +529,13 @@ public sealed class McpJsonRpcDispatcher
                 "Writes require _meta.commandId, _meta.documentId and _meta.expectedRevision."));
         }
 
+        string? overwritePath;
+        try { overwritePath = tool.OverwritePath?.Invoke(argsDigest.CanonicalJson); }
+        catch (Exception ex) when (ex is CommandRejectedException or ArgumentException or IOException or NotSupportedException)
+        {
+            return FormatErrorResponse(id, new McpError(McpErrorCode.InvalidParams, "Invalid overwrite destination."));
+        }
+
         var binding = new McpConfirmationRequestBinding(
             session.SessionId,
             session.CallerId,
@@ -537,7 +544,10 @@ public sealed class McpJsonRpcDispatcher
             argsDigest.Sha256Hex,
             metadata.DocumentId,
             metadata.ExpectedRevision,
-            tool.RequiredScopes);
+            tool.RequiredScopes)
+        {
+            Overwrite = overwritePath is null ? null : new OverwriteApproval(overwritePath)
+        };
 
         if (metadata.Confirmation is { } credential)
         {
@@ -569,6 +579,7 @@ public sealed class McpJsonRpcDispatcher
             payloadJson: argsDigest.CanonicalJson,
             issuedAtUtc: _timeProvider.GetUtcNow())
         {
+            ApprovedDestination = binding.Overwrite?.Destination,
             EffectGuard = effect => AuthorizeEffect(session, tool, effect, metadata.Confirmation.HasValue)
         };
 

@@ -22,7 +22,7 @@ Windows 上可用 `Mda.App.exe --command-pipe <随机管道名> --scopes scene.r
 | `camera.vmd.import` | `camera.import` | `path` 和可选 `ansiCodePage`，仅替换相机轨，保留原灯光与自阴影 |
 | `media.audio.add` | `media.write` | `path` 指向 PCM WAV，已有音轨时拒绝 |
 | `look.get` / `look.set` | `look.read` / `look.write` | 查询或按下例局部更新现代外观 |
-| `scene.open` / `scene.save_as` | `project.io` | `path` 指向现代 PMA。默认另存只创建新文件，成功后工作区采用新路径。原始 IPC 无法批准丢弃未保存修改、升级或覆盖，请走 MCP 单次确认 |
+| `scene.open` / `scene.save_as` | `project.io` | `path` 指向现代 PMA。默认另存只创建新文件，成功后工作区采用新路径。原始 IPC 无法批准丢弃未保存修改、升级或覆盖，请走 [MCP 单次确认](mcp-command-host.md)。明确覆盖时还会核对批准时的目标版本 |
 
 `motion.bone.set` 的每个键和登记关键帧的 `camera.set` 可传 `interpolation`，分别使用 VMD 文件顺序的 64 和 24 个整数，每项 0 到 127。骨骼前 16 项按 X、Y、Z、旋转四列交错排列，依次是 x1、y1、x2、y2。相机按 X、Y、Z、旋转、距离、视角分组，每组 x1、x2、y1、y2。省略时沿用原行为，覆盖相机键保留入段曲线。
 

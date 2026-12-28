@@ -82,7 +82,10 @@ public sealed class MdaMcpHostBridge : IAsyncDisposable
                 : $"Run {name} on the active MDA project. Supply commandId, documentId and expectedRevision in params._meta.";
             catalog.Register(new McpToolDescriptor(
                 "mda." + name, McpToolVersion.V1, description,
-                CommandScopeSet.Of(registration.RequiredScope), risk, schema.ToJsonString(), name));
+                CommandScopeSet.Of(registration.RequiredScope), risk, schema.ToJsonString(), name)
+            {
+                OverwritePath = name == AuthoringCommandHandler.SaveAs ? AuthoringCommandHandler.OverwritePath : null
+            });
         }
         return catalog;
     }

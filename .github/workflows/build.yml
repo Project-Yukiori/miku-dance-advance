@@ -461,7 +461,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/mda-cache/d3dx9
           key: d3dx9-v1-${{ runner.os }}-9.29.952.8-${{ hashFiles('scripts/ci-stage-classic.ps1') }}
-      - name: 编译 Windows x64 版（含原生物理库和固定版本 FFmpeg）
+      - name: 编译 Windows x64 版并离线验证安装迁移、回退和重试
         shell: pwsh
         env:
           RESOLVED_VERSION: ${{ needs.lint.outputs.release_version }}
@@ -470,7 +470,19 @@ jobs:
           MDA_MIKKTSPACE_CACHE_DIR: ${{ runner.temp }}/mda-cache/mikktspace
         run: |
           $ver = if ($env:RESOLVED_VERSION) { $env:RESOLVED_VERSION } else { '0.2.0' }
-          ./scripts/ci-windows-build.ps1 -OutputDirectory "${{ runner.temp }}/mda-windows" -WorkDirectory "${{ runner.temp }}/mda-build" -Version $ver -CommitSha $env:GITHUB_SHA
+          # 迁移测试只用内存登记和独立的模拟文件，保留 Windows PowerShell 5.1。
+          $transfer = Start-Job -WorkingDirectory $PWD.Path -ScriptBlock {
+            $ErrorActionPreference = 'Stop'
+            powershell.exe -NoProfile -NonInteractive -File ./scripts/test-installer-transfer.ps1 -WorkDirectory "$env:RUNNER_TEMP/mda-transfer"
+            if ($LASTEXITCODE -ne 0) { throw "Installer transfer tests failed ($LASTEXITCODE)" }
+          }
+          try {
+            ./scripts/ci-windows-build.ps1 -OutputDirectory "${{ runner.temp }}/mda-windows" -WorkDirectory "${{ runner.temp }}/mda-build" -Version $ver -CommitSha $env:GITHUB_SHA
+          } finally {
+            # 两项都成功后才能继续暂存运行库和制作安装包。
+            Receive-Job -Job $transfer -Wait -AutoRemoveJob -ErrorAction Continue -ErrorVariable transferErrors
+          }
+          if ($transfer.State -ne 'Completed' -or $transferErrors) { throw "Installer transfer validation failed: $transferErrors" }
       # FSR（AMD FidelityFX）、XeSS（Intel）：固定版本、带厂商签名的运行库。能否使用仍由用户的显卡决定。
       - name: 加入 FSR / XeSS 超分
         shell: pwsh
@@ -494,9 +506,6 @@ jobs:
         run: |
           $out = "${{ runner.temp }}/optional-runtimes"
           ./scripts/verify-editor-optional-runtimes.ps1 -PublishedDirectory "${{ runner.temp }}/mda-windows" -OutputDirectory $out -PathsOnly
-      - name: 离线验证安装迁移、回退和重试
-        shell: powershell
-        run: ./scripts/test-installer-transfer.ps1 -WorkDirectory "$env:RUNNER_TEMP/mda-transfer"
       - name: 编译 Inno Setup 安装包
         id: installer
         shell: pwsh

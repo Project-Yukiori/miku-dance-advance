@@ -99,6 +99,7 @@ public sealed partial class EditorTimeline : TemplatedControl
     /// <summary>Row geometry frozen for the current pointer gesture; authored changes still cancel it.</summary>
     private IReadOnlyList<EditorTimelineRow>? _gestureTracks;
     private bool _deferredTrackView;
+    private double? _deferredResizeHeight;
     private uint _minimumMovingFrame, _maximumMovingFrame;
     private IReadOnlyList<KeyframeAddress>? _toggleOnClickAddresses;
     private bool _additiveBox, _gestureMoved;
@@ -630,11 +631,15 @@ public sealed partial class EditorTimeline : TemplatedControl
                 !SameAuthoredContents(change.OldValue as IReadOnlyList<EditorTimelineTrack>, FullTracks)) CancelGesture();
             PruneSelectionAgainstAuthored();
         }
+        // A new projection or explicit scroll supersedes the previous view's bottom position.
+        if (change.Property == FirstVisibleTrackProperty || change.Property == GroupsProperty)
+            _deferredResizeHeight = null;
         if (change.Property == TracksProperty)
         {
             if (Groups.Count == 0) RebuildDisplayRows();
             var previous = change.OldValue as IReadOnlyList<EditorTimelineTrack>;
             bool contentsChanged = !SameTrackContents(previous, Tracks);
+            if (contentsChanged && Groups.Count == 0) _deferredResizeHeight = null;
             if (_gesture is TimelineGesture.Keys or TimelineGesture.Box)
             {
                 if (FullTracks.Count != 0)
@@ -729,7 +734,8 @@ public sealed partial class EditorTimeline : TemplatedControl
         if (Bounds.Height <= RulerHeight) return;
         if (_dragPointer is not null)
         {
-            _deferredTrackView = true;
+            // Rows stay frozen during capture. Keep the height before the first resize, not the last.
+            _deferredResizeHeight ??= previousHeight;
             return;
         }
 
@@ -849,6 +855,8 @@ public sealed partial class EditorTimeline : TemplatedControl
         _dragPointer = null;
         _gesture = TimelineGesture.None;
         _gestureTracks = null;
+        var resizeFrom = _deferredResizeHeight;
+        _deferredResizeHeight = null;
         var applyDeferredTrackView = _deferredTrackView;
         _deferredTrackView = false;
         _keyDragDelta = 0;
@@ -857,7 +865,8 @@ public sealed partial class EditorTimeline : TemplatedControl
         _selectionBeforeGesture = Array.Empty<KeyframeAddress>();
         _toggleOnClickAddresses = null;
         if (pointer?.Captured == this) pointer.Capture(null);
-        // Adopt a projection that arrived synchronously during the gesture only once it has ended.
+        // Resize alone must not navigate to the focus row. Apply actual navigation last.
+        if (resizeFrom is double height) ResizeTrackView(height);
         if (applyDeferredTrackView) TrackViewChanged(contentsChanged: true);
         if (wasRuler && !applyDeferredTrackView) _playheadLayer.InvalidateVisual();
         else InvalidateLayers();

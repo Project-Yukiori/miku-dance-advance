@@ -71,7 +71,8 @@ public sealed class EditorPluginImportTests : IAsyncDisposable
                 Assert.False(File.Exists(Path.Combine(plugins, "imported") + ".constructed.txt"));
                 Assert.Equal("imported", ((PluginInfo)Find<ListBox>(window, "InstalledPlugins").SelectedItem!).Id);
                 Assert.Contains("已导入", Find<TextBlock>(window, "PluginOperationResult").Text);
-                SaveScreenshot(window, MdaWorkRoot.Path("plugins/20261113/hierarchy685/zh-normal-initial02.png"));
+                string screenshots = Path.Combine(MdaWorkRoot.Path("plugins/20261113/hierarchy685"), Guid.NewGuid().ToString("N"));
+                SaveScreenshot(window, Path.Combine(screenshots, "zh-normal-initial02.png"));
                 foreach (string language in new[] { "zh-CN", "en", "ja" })
                 {
                     window.Width = 680; window.Height = 560;
@@ -83,12 +84,12 @@ public sealed class EditorPluginImportTests : IAsyncDisposable
                         Assert.NotNull(origin);
                         Assert.True(new Rect(window.Bounds.Size).Contains(new Rect(origin.Value, control.Bounds.Size)), controlName + " must fit " + language);
                     }
-                    SaveScreenshot(window, MdaWorkRoot.Path($"plugins/20261113/hierarchy685/{language}-minimum.png"));
+                    SaveScreenshot(window, Path.Combine(screenshots, $"{language}-minimum.png"));
                 }
                 EditorLocalization.SetLanguage("zh-CN");
                 window.Width = 860; window.Height = 620;
                 Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-                SaveScreenshot(window, MdaWorkRoot.Path("plugins/20261113/hierarchy685/zh-normal-final02.png"));
+                SaveScreenshot(window, Path.Combine(screenshots, "zh-normal-final02.png"));
                 Click(Find<Button>(window, "EnablePluginButton"));
                 await UntilAsync(() => service.Commands.Count == 2 && button.IsEffectivelyEnabled);
                 var commands = Find<ComboBox>(window, "PluginCommands"); Assert.Equal(1, commands.ItemCount); commands.SelectedIndex = 0;

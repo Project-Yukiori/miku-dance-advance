@@ -58,7 +58,7 @@ public sealed class SceneControllerPreparationTests
     [Fact]
     public async Task SixteenWayPreparationOverlapsOnExclusiveCallerSchedulerAndKeepsSharedFactoryOnCaller()
     {
-        if (Environment.ProcessorCount < 2) return;
+        Assert.SkipUnless(Environment.ProcessorCount >= 2, "Requires at least two logical processors.");
         var f = Fixture(); var ids = f.Actors.Select(actor => actor.Id).ToHashSet();
         var scheduler = new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, 1);
         using var overlap = new ManualResetEventSlim();
@@ -136,7 +136,7 @@ public sealed class SceneControllerPreparationTests
     [Fact]
     public void PreparationJoinsWorkersThrowsFirstActorAndDisposesEveryUnadoptedController()
     {
-        if (Environment.ProcessorCount < 2) return;
+        Assert.SkipUnless(Environment.ProcessorCount >= 2, "Requires at least two logical processors.");
         var f = Fixture(); var prepared = new ConcurrentDictionary<Guid, CharacterAnimationController>();
         using var laterFault = new ManualResetEventSlim(); var factory = new Factory();
         using var scope = new PreparationScope(16, after: (id, controller) =>
@@ -181,7 +181,7 @@ public sealed class SceneControllerPreparationTests
     [Fact]
     public void SharedFactoryCancellationDisposesEveryPreparedControllerAndBackend()
     {
-        if (Environment.ProcessorCount < 2) return;
+        Assert.SkipUnless(Environment.ProcessorCount >= 2, "Requires at least two logical processors.");
         var f = Fixture(); var prepared = new ConcurrentDictionary<Guid, CharacterAnimationController>();
         var factory = new Factory(); using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         using var scope = new PreparationScope(16, after: (id, controller) => prepared[id] = controller);

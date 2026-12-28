@@ -562,6 +562,26 @@ Test-Case uninstallerConflict {
     Assert-That (!$memory.value -and [IO.File]::ReadAllText("$old\unins001.exe") -ceq 'other') 'adopted other installer'
 }
 
+foreach ($prefix in 'Mda','Mmd.Modern') {
+    Test-Case "associationRollback-$prefix" {
+        New-Fixture "associationRollback-$prefix" $prefix -Move
+        $proof = Get-FixtureProof $old
+        $entry = "$old\$prefix.App.exe"
+        $command = '"' + $entry + '" --open "%1"'
+        $shell = @{ pma = $command; application = $command; pmcIcon = 'other' }
+        $plan = Invoke-Transfer $memory $registration Prepare $to $selection $manifestPath '2.0.0'
+        Assert-That ($plan.Entry -ceq $entry -and ![IO.File]::Exists($entry)) 'entry not staged'
+        # Model Inno declining to skip associations that would lose their target.
+        if ($shell.pmcIcon -eq 'other' -and $shell.pma -ceq ('"' + $plan.Entry + '" --open "%1"')) {
+            Run-Step Rollback
+        }
+        Assert-That (!$memory.value -and (Get-FixtureProof $old) -ceq $proof) 'association rollback'
+        Assert-That ($shell.application -ceq $command -and [IO.File]::Exists($entry)) 'broken command'
+        Run-Step Prepare
+        Finish-Install
+    }
+}
+
 Test-Case shellContract {
     $iss = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../installer/MDA.iss'))
     foreach ($rule in @(
@@ -571,6 +591,12 @@ Test-Case shellContract {
         "CompareText(WorkingDir, ExtractFileDir(Target)) = 0",
         "EditorPathMatches(Exe) and (CompareText(Command, OpenCommand(Exe)) = 0)",
         "EditorPathMatches(Exe) and (CompareText(Value, IconValue(Exe)) = 0)",
+        "if SkipAssociations and RetiresPreviousEntry then ReconcileShell(CheckRetiring);",
+        "if ManagedCommand(Key, Exe) and (CompareText(Exe, PreviousEntry) = 0) then",
+        "CheckRetiringCommand(AppKey);",
+        "CheckRetiringCommand(LegacyKey);",
+        "if Mode = CheckRetiring then",
+        "CheckRetiringCommand(Key);",
         "if not SkipAssociations then ReconcileShell(ApplyShell)",
         "RegQueryStringValue(HKCU, UninstallKey, 'MdaSkipAssociations', Skipped)",
         "RegQueryStringValue(HKCU, UninstallKey, 'MdaSkipGroup', Skipped)",

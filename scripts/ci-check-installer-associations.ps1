@@ -261,3 +261,25 @@ if ($preserved.Count -ne 1 -or
     [IO.File]::ReadAllText((Join-Path $preserved[0].FullName "$notice.bak")) -cne 'custom notice') {
     throw '同名许可原件未保留'
 }
+
+# A conflicting PMC icon must not leave the shared or PMA commands pointing
+# at an editor removed by a cross-directory migration.
+$target = Join-Path $work 'MDA Relocated'
+$proof = Get-TreeProof $app
+$iconKey = "$classes\MDA.ClassicProject\DefaultIcon"
+$foreignIcon = '"{0}",0' -f $otherExe
+[Microsoft.Win32.Registry]::SetValue($iconKey, '', $foreignIcon)
+$moveArgs = @($argsList | Where-Object { $_ -notmatch '^/(LOG|DIR|SAVEINF)=' })
+$moveArgs += @("/DIR=`"$target`"", "/LOG=`"$work\relocate-conflict.log`"")
+$move = Start-Process -FilePath $Installer -ArgumentList $moveArgs -WindowStyle Hidden -Wait -PassThru
+if ($move.ExitCode -ne 7 -or [IO.File]::Exists("$target\Mda.App.exe") -or (Get-TreeProof $app) -cne $proof) {
+    throw "关联冲突未恢复原安装：$($move.ExitCode)"
+}
+if (!(Select-String -LiteralPath "$work\relocate-conflict.log" -SimpleMatch 'MDA.ClassicProject' -Quiet) -or
+    [Microsoft.Win32.Registry]::GetValue($iconKey, '', '') -cne $foreignIcon -or
+    [Microsoft.Win32.Registry]::GetValue("$classes\Applications\Mda.App.exe\shell\open\command", '', '') -ne
+        ('"{0}" --open "%1"' -f $editor)) {
+    throw '未验证到预期 PMC 冲突，或原图标、共享命令发生变化'
+}
+Assert-InstalledState
+Write-Output 'PASS relocation-association-rollback'

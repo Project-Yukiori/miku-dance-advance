@@ -365,6 +365,7 @@ const
   CheckShell = 0;
   ApplyShell = 1;
   RemoveShell = 2;
+  CheckRetiring = 3;
   CP_UTF8 = 65001;
   MB_ERR_INVALID_CHARS = $00000008;
 
@@ -860,12 +861,31 @@ begin
   RegDeleteKeyIfEmpty(HKCU, Key);
 end;
 
+function RetiresPreviousEntry: Boolean;
+begin
+  Result := (PreviousEntry <> '') and
+    (CompareText(PreviousEntry, ExpandConstant('{app}\Mda.App.exe')) <> 0);
+end;
+
+procedure CheckRetiringCommand(Key: String);
+var
+  Exe: String;
+begin
+  if ManagedCommand(Key, Exe) and (CompareText(Exe, PreviousEntry) = 0) then
+    RaiseException(Problem('Association', Key + OpenVerb + #13#10 + Exe) + SkippedDetails);
+end;
+
 procedure ReconcileType(Extension, ProgId, Description, Task: String; Mode: Integer);
 var
   Key, Exe, AppKey, LegacyKey, DefaultKey, Candidates, Icon, Current: String;
   Owned, Selected: Boolean;
 begin
   Key := Classes + ProgId;
+  if Mode = CheckRetiring then
+  begin
+    CheckRetiringCommand(Key);
+    Exit;
+  end;
   DefaultKey := Classes + Extension;
   Candidates := DefaultKey + '\OpenWithProgids';
   AppKey := Classes + 'Applications\Mda.App.exe';
@@ -913,6 +933,17 @@ begin
   end;
 end;
 
+procedure ReconcileTypes(Mode: Integer);
+begin
+  ReconcileType('.pma', 'MDA.AdvanceProject', 'MDA Advance project', 'associatepma', Mode);
+  ReconcileType('.pmc', 'MDA.ClassicProject', 'MDA Classic project', 'associatepmc', Mode);
+  ReconcileType('.pmm', 'MDA.MmdProject', 'MMD project', 'associatepmm', Mode);
+  ReconcileType('.pmx', 'MDA.PmxModel', 'MMD PMX model', 'associatemodels', Mode);
+  ReconcileType('.pmd', 'MDA.PmdModel', 'MMD PMD model', 'associatemodels', Mode);
+  ReconcileType('.vmd', 'MDA.VmdMotion', 'MMD motion', 'associatemotions', Mode);
+  ReconcileType('.vpd', 'MDA.VpdPose', 'MMD pose', 'associateposes', Mode);
+end;
+
 procedure ReconcileShell(Mode: Integer);
 var
   AppKey, LegacyKey, Exe, Current, Value: String;
@@ -920,6 +951,13 @@ var
 begin
   AppKey := Classes + 'Applications\Mda.App.exe';
   LegacyKey := Classes + 'Applications\' + LegacyEditor;
+  if Mode = CheckRetiring then
+  begin
+    CheckRetiringCommand(AppKey);
+    CheckRetiringCommand(LegacyKey);
+    ReconcileTypes(Mode);
+    Exit;
+  end;
   Current := ExpandConstant('{app}\Mda.App.exe');
   Selected := False;
   if Mode <> RemoveShell then Selected := HasFileAssociationTasks;
@@ -939,13 +977,7 @@ begin
     WriteSetupValue(Capabilities, 'ApplicationIcon', IconValue(Current));
   end;
 
-  ReconcileType('.pma', 'MDA.AdvanceProject', 'MDA Advance project', 'associatepma', Mode);
-  ReconcileType('.pmc', 'MDA.ClassicProject', 'MDA Classic project', 'associatepmc', Mode);
-  ReconcileType('.pmm', 'MDA.MmdProject', 'MMD project', 'associatepmm', Mode);
-  ReconcileType('.pmx', 'MDA.PmxModel', 'MMD PMX model', 'associatemodels', Mode);
-  ReconcileType('.pmd', 'MDA.PmdModel', 'MMD PMD model', 'associatemodels', Mode);
-  ReconcileType('.vmd', 'MDA.VmdMotion', 'MMD motion', 'associatemotions', Mode);
-  ReconcileType('.vpd', 'MDA.VpdPose', 'MMD pose', 'associateposes', Mode);
+  ReconcileTypes(Mode);
   if Mode = CheckShell then Exit;
   if Selected then
   begin
@@ -1023,26 +1055,33 @@ end;
 
 procedure CheckInstallLink(Path: String; Installed: Boolean; var Skip: Boolean);
 begin
-  if Skip then Exit;
   if Installed then
   begin
     if OwnedLink(ExpandConstant(Path), True) then Exit;
+    if RetiresPreviousEntry and OwnedLink(ExpandConstant(Path), False) then
+      RaiseException(Problem('Shortcut', ExpandConstant(Path)));
   end
   else if CanWriteLink(Path) then Exit;
+  if Skip then Exit;
   Skip := True;
   SkipIntegration(ExpandConstant(Path));
 end;
 
 procedure CheckAssociations;
 begin
-  if SkipAssociations then Exit;
-  { CheckShell is read-only. Never apply a partial plan on a conflict. }
-  try
-    ReconcileShell(CheckShell);
-  except
-    SkipAssociations := True;
-    SkipIntegration(GetExceptionMessage);
+  if not SkipAssociations then
+  begin
+    try
+      ReconcileShell(CheckShell);
+    except
+      SkipAssociations := True;
+      SkipIntegration(GetExceptionMessage);
+    end;
   end;
+  { Check the entire set even if the first conflict stopped CheckShell.
+    Before copying, an exception restores the staged editor. After copying,
+    leave the journal for retry instead of committing broken commands. }
+  if SkipAssociations and RetiresPreviousEntry then ReconcileShell(CheckRetiring);
 end;
 
 function RunTransfer(Phase, FreshFrom: String): String;

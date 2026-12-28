@@ -347,6 +347,138 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
     }, Token);
 
     [Theory]
+    [InlineData("label", 22)]
+    [InlineData("reorder", 21)]
+    [InlineData("key", 0)]
+    [InlineData("scroll", 18)]
+    public async Task GroupRefreshDuringResizeUsesChannelIdentity(string change, int first) => await session.Dispatch(() =>
+    {
+        var tracks = Enumerable.Range(0, 30).Select(i => new EditorTimelineTrack(KeyframeTrackKind.Bone, $"b{i}", [12u])).ToArray();
+        var timeline = new EditorTimeline
+        {
+            HasTracks = true, Tracks = tracks, FullTracks = tracks, TrackHeaderWidth = 120, PixelsPerFrame = 4,
+            Groups = [new("actor/bones", "Bones", tracks)], Drafts = [KeyframeAddress.Bone("b29", 30)]
+        };
+        var window = new Window { Width = 500, Height = 291, Content = timeline };
+        try
+        {
+            window.Show();
+            timeline.SetGroupExpanded("actor/bones", true);
+            LayoutTimeline(window);
+            timeline.FirstVisibleTrack = 21;
+            var point = new Point(200, 93);
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.Height = 272;
+            LayoutTimeline(window);
+            if (change == "scroll") timeline.FirstVisibleTrack = 18;
+            var refreshed = tracks.Select(t => new EditorTimelineTrack(t.Kind, t.Name, t.Frames)).ToArray();
+            if (change == "reorder") Array.Reverse(refreshed);
+            timeline.Groups = [new(change == "key" ? "other/bones" : "actor/bones", "骨骼", refreshed)];
+            window.MouseUp(point, MouseButton.Left);
+            LayoutTimeline(window);
+            Assert.Equal(first, timeline.FirstVisibleTrack);
+            if (change == "label")
+            {
+                EditorTimelineTrack? invoked = null;
+                timeline.TrackHeaderInvoked += (_, args) => invoked = args.Track;
+                var draft = new Point(240, 256);
+                window.MouseMove(draft);
+                window.MouseDown(draft, MouseButton.Left);
+                window.MouseUp(draft, MouseButton.Left);
+                Assert.Same(refreshed[29], invoked);
+                Assert.Equal(30, timeline.CurrentFrame);
+            }
+            return true;
+        }
+        finally { window.Close(); }
+    }, Token);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ShorterTracksWhileMovingKeyRespectAuthoredSource(bool full) => await session.Dispatch(() =>
+    {
+        var tracks = Enumerable.Range(0, 8).Select(i => new EditorTimelineTrack(KeyframeTrackKind.Bone, $"b{i}", [12u])).ToArray();
+        var timeline = new EditorTimeline
+        {
+            HasTracks = true, Tracks = tracks, FullTracks = full ? tracks : [], TrackHeaderWidth = 120, PixelsPerFrame = 4,
+            SelectedKeyframes = [KeyframeAddress.Bone("b4", 12)]
+        };
+        var moves = new List<TimelineKeysMoveRequestedEventArgs>();
+        timeline.KeysMoveRequested += (_, e) => moves.Add(e);
+        var window = new Window { Width = 500, Height = 132, Content = timeline };
+        try
+        {
+            window.Show();
+            LayoutTimeline(window);
+            timeline.FirstVisibleTrack = 4;
+            IPointer? pointer = null;
+            window.AddHandler(InputElement.PointerPressedEvent, (_, e) => pointer = e.Pointer, RoutingStrategies.Tunnel);
+            var end = new Point(188, 41);
+            void Drag()
+            {
+                var start = new Point(168, 41);
+                window.MouseMove(start);
+                window.MouseDown(start, MouseButton.Left);
+                window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            }
+            Drag();
+            Assert.Same(timeline, pointer!.Captured);
+            window.Height = 80;
+            LayoutTimeline(window);
+            timeline.Tracks = tracks[..2];
+            Assert.Equal(full, pointer.Captured == timeline);
+            window.MouseUp(end, MouseButton.Left);
+            Assert.Equal(0, timeline.FirstVisibleTrack);
+            if (full) Assert.Equal(KeyframeAddress.Bone("b4", 12), Assert.Single(Assert.Single(moves).Selection));
+            else { Assert.Empty(moves); Assert.Empty(timeline.SelectedKeyframes); }
+            Drag();
+            window.MouseUp(end, MouseButton.Left);
+            Assert.Equal(full ? 2 : 1, moves.Count);
+            Assert.Equal(KeyframeAddress.Bone("b0", 12), Assert.Single(moves[^1].Selection));
+            Assert.All(moves, move => Assert.Equal(5, move.FrameDelta));
+            return true;
+        }
+        finally { window.Close(); }
+    }, Token);
+
+    [Fact]
+    public async Task RemovingEmptyTrackKeepsBoxSelectionOnFrozenRow() => await session.Dispatch(() =>
+    {
+        var tracks = Enumerable.Range(0, 6).Select(i => new EditorTimelineTrack(KeyframeTrackKind.Bone, $"b{i}", i == 5 ? [] : [12u])).ToArray();
+        var timeline = new EditorTimeline { HasTracks = true, Tracks = tracks, TrackHeaderWidth = 120, PixelsPerFrame = 4 };
+        var window = new Window { Width = 500, Height = 80, Content = timeline };
+        try
+        {
+            window.Show();
+            LayoutTimeline(window);
+            timeline.FirstVisibleTrack = 4;
+            var start = new Point(148, 36);
+            var end = new Point(184, 47);
+            window.MouseMove(start);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+            var selected = KeyframeAddress.Bone("b4", 12);
+            Assert.Equal(selected, Assert.Single(timeline.SelectedKeyframes));
+            timeline.Tracks = tracks[..5];
+            Assert.Equal(4, timeline.FirstVisibleTrack);
+            window.MouseUp(end, MouseButton.Left);
+            Assert.Equal(3, timeline.FirstVisibleTrack);
+            Assert.Equal(selected, Assert.Single(timeline.SelectedKeyframes));
+            return true;
+        }
+        finally { window.Close(); }
+    }, Token);
+
+    private static void LayoutTimeline(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    }
+
+    [Theory]
     [InlineData("ruler", 6)]
     [InlineData("box", 6)]
     [InlineData("lost", 6)]
@@ -363,14 +495,8 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
         var window = new Window { Width = 500, Height = 132, Content = timeline };
         try
         {
-            void Layout()
-            {
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            }
             window.Show();
-            Layout();
+            LayoutTimeline(window);
             timeline.FocusRow = action == "reorder" ? -1 : 0;
             int first = action == "middle" ? 2 : 4;
             timeline.FirstVisibleTrack = first;
@@ -381,9 +507,9 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
             window.MouseDown(point, MouseButton.Left);
             Assert.Same(timeline, pointer!.Captured);
             window.Height = 106;
-            Layout();
+            LayoutTimeline(window);
             window.Height = 80;
-            Layout();
+            LayoutTimeline(window);
             Assert.Equal(first, timeline.FirstVisibleTrack);
             switch (action)
             {
@@ -392,10 +518,10 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
                 case "focus": timeline.FocusRow = 1; break;
                 case "reorder": timeline.Tracks = tracks.Reverse().ToArray(); break;
                 case "projection": timeline.Tracks = tracks[..5]; break;
-                case "restore": window.Height = 132; Layout(); break;
+                case "restore": window.Height = 132; LayoutTimeline(window); break;
             }
             window.MouseUp(point, MouseButton.Left);
-            Layout();
+            LayoutTimeline(window);
             Assert.Equal(expectedFirst, timeline.FirstVisibleTrack);
             return true;
         }
@@ -419,28 +545,22 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
         var window = new Window { Width = 500, Height = height, Content = timeline };
         try
         {
-            void Layout()
-            {
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            }
             window.Show();
-            Layout();
+            LayoutTimeline(window);
             var point = new Point(30, EditorTimeline.RulerHeight + 5);
             window.MouseMove(point);
             window.MouseWheel(point, new Avalonia.Vector(0, -10), RawInputModifiers.Shift);
-            Layout();
+            LayoutTimeline(window);
             Assert.Equal(5, timeline.FirstVisibleTrack);
 
             timeline.FirstVisibleTrack = 0;
             timeline.FocusRow = 7;
             Assert.Equal(5, timeline.FirstVisibleTrack);
             window.Height = height + EditorTimeline.TrackRowHeight;
-            Layout();
+            LayoutTimeline(window);
             Assert.Equal(4, timeline.FirstVisibleTrack);
             window.Height = height;
-            Layout();
+            LayoutTimeline(window);
             Assert.Equal(5, timeline.FirstVisibleTrack);
 
             double y = EditorTimeline.RulerHeight + 2.5 * EditorTimeline.TrackRowHeight;
@@ -450,7 +570,7 @@ public sealed class TimelineBatchToolTests : IAsyncDisposable
                 window.MouseMove(target);
                 window.MouseDown(target, MouseButton.Left);
                 window.MouseUp(target, MouseButton.Left);
-                Layout();
+                LayoutTimeline(window);
             }
             ClickAt(12, y);
             Assert.Equal(KeyframeAddress.Bone("bone7", 12), Assert.Single(timeline.SelectedKeyframes));

@@ -632,7 +632,7 @@ public sealed partial class EditorTimeline : TemplatedControl
             PruneSelectionAgainstAuthored();
         }
         // A new projection or explicit scroll supersedes the previous view's bottom position.
-        if (change.Property == FirstVisibleTrackProperty || change.Property == GroupsProperty)
+        if (change.Property == FirstVisibleTrackProperty)
             _deferredResizeHeight = null;
         if (change.Property == TracksProperty)
         {
@@ -642,23 +642,26 @@ public sealed partial class EditorTimeline : TemplatedControl
             if (contentsChanged && Groups.Count == 0) _deferredResizeHeight = null;
             if (_gesture is TimelineGesture.Keys or TimelineGesture.Box)
             {
-                if (FullTracks.Count != 0)
+                // Without a separate authored source only a change to real keys cancels the
+                // gesture. Temporary empty rows, like host projections, keep the frozen row origin.
+                if (FullTracks.Count == 0 && !SameAuthoredContents(previous, Tracks))
+                    CancelGesture();
+                else
                 {
-                    // The host's synchronous key-selection callback can replace the visible projection
-                    // during BeginTrackGesture or box selection. Keep this gesture's row geometry until
-                    // release, then adopt the new projection.
                     if (contentsChanged) _deferredTrackView = true;
                     PruneSelectionAgainstAuthored();
                     return;
                 }
-                // Standalone hosting has no separate authored source; the visible list is the source.
-                if (!SameAuthoredContents(previous, Tracks)) { CancelGesture(); return; }
             }
             TrackViewChanged(contentsChanged);
             PruneSelectionAgainstAuthored();
         }
         if (change.Property == GroupsProperty)
         {
+            // Localized labels may rebuild the same projection while a resize is pending.
+            if (_deferredResizeHeight.HasValue &&
+                !SameGroupContents(change.OldValue as IReadOnlyList<EditorTimelineGroup>, Groups))
+                _deferredResizeHeight = null;
             RebuildDisplayRows();
             if (_gesture is TimelineGesture.Keys or TimelineGesture.Box) _deferredTrackView = true;
             else TrackViewChanged(contentsChanged: true);
@@ -1157,6 +1160,14 @@ public sealed partial class EditorTimeline : TemplatedControl
             .ThenBy(k => k.Name, StringComparer.Ordinal).ToArray());
         try { SetCurrentValue(SelectedKeyframesProperty, interactionSelection); }
         finally { interactionSelection = previous; }
+    }
+
+    private static bool SameGroupContents(IReadOnlyList<EditorTimelineGroup>? before, IReadOnlyList<EditorTimelineGroup> after)
+    {
+        if (before is null || before.Count != after.Count) return false;
+        for (int i = 0; i < before.Count; i++)
+            if (before[i].Key != after[i].Key || !SameTrackContents(before[i].Tracks, after[i].Tracks)) return false;
+        return true;
     }
 
     private static bool SameTrackContents(IReadOnlyList<EditorTimelineTrack>? before, IReadOnlyList<EditorTimelineTrack> after)

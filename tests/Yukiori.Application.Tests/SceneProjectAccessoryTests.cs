@@ -181,6 +181,47 @@ public sealed class SceneProjectAccessoryTests
         Assert.Equal(new[] { 42, 7, 2 }, snapshot.MixedDrawOrder.Select(item => item.StoredIndex));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(17)]
+    public void ModelsOnlyPmmSessionAcceptsMmdDefaultPositiveAccessoryCutAndPreservesRawSplit(int cut)
+    {
+        var f = Fixture(accessoryCut: cut, includeAccessories: false);
+        using var project = Create(f, prepared: false);
+        var snapshot = project.CaptureRenderSnapshot();
+        Assert.Empty(snapshot.Accessories);
+        Assert.Equal(cut, snapshot.AccessoryIndexAfterModels);
+        Assert.Equal(new[] { f.ActorId }, snapshot.MixedDrawOrder.Select(item => item.ObjectId));
+        var previewRequest = project.CapturePosePreviewRequest(new Dictionary<Guid, VmdMotion>());
+        using var detached = previewRequest.CreateSession(
+            new ProjectSettingsBackendProvider((_, _) => throw new InvalidOperationException("No physics expected."),
+                _ => throw new InvalidOperationException("No physics expected.")), Token);
+        var previewSnapshot = detached.CaptureRenderSnapshot();
+        Assert.Equal(cut, previewSnapshot.AccessoryIndexAfterModels);
+        Assert.Equal(new[] { f.ActorId }, previewSnapshot.MixedDrawOrder.Select(item => item.ObjectId));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(17)]
+    public void PreparedAccessoryPmmSessionAcceptsCutAtOrBeyondAccessoryCount(int cut)
+    {
+        var f = Fixture(accessoryCut: cut);
+        using var project = Create(f);
+        var snapshot = project.CaptureRenderSnapshot();
+        Assert.Equal(cut, snapshot.AccessoryIndexAfterModels);
+        Assert.Equal(new[] { f.Accessory.ObjectId, f.ActorId }, snapshot.MixedDrawOrder.Select(item => item.ObjectId));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NegativeCutBelowMinusOneIsRejectedBeforePublishingEvenWithoutAccessories(bool includeAccessories)
+    {
+        var f = Fixture(accessoryCut: -2, includeAccessories: includeAccessories);
+        Assert.Throws<NotSupportedException>(() => Create(f, prepared: includeAccessories));
+    }
+
     private sealed record Inputs(SceneCompositionEditor Layout, Guid ActorId, PmxModel Model, SceneActorMotion Motion,
         ScenePmmControlState Controls, SceneProjectAccessory Accessory);
 
@@ -188,7 +229,7 @@ public sealed class SceneProjectAccessoryTests
         new ProjectSettingsBackendProvider((_, _) => throw new InvalidOperationException("No physics expected."), _ => throw new InvalidOperationException()),
         pmmControls: f.Controls, accessories: prepared ? [f.Accessory] : null, cancellationToken: Token);
 
-    private static Inputs Fixture(bool visible = true)
+    private static Inputs Fixture(bool visible = true, int accessoryCut = 0, bool includeAccessories = true)
     {
         var basis = EditedMotionProjectTests.Model(); var skeleton = PmmMotionAdapterTests.Pmx(["unused", "root"]);
         var model = new PmxModel { Header = basis.Header, Name = "parent", EnglishName = "", Comment = "", EnglishComment = "",
@@ -201,13 +242,15 @@ public sealed class SceneProjectAccessoryTests
             BoneKeyframes = [new() { BoneName = "root" }, new() { BoneName = "root", Frame = 10, Translation = new(10, 0, 0) }],
             IkKeyframes = [new() { Visible = false }]
         }, PhysicsEnabled: false);
-        var document = Document(visible: visible); var controls = ScenePmmControlState.Create(document, [new(actor.Id, 42, model)]);
+        var document = Document(visible: visible, accessoryCut: accessoryCut, includeAccessories: includeAccessories);
+        var controls = ScenePmmControlState.Create(document, [new(actor.Id, 42, model)]);
         var raw = XAccessoryTests.Read(XAccessoryTests.Triangle.Replace("image.png", "image.png*effect.spa"));
         var asset = new PreparedPmmAccessory(7, "part.x", new string('a', 64), XAccessoryAdapter.FromDocument(raw).Frame, []) { Document = raw };
         return new(layout, actor.Id, model, motion, controls, new(Guid.NewGuid(), asset));
     }
 
-    private static PmmDocument Document(int parentModel = 42, int savedParentModel = 42, bool visible = true)
+    private static PmmDocument Document(int parentModel = 42, int savedParentModel = 42, bool visible = true,
+        int accessoryCut = 0, bool includeAccessories = true)
     {
         byte[] linear = Enumerable.Repeat(new byte[] { 20, 20, 107, 107 }, 4).SelectMany(v => v).ToArray();
         PmmString S(string text) => new(0, text, []);
@@ -216,19 +259,20 @@ public sealed class SceneProjectAccessoryTests
             AnsiCodePage = 932, PanelStates = new byte[7], OutputWidth = 640, OutputHeight = 480, CameraFov = 30,
             Camera = new() { InitialKeyframe = new() { Interpolation = new byte[24], Fov = 30, ParentModelIndex = -1, ParentBoneIndex = -1 } },
             Settings = new() { PhysicsSimulationMode = 1, EdgeColorRgb = [0, 0, 0], UnknownMatrix = new byte[64], SelectionTrailerFlag = 0,
-                CameraLookAtModelIndex = -1, CameraLookAtBoneIndex = -1, AccessoryIndexAfterModels = 0 },
+                CameraLookAtModelIndex = -1, CameraLookAtBoneIndex = -1, AccessoryIndexAfterModels = accessoryCut },
             Models = [new() { Index = 42, Name = S("parent"), Path = S("parent.pmx"), BoneNames = [S("root"), S("unused")],
                 SelectedMorphIndices = [-1, -1, -1, -1], Visible = false,
                 InitialBoneKeyframes = Enumerable.Range(0, 2).Select(i => new PmmBoneKeyframe
                     { ObjectIndex = i, Rotation = Quaternion.Identity, Interpolation = linear }).ToArray(),
                 InitialModelKeyframe = new() { Visible = false },
                 BoneStates = Enumerable.Range(0, 2).Select(_ => new PmmBoneState(0, Vector3.Zero, Quaternion.Identity, false, false, 0)).ToArray() }],
-            AccessoryNames = [S("part")], Accessories = [new() { Index = 7, Name = S("part"), Path = S("part.x"), DrawOrderIndex = 0,
+            AccessoryNames = includeAccessories ? [S("part")] : [],
+            Accessories = includeAccessories ? [new() { Index = 7, Name = S("part"), Path = S("part.x"), DrawOrderIndex = 0,
                 Scale = 2, OpacityAndVisibility = PmmTrackSampling.PackOpacity(.5f, visible), ParentModelIndex = savedParentModel, ParentBoneIndex = 0,
                 AddBlendEnabled = true, InitialKeyframe = new() { NextIndex = 1, Scale = 2, OpacityAndVisibility = PmmTrackSampling.PackOpacity(.5f, visible),
                     ParentModelIndex = parentModel, ParentBoneIndex = 0, Rotation = new(4 * MathF.PI + .2f, -.3f, .4f) },
                 Keyframes = [new() { ObjectIndex = 1, Frame = 40, Scale = 2, OpacityAndVisibility = PmmTrackSampling.PackOpacity(.5f, visible),
-                    ParentModelIndex = parentModel, ParentBoneIndex = 0, Rotation = new(4 * MathF.PI + .2f, -.3f, .4f) }] }]
+                    ParentModelIndex = parentModel, ParentBoneIndex = 0, Rotation = new(4 * MathF.PI + .2f, -.3f, .4f) }] }] : []
         };
     }
 }

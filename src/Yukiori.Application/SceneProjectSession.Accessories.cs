@@ -49,7 +49,11 @@ public sealed partial class SceneProjectSession
             || items.Select(item => item.Asset.Index).Distinct().Count() != items.Length)
             throw new InvalidDataException("Project accessories require unique independent identities and complete immutable prepared .x inputs.");
         // A metadata-only legacy owner is valid, but a partial published prepared set is not.
-        if (items.Length == 0) return [];
+        if (items.Length == 0)
+        {
+            if (controls is not null) _ = PmmDrawOrderPolicy.Build(controls.AccessoryDocument);
+            return [];
+        }
         if (controls is null || !items.Select(item => item.Asset.Index).ToHashSet().SetEquals(controls.AccessoryIndices))
             throw new InvalidDataException("Prepared accessories must match every declared stored PMM accessory ID exactly.");
         var document = controls.AccessoryDocument;

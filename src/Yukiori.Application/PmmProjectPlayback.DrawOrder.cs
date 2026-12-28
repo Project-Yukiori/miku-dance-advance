@@ -16,9 +16,9 @@ public sealed partial class PmmProjectPlayback
         ObjectDisposedException.ThrowIf(disposed, this);
         var document = Plan.Document;
         int accessoryCount = document.Accessories.Count;
-        // nanoem's MIT document setter accepts [0, accessoryCount) or stores -1. The raw reader
-        // preserves other integers; do not silently reinterpret those as a different composition.
-        // Pure-model documents also commonly retain the typed settings default of zero.
+        // Original MMD 9.32 stores a nonnegative pre-model accessory split (defaulting to 1 even
+        // when accessoryCount == 0, equal to accessoryCount when all accessories draw before models,
+        // and possibly larger after deletions); nanoem's raw-order sentinel is -1. Reject < -1.
         var order = PmmDrawOrderPolicy.Build(document);
 
         accessoryFrames ??= [];

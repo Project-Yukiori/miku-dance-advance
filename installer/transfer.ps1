@@ -10,7 +10,8 @@ param(
     [ValidateSet('Prepare','Verify','Commit','Rollback')][string]$Phase,
     [string]$Destination,
     [string]$ClassicSelection,
-    [string]$PackageVersion
+    [string]$PackageVersion,
+    [int]$Attempt
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -21,12 +22,18 @@ $componentReader = if ($Phase) { 'installer-components.ps1' } else { '../scripts
 
 function Assert-LocalPath([string]$Path) {
     if ($Path -notmatch '^[a-z]:\\[^\\]' -or $Path.Substring(3) -match '[:*?"<>|/\x00-\x1f]|[. ](\\|$)|\\\\' -or
-        [IO.Path]::GetFullPath($Path) -ne $Path) { throw "Invalid setup path: $Path" }
+        [IO.Path]::GetFullPath($Path) -ne $Path) { Stop-Transfer 'Unsafe' $Path "Invalid setup path: $Path" }
     for ($item = $Path; $item; $item = [IO.Path]::GetDirectoryName($item)) {
         try { $attributes = [IO.File]::GetAttributes($item) }
-        catch [IO.FileNotFoundException] { continue }
-        catch [IO.DirectoryNotFoundException] { continue }
-        if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Redirected path: $item" }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException], [IO.DriveNotFoundException] {
+            # A missing child can be normal for the destination, a missing volume cannot.
+            if ($item -eq [IO.Path]::GetPathRoot($Path)) {
+                Stop-Transfer 'Drive' $Path "Drive unavailable: $item"
+            }
+            continue
+        }
+        catch { $_.Exception.GetBaseException().Data['Path'] = $item; throw }
+        if ($attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Transfer 'Unsafe' $item "Redirected path: $item" }
         if ($item -ne $Path -and !($attributes -band [IO.FileAttributes]::Directory)) { throw "Not a directory: $item" }
     }
 }
@@ -43,7 +50,8 @@ function Get-PayloadPath([string]$Root, [string]$Name) {
 
 function Get-Digest([string]$Path) {
     # Setup can inherit a module path where Windows PowerShell cannot find Get-FileHash.
-    $stream = [IO.File]::OpenRead($Path)
+    try { $stream = [IO.File]::OpenRead($Path) }
+    catch { $_.Exception.GetBaseException().Data['Path'] = $Path; throw }
     try {
         $sha256 = [Security.Cryptography.SHA256]::Create()
         try {
@@ -78,22 +86,74 @@ function Read-Payload([string]$Manifest, [string]$Version, [bool]$Incoming, [boo
     return $files
 }
 
-function Get-OldPayload($Registration) {
-    $root = $Registration.InstallLocation.TrimEnd('\')
-    Assert-LocalPath $root
+# Both values are published by Inno. Never infer ownership from the chosen
+# destination, a matching file, an unregistered manifest or a shortcut.
+function Get-RegisteredRoot($Registration) {
+    $install = $Registration.PSObject.Properties['InstallLocation']
+    $appPath = $Registration.PSObject.Properties['AppPath']
+    foreach ($field in $install, $appPath) {
+        if ($field -and $null -ne $field.Value -and $field.Value -isnot [string]) {
+            Stop-Transfer 'Registration' $field.Name 'Invalid installation directory value'
+        }
+    }
+    $location = if ($install) { ([string]$install.Value).TrimEnd('\') } else { '' }
+    $registered = if ($appPath) { ([string]$appPath.Value).TrimEnd('\') } else { '' }
+    if (!$install -or $null -eq $install.Value -or $install.Value -ceq '') { $location = $registered }
+    if (!$location -or ($registered -and $registered -ne $location)) {
+        Stop-Transfer 'Registration' "$location / $registered" 'Inconsistent installation registration'
+    }
+    Assert-LocalPath $location
+    return $location
+}
+
+function Stop-Transfer([string]$Kind, [string]$Item, [string]$Reason) {
+    $failure = [InvalidOperationException]::new($Reason)
+    $failure.Data['Kind'] = $Kind
+    $failure.Data['Item'] = $Item
+    throw $failure
+}
+
+# Return one bounded-format record per phase. Keep the native diagnostic in
+# the log, but classify sharing violations by error code, not translated text.
+function Get-TransferFailure([Exception]$Failure, [string]$Target) {
+    $cause = $Failure.GetBaseException()
+    $kind = 'Transfer'
+    $item = $Target
+    if ($Failure.Data['Kind']) {
+        $kind = $Failure.Data['Kind']
+        $item = $Failure.Data['Item']
+    } elseif ($cause -is [UnauthorizedAccessException] -or $cause -is [Security.SecurityException]) {
+        $kind = 'Denied'
+    } elseif ($cause -is [IO.DriveNotFoundException] -or
+        ($cause -is [IO.IOException] -and ($cause.HResult -band 65535) -in 15,21,55,1167)) {
+        $kind = 'Drive'
+    } elseif ($cause -is [IO.IOException] -and ($cause.HResult -band 65535) -in 32,33) {
+        $kind = 'Busy'
+    } elseif ($cause -is [IO.FileNotFoundException] -or $cause -is [IO.DirectoryNotFoundException]) {
+        $kind = 'Missing'
+    }
+    if ($cause.Data['Path']) { $item = $cause.Data['Path'] }
+    return @($kind, ($item -replace '[\r\n]', ' '), ($Failure.Message -replace '[\r\n]', ' '))
+}
+
+function Get-OldPayload($Registration, [string]$root) {
     $manifest = Get-PayloadPath $root 'package-manifest.json'
-    $files = Read-Payload $manifest $Registration.DisplayVersion $false $false
+    try { $files = Read-Payload $manifest $Registration.DisplayVersion $false $false }
+    catch [IO.DirectoryNotFoundException] { Stop-Transfer 'PreviousFolder' $root "Missing registered installation: $root" }
+    catch [IO.FileNotFoundException] { Stop-Transfer 'PreviousManifest' $manifest "Missing previous manifest: $manifest" }
+    catch { $_.Exception.GetBaseException().Data['Path'] = $manifest; throw }
     # Earlier CI wrote acceptance after enumerating the manifest.
     if (!$files.ContainsKey('release-acceptance.json')) {
         $acceptance = Get-PayloadPath $root 'release-acceptance.json'
-        $evidence = [IO.File]::ReadAllText($acceptance) | ConvertFrom-Json
+        try { $evidence = [IO.File]::ReadAllText($acceptance) | ConvertFrom-Json }
+        catch { $_.Exception.GetBaseException().Data['Path'] = $acceptance; throw }
         if ($evidence.mode -ne 'ci-prerelease' -or $evidence.status -ne 'passed' -or
-            $evidence.payload.fileCount -ne ($files.Count - 1)) { throw 'Unknown acceptance receipt' }
+            $evidence.payload.fileCount -ne ($files.Count - 1)) { Stop-Transfer 'Registration' $acceptance 'Unknown acceptance receipt' }
         $files.Add('release-acceptance.json', (Get-Digest $acceptance))
     }
     # Bind the Inno metadata to the registered path. Never execute UninstallString.
     if ($Registration.UninstallString -notmatch ('^"' + [regex]::Escape($root) + '\\(unins\d{3})\.exe"$')) {
-        throw 'Unexpected uninstall registration'
+        Stop-Transfer 'Registration' $root 'Unexpected uninstall registration'
     }
     $baseName = $Matches[1]
     foreach ($suffix in '.exe','.dat','.msg') {
@@ -105,12 +165,12 @@ function Get-OldPayload($Registration) {
     foreach ($name in ($files.Keys | Sort-Object)) {
         $path = Get-PayloadPath $root $name
         if (![IO.File]::Exists($path) -and $name -match '^(classic-host|tools/classic)/') { continue }
-        if ((Get-Digest $path) -ne $files[$name]) { throw "Previous file changed: $name" }
+        if ((Get-Digest $path) -ne $files[$name]) { Stop-Transfer 'Changed' $path "Previous file changed: $name" }
         $old.Add([pscustomobject]@{ name = $name; hash = $files[$name] })
     }
     foreach ($entry in 'Mmd.Modern.App.exe','Mda.App.exe') {
         if (!$files.ContainsKey($entry) -and [IO.File]::Exists((Get-PayloadPath $root $entry))) {
-            throw "Unmanaged component: $entry"
+            Stop-Transfer 'Registration' (Get-PayloadPath $root $entry) "Unmanaged component: $entry"
         }
     }
     return $old
@@ -121,10 +181,10 @@ function New-Transfer($Registration, [string]$Target, [string]$PackageHash, [str
     $root = ''
     $files = @()
     if ($null -ne $Registration) {
-        $root = $Registration.InstallLocation.TrimEnd('\')
+        $root = Get-RegisteredRoot $Registration
         if ($root -ne $Target -and (($root + '\').StartsWith($Target + '\', [StringComparison]::OrdinalIgnoreCase) -or
-            ($Target + '\').StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase))) { throw 'Overlapping installations' }
-        $files = @(Get-OldPayload $Registration)
+            ($Target + '\').StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase))) { Stop-Transfer 'Overlap' "$root / $Target" 'Overlapping installations' }
+        $files = @(Get-OldPayload $Registration $root)
     }
     return [pscustomobject]@{
         source = $root; target = $Target; package = $PackageHash; selection = $Selection
@@ -162,7 +222,7 @@ function Assert-Destination($State, $Incoming, [bool]$Resume, [bool]$Installed) 
             if ($Incoming.ContainsKey($relative) -or
                 ([IO.File]::Exists($path) -and
                  (!$owned.ContainsKey($path) -or (Get-Digest $path) -ne $owned[$path]))) {
-                throw "Misplaced Classic managed file: $path"
+                Stop-Transfer 'Occupied' $path "Misplaced Classic managed file: $path"
             }
         }
     }
@@ -171,9 +231,12 @@ function Assert-Destination($State, $Incoming, [bool]$Resume, [bool]$Installed) 
         $path = Get-PayloadPath $State.target $name
         $expected.Add($path, $Incoming[$name])
         if ($Installed) {
-            if (![IO.File]::Exists($path) -or (Get-Digest $path) -ne $Incoming[$name]) { throw "Incomplete install: $name" }
+            if (![IO.File]::Exists($path) -or (Get-Digest $path) -ne $Incoming[$name]) { Stop-Transfer 'Incomplete' $path "Incomplete install: $name" }
         } elseif ([IO.File]::Exists($path) -and !$owned.ContainsKey($path) -and
-            !($Resume -and (Get-Digest $path) -eq $Incoming[$name])) { throw "Occupied target: $name" }
+            !($Resume -and (Get-Digest $path) -eq $Incoming[$name])) {
+            $kind = if ($Resume) { 'Retry' } else { 'Occupied' }
+            Stop-Transfer $kind $path "Occupied target: $name"
+        }
     }
     # An unlisted legacy apphost, optional runtime or plugin must not survive into the active layout.
     foreach ($dir in '', 'classic-host', 'tools/classic', 'plugins') {
@@ -190,7 +253,7 @@ function Assert-Destination($State, $Incoming, [bool]$Resume, [bool]$Installed) 
                 if ([IO.Directory]::Exists($item)) {
                     if ($dir) { $queue.Enqueue($item) }
                 } elseif (!$expected.ContainsKey($item) -and !$owned.ContainsKey($item)) {
-                    throw "Unmanaged component: $item"
+                    Stop-Transfer 'Occupied' $item "Unmanaged component: $item"
                 }
             }
         }
@@ -203,10 +266,11 @@ function Move-PreviousPayload($State) {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($moves[0].backup))
     foreach ($move in $moves) {
         if ([IO.File]::Exists($move.backup)) {
-            if ((Get-Digest $move.backup) -ne $move.hash) { throw 'Backup changed' }
+            if ((Get-Digest $move.backup) -ne $move.hash) { Stop-Transfer 'Recovery' $move.backup 'Backup changed' }
         } else {
-            if ((Get-Digest $move.path) -ne $move.hash) { throw 'Source changed' }
-            [IO.File]::Move($move.path, $move.backup)
+            if ((Get-Digest $move.path) -ne $move.hash) { Stop-Transfer 'Changed' $move.path 'Source changed' }
+            try { [IO.File]::Move($move.path, $move.backup) }
+            catch { $_.Exception.GetBaseException().Data['Path'] = $move.path; throw }
         }
     }
 }
@@ -217,7 +281,7 @@ function Close-Transfer($State) {
             if (!$State.committed -and (Get-Digest $move.path) -ne $move.hash) { throw 'Cannot locate original' }
             continue
         }
-        if ((Get-Digest $move.backup) -ne $move.hash) { throw 'Backup changed' }
+        if ((Get-Digest $move.backup) -ne $move.hash) { Stop-Transfer 'Recovery' $move.backup 'Backup changed' }
         if ($State.committed) {
             [IO.File]::Delete($move.backup)
         } else {
@@ -268,7 +332,7 @@ function Invoke-Transfer($Store, $Registration, [string]$Action, [string]$Target
     $resume = $null -ne $state
     if ($resume) {
         if ($state.target -ne $Target -or $state.selection -ne $Selection -or $state.package -ne $hash) {
-            throw 'Retry with the original installer, destination and component selection'
+            Stop-Transfer 'Retry' $state.target 'Retry with the original installer, destination and component selection'
         }
     } elseif ($Action -eq 'Prepare') {
         $state = New-Transfer $Registration $Target $hash $Selection
@@ -297,7 +361,7 @@ function Invoke-Transfer($Store, $Registration, [string]$Action, [string]$Target
         }
         'Commit' {
             foreach ($move in Get-Moves $state) {
-                if ((Get-Digest $move.backup) -ne $move.hash) { throw 'Backup changed' }
+                if ((Get-Digest $move.backup) -ne $move.hash) { Stop-Transfer 'Recovery' $move.backup 'Backup changed' }
             }
             $state.committed = $true
             $Store.SetValue($key, ($state | ConvertTo-Json -Depth 5 -Compress))
@@ -310,14 +374,14 @@ function Invoke-Transfer($Store, $Registration, [string]$Action, [string]$Target
             $untouched = @{}
             foreach ($move in Get-Moves $state) {
                 if (![IO.File]::Exists($move.backup)) {
-                    if ((Get-Digest $move.path) -ne $move.hash) { throw 'Source changed' }
+                    if ((Get-Digest $move.path) -ne $move.hash) { Stop-Transfer 'Changed' $move.path 'Source changed' }
                     $untouched.Add($move.path, $true)
-                } elseif ([IO.File]::Exists($move.path)) { throw 'Occupied rollback path' }
-                elseif ((Get-Digest $move.backup) -ne $move.hash) { throw 'Backup changed' }
+                } elseif ([IO.File]::Exists($move.path)) { Stop-Transfer 'Recovery' $move.path 'Occupied rollback path' }
+                elseif ((Get-Digest $move.backup) -ne $move.hash) { Stop-Transfer 'Recovery' $move.backup 'Backup changed' }
             }
             foreach ($name in $incoming.Keys) {
                 $path = Get-PayloadPath $state.target $name
-                if ([IO.File]::Exists($path) -and !$untouched.ContainsKey($path)) { throw 'Partial output retained' }
+                if ([IO.File]::Exists($path) -and !$untouched.ContainsKey($path)) { Stop-Transfer 'Recovery' $path 'Partial output retained' }
             }
             Close-Transfer $state
             $Store.DeleteValue($key)
@@ -326,13 +390,15 @@ function Invoke-Transfer($Store, $Registration, [string]$Action, [string]$Target
 }
 
 if ($Phase) {
-    $user = [Microsoft.Win32.Registry]::CurrentUser
-    $store = $user.CreateSubKey('Software\MDA\MikuDanceAdvance')
-    $uninstall = $user.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall\MDA.MikuDanceAdvance_is1')
+    $store = $uninstall = $null
     try {
+        $user = [Microsoft.Win32.Registry]::CurrentUser
+        $store = $user.CreateSubKey('Software\MDA\MikuDanceAdvance')
+        $uninstall = $user.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall\MDA.MikuDanceAdvance_is1')
         $registration = if ($uninstall) {
             [pscustomobject]@{
                 InstallLocation = $uninstall.GetValue('InstallLocation')
+                AppPath = $uninstall.GetValue('Inno Setup: App Path')
                 DisplayVersion = $uninstall.GetValue('DisplayVersion')
                 UninstallString = $uninstall.GetValue('UninstallString')
             }
@@ -343,10 +409,11 @@ if ($Phase) {
             [IO.File]::WriteAllLines((Join-Path $PSScriptRoot 'previous.txt'), [string[]]@(('entry=' + $source.Entry), ('resume=' + $source.Resume)), [Text.Encoding]::UTF8)
         }
     } catch {
-        [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'transfer-error.txt'), $_.Exception.Message, [Text.Encoding]::UTF8)
+        $report = Get-TransferFailure $_.Exception $Destination
+        [IO.File]::WriteAllLines((Join-Path $PSScriptRoot "transfer-$Attempt.txt"), [string[]]$report, [Text.Encoding]::UTF8)
         throw
     } finally {
         if ($uninstall) { $uninstall.Dispose() }
-        $store.Dispose()
+        if ($store) { $store.Dispose() }
     }
 }

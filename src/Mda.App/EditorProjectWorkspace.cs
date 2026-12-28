@@ -629,6 +629,8 @@ public sealed partial class EditorProjectWorkspace : IDisposable
 
     private void ValidateStyleForModels(RenderingPresetReference style, IEnumerable<EditableSceneObject> models)
     {
+        if (RenderEngine is EditorClassicRenderEngine && style != RenderingPresetReference.BuiltIn(RenderingStyleId.Mmd))
+            throw new NotSupportedException(EditorLocalization.Text("Mda.Text.Context.Inspector.Style.ClassicNotice"));
         var selected = StyleCatalog.FindPreset(style.StableId);
         if (!selected.IsAvailable || selected.Definition is null)
             throw new NotSupportedException(EditorLocalization.Format("画风预设“{0}”不可用。{1}", style.StableId, selected.Diagnostic));

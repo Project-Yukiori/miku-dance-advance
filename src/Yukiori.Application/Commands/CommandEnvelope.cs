@@ -225,6 +225,16 @@ public sealed class CommandEnvelope
 {
     // Host-only guard. It is never a wire field or a permission supplied by a client.
     internal Action<CommandEditEffect>? EffectGuard { get; init; }
+    internal SaveTargetToken? ApprovedDestination { get; init; }
+
+    /// <summary>Returns the host-captured target only after verifying the current effect guard.</summary>
+    public SaveTargetToken RequireOverwriteApproval()
+    {
+        RequireSensitiveApproval();
+        return ApprovedDestination ?? throw new CommandRejectedException(
+            new(CommandErrorCode.Unauthorized, "Destination confirmation required."));
+    }
+
     public void RequireSensitiveApproval()
     {
         if (EffectGuard is null)

@@ -43,6 +43,12 @@ internal sealed class AuthoringCommandHandler : IHostCommandDomainHandler
             throw RejectInvalidPayload("Supply documentId and expectedRevision.");
     }
 
+    internal static string? OverwritePath(string json)
+    {
+        var input = Deserialize<SaveInput>(json);
+        return input.Overwrite ? CheckedPath(input.Path, ".pma") : null;
+    }
+
     private static string CheckedPath(string path, string extension)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) ||

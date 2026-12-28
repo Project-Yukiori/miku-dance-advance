@@ -130,6 +130,11 @@ public sealed class McpToolDescriptor
     public bool MutatesState { get; }
     public bool SupportsIdempotency { get; }
 
+    /// <summary>Optional host-only path selector for an explicit overwrite. Must not perform I/O.
+    /// The built-in confirmation store captures the destination only on trusted approval.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Func<string, string?>? OverwritePath { get; init; }
+
     public McpToolDescriptor(
         string name,
         McpToolVersion version,

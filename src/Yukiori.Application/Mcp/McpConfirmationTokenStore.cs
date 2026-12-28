@@ -54,7 +54,17 @@ public sealed record McpConfirmationRequestBinding(
     string CanonicalArgumentsHash,
     string? DocumentId,
     long? ExpectedRevision,
-    CommandScopeSet RequiredScopes);
+    CommandScopeSet RequiredScopes)
+{
+    // Private per-dispatch context, never copied to a challenge or wire response.
+    internal OverwriteApproval? Overwrite { get; init; }
+}
+
+internal sealed class OverwriteApproval(string path)
+{
+    internal string Path { get; } = path;
+    internal SaveTargetToken? Destination { get; set; }
+}
 
 /// <summary>
 /// Result returned to the trusted host when approving a confirmation challenge.
@@ -312,7 +322,27 @@ public sealed class McpConfirmationTokenStore : IMcpConfirmationChallengeGate, I
         if (string.IsNullOrWhiteSpace(approverId))
             throw new ArgumentException("ApproverId must not be empty.", nameof(approverId));
 
-        DateTimeOffset now = _timeProvider.GetUtcNow();
+        // Hash only for an explicit host approval. Keep file I/O outside the store lock,
+        // then recheck pending state and expiry before issuing the single-use token.
+        OverwriteApproval? overwrite = null;
+        lock (_gate)
+        {
+            if (_entries.TryGetValue(challengeId, out var candidate) &&
+                candidate.State == McpConfirmationState.Pending && candidate.ExpiresAtUtc > _timeProvider.GetUtcNow())
+                overwrite = candidate.Binding.Overwrite;
+        }
+
+        SaveTargetToken? destination = null;
+        if (overwrite is not null)
+        {
+            try { destination = SaveTargetToken.Capture(overwrite.Path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                return McpConfirmationApprovalResult.Failure(
+                    new McpError(McpErrorCode.ConfirmationInvalid, "Cannot verify the overwrite destination."));
+            }
+        }
+
         Span<byte> rawTokenBytes = stackalloc byte[TokenByteLength];
 
         lock (_gate)
@@ -323,7 +353,7 @@ public sealed class McpConfirmationTokenStore : IMcpConfirmationChallengeGate, I
                     new McpError(McpErrorCode.ConfirmationInvalid, $"Unknown confirmation challenge '{challengeId}'."));
             }
 
-            if (TransitionIfExpiredLocked(entry, now))
+            if (TransitionIfExpiredLocked(entry, _timeProvider.GetUtcNow()))
             {
                 return McpConfirmationApprovalResult.Failure(
                     new McpError(McpErrorCode.ConfirmationExpired, $"Confirmation challenge '{challengeId}' has expired."),
@@ -345,6 +375,7 @@ public sealed class McpConfirmationTokenStore : IMcpConfirmationChallengeGate, I
             byte[] tokenSha256 = SHA256.HashData(tokenUtf8);
             CryptographicOperations.ZeroMemory(tokenUtf8);
 
+            if (overwrite is not null) overwrite.Destination = destination;
             entry.MarkApproved(tokenSha256, approverId.Trim());
             return McpConfirmationApprovalResult.Success(entry.ToSnapshot(), plaintextToken);
         }
@@ -535,7 +566,8 @@ public sealed class McpConfirmationTokenStore : IMcpConfirmationChallengeGate, I
                     return false;
                 }
 
-                if (!MatchesBinding(entry.Binding, expectedBinding))
+                if (!MatchesBinding(entry.Binding, expectedBinding) ||
+                    entry.Binding.Overwrite?.Path != expectedBinding.Overwrite?.Path)
                 {
                     error = new McpError(
                         McpErrorCode.ConfirmationInvalid,
@@ -543,6 +575,8 @@ public sealed class McpConfirmationTokenStore : IMcpConfirmationChallengeGate, I
                     return false;
                 }
 
+                if (expectedBinding.Overwrite is { } overwrite)
+                    overwrite.Destination = entry.Binding.Overwrite!.Destination;
                 MarkEntryTerminalLocked(entry, McpConfirmationState.Consumed, entry.DecisionBy, "Consumed.");
                 consumedChallenge = entry.ToSnapshot();
                 error = null;
@@ -770,6 +804,7 @@ public sealed class McpConfirmationTokenStore : IMcpConfirmationChallengeGate, I
                 TokenSha256 = null;
             }
 
+            if (Binding.Overwrite is { } overwrite) overwrite.Destination = null;
             DecisionBy = decisionBy;
             DecisionReason = reason;
             State = terminalState;

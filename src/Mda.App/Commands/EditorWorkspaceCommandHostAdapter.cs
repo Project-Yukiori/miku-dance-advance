@@ -4,6 +4,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using Yukiori.Application;
 using Yukiori.Application.Commands;
 using Yukiori.Plugins;
 using Yukiori.Plugins.Contracts;
@@ -236,18 +237,34 @@ public sealed class EditorWorkspaceCommandHostAdapter : ICommandHostAdapter
                 throw new NotSupportedException("Project commands require a modern workspace.");
 
             // Only the trusted MCP dispatcher supplies a host-side effect guard.
-            if (overwrite || (open ? _workspace.IsDirty : _workspace.NeedsUpgradeCopy))
-            {
-                if (Envelope is null)
-                    throw new UnauthorizedAccessException("Host confirmation required.");
-                Envelope.RequireSensitiveApproval();
-            }
+            CommandEnvelope Approval() => Envelope ??
+                throw new UnauthorizedAccessException("Host confirmation required.");
             if (open)
+            {
+                if (_workspace.IsDirty) Approval().RequireSensitiveApproval();
                 _workspace.Open(path, token);
+            }
             else if (overwrite)
-                _workspace.Save(path, token);
+            {
+                var approved = Approval().RequireOverwriteApproval();
+                if (_workspace.NeedsUpgradeCopy || StringComparer.OrdinalIgnoreCase.Equals(path, _workspace.ProjectPath))
+                {
+                    // An approval cannot supersede the loaded file's older baseline or allow
+                    // replacement on upgrade. Check both, retaining the original publication guard.
+                    approved.CompareTo(SaveTargetToken.Capture(path, cancellationToken: token)).ThrowIfRejected();
+                    _workspace.Save(path, token);
+                }
+                else
+                {
+                    using var snapshot = _workspace.CaptureManualSaveSnapshot(false, token, approved);
+                    _workspace.SaveCaptured(path, snapshot, token, release: true);
+                }
+            }
             else
+            {
+                if (_workspace.NeedsUpgradeCopy) Approval().RequireSensitiveApproval();
                 _workspace.SaveAsNew(path, token);
+            }
             return Task.FromResult(_workspace.DocumentId);
         }, token);
 

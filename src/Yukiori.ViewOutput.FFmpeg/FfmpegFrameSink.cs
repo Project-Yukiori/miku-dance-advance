@@ -172,7 +172,7 @@ public sealed class FfmpegFrameSink(FfmpegToolchain tools, FfmpegOutputOptions o
         catch (Exception cleanupError)
         {
             if (failure is null) failure = cleanupError;
-            else AddCleanupError(failure, cleanupError);
+            else FfmpegException.AddCleanupError(failure, cleanupError);
         }
         // The writer never faults; awaiting it guarantees no thread still uses the pipe or a pooled frame.
         if (writer is not null) { await writer.ConfigureAwait(false); writer = null; }
@@ -185,13 +185,13 @@ public sealed class FfmpegFrameSink(FfmpegToolchain tools, FfmpegOutputOptions o
         catch (Exception cleanupError)
         {
             if (failure is null) failure = cleanupError;
-            else AddCleanupError(failure, cleanupError);
+            else FfmpegException.AddCleanupError(failure, cleanupError);
         }
         try { DeletePrivateAudio(); }
         catch (Exception cleanupError)
         {
             if (failure is null) failure = cleanupError;
-            else AddCleanupError(failure, cleanupError);
+            else FfmpegException.AddCleanupError(failure, cleanupError);
         }
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
@@ -285,7 +285,7 @@ public sealed class FfmpegFrameSink(FfmpegToolchain tools, FfmpegOutputOptions o
             catch (Exception cleanupError)
             {
                 if (failure is null) failure = cleanupError;
-                else AddCleanupError(failure, cleanupError);
+                else FfmpegException.AddCleanupError(failure, cleanupError);
             }
             finally { process = null; }
         }
@@ -295,15 +295,9 @@ public sealed class FfmpegFrameSink(FfmpegToolchain tools, FfmpegOutputOptions o
     private async Task PreserveFailureAsync(Exception error)
     {
         try { await AbortAsync(error).ConfigureAwait(false); }
-        catch (Exception cleanupError) { AddCleanupError(error, cleanupError); }
+        catch (Exception cleanupError) { FfmpegException.AddCleanupError(error, cleanupError); }
         try { error.Data["FfmpegDiagnostic"] = process is null ? "" : await process.DiagnosticAsync().ConfigureAwait(false); }
-        catch (Exception diagnosticError) { AddCleanupError(error, diagnosticError); }
-    }
-
-    private static void AddCleanupError(Exception error, Exception cleanupError)
-    {
-        var errors = error.Data["FfmpegCleanupErrors"] as List<Exception> ?? [];
-        errors.Add(cleanupError); error.Data["FfmpegCleanupErrors"] = errors;
+        catch (Exception diagnosticError) { FfmpegException.AddCleanupError(error, diagnosticError); }
     }
 
     private static readonly double[] Linear = Enumerable.Range(0, 256).Select(value =>

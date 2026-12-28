@@ -313,7 +313,7 @@ internal sealed class WorkspacePluginStagedTransaction : IWorkspaceTransaction
         string fullPath = Path.GetFullPath(request.SourcePath);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, ct);
         var asset = await Task.Run(
-            () => EditorProjectWorkspace.LoadModelAssetWithLimits(fullPath, host.Preferences.PmxMaxBytes, linked.Token),
+            () => EditorProjectWorkspace.LoadModelAssetWithLimits(fullPath, host.Preferences, linked.Token),
             linked.Token);
         await coordinator.EnsureOnUiOwnerThreadAsync();
 

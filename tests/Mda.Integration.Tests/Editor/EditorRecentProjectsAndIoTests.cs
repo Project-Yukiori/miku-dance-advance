@@ -326,6 +326,71 @@ public sealed partial class EditorRecentProjectsAndIoTests : IAsyncDisposable
         }, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
 
     [Fact]
+    public async Task SaveAsConfirmAppliesOnlyToTheDisplayedVersion()
+        => await _session.Dispatch(async () =>
+        {
+            Directory.CreateDirectory(_directory);
+            var (window, shell) = CreateEditor("zh-CN");
+            using (shell)
+            try
+            {
+                window.SetRecentProjectsStore(new EditorRecentProjectsStore(Path.Combine(_directory, "recent.json"), true));
+                string source = CreatePackage(_directory, "source.pma");
+                Assert.True(await window.OpenRecentProjectAsync(source).WaitAsync(Timeout, Token));
+                string destination = Path.Combine(_directory, "destination.pma");
+                window.SaveFilePickerOverride = _ => Task.FromResult<string?>(destination);
+                shell.Workspace.Edit(edit => edit.Settings = edit.Settings with { Height = 800 });
+                File.WriteAllBytes(destination, [1, 2, 3]);
+
+                async Task<Window> Confirmation()
+                {
+                    var dialog = await WaitForDialogAsync(window);
+                    Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                        text => text.Text?.Contains(destination, StringComparison.Ordinal) == true);
+                    return dialog;
+                }
+
+                void Replace(Window dialog)
+                {
+                    var replace = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
+                        button => Equals(button.Content, EditorLocalization.Text("覆盖")));
+                    replace.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                var cancel = window.SaveProjectAsync(true);
+                (await Confirmation()).Close();
+                await cancel.WaitAsync(Timeout, Token);
+                Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(destination));
+                Assert.True(shell.Workspace.IsDirty);
+
+                var conflict = window.SaveProjectAsync(true);
+                var prompt = await Confirmation();
+                byte[] other = [4, 5, 6];
+                File.WriteAllBytes(destination, other);
+                Replace(prompt);
+                var error = await WaitForDialogAsync(window);
+                Assert.Equal(EditorLocalization.Text("操作失败"), error.Title);
+                error.Close();
+                await conflict.WaitAsync(Timeout, Token);
+                Assert.True(shell.Workspace.IsDirty);
+                Assert.Equal(source, shell.Workspace.ProjectPath);
+                Assert.Equal(other, File.ReadAllBytes(destination));
+
+                var approved = window.SaveProjectAsync(true);
+                Replace(await Confirmation());
+                await approved.WaitAsync(Timeout, Token);
+                Assert.Equal(destination, shell.Workspace.ProjectPath);
+                Assert.False(shell.Workspace.IsDirty);
+                return true;
+            }
+            finally
+            {
+                CloseEditor(window);
+            }
+        }, Token).WaitAsync(TimeSpan.FromSeconds(35), Token);
+
+    [Fact]
     public async Task SaveAsAndUpgradeCopySuggestProjectNamesStartDirectoriesAndRepickOccupiedUpgradeDestinations()
         => await _session.Dispatch(async () =>
         {

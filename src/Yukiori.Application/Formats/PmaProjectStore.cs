@@ -198,10 +198,16 @@ public static partial class PmaProjectStore
         string parent = Path.GetDirectoryName(destination)!;
         if (!Directory.Exists(parent)) throw new DirectoryNotFoundException(parent);
         cancellationToken.ThrowIfCancellationRequested();
-        var target = newCopy ? new SaveConcurrencyGuard() : captured.Targets.ForDestination(destination, cancellationToken);
-        SaveTargetToken expected = newCopy || options.RequireNewDestination || (project.Retained?.UpgradeSource is not null && !options.AllowReplacingUpgradeCopy)
-            ? SaveTargetToken.ForNewFile(destination)
-            : target.CurrentToken!;
+        // Recovery and conversion copies never replace a file and can use a private staging path.
+        var selected = newCopy ? null : options.ExpectedDestination;
+        if (selected is not null && !AssetPathSafety.PathComparer.Equals(selected.Path, destination))
+            throw new ArgumentException("The approved destination does not match the save path.", nameof(destination));
+        if (newCopy || options.RequireNewDestination || (project.Retained?.UpgradeSource is not null && !options.AllowReplacingUpgradeCopy))
+            selected = SaveTargetToken.ForNewFile(destination);
+        var target = newCopy ? new SaveConcurrencyGuard()
+            : selected is not null ? captured.Targets.ForNewDestination(selected)
+            : captured.Targets.ForDestination(destination, cancellationToken);
+        SaveTargetToken expected = selected ?? target.CurrentToken!;
         string stage = FreshDirectory(options.CacheDirectory);
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         Exception? failure = null;

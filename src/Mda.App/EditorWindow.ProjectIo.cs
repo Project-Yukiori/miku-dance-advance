@@ -308,6 +308,7 @@ public partial class EditorWindow
         shell.SynchronizePendingScrub();
         var document = shell.Workspace.DocumentId;
         bool upgrade = shell.Workspace.NeedsUpgradeCopy;
+        SaveTargetToken? expected = null;
         string? path = saveAs ? null : shell.Workspace.ProjectPath;
         if (path is null)
         {
@@ -330,7 +331,20 @@ public partial class EditorWindow
                     FileTypeChoices = [new(EditorLocalization.Text("MDA 便携工程")) { Patterns = ["*" + extension] }]
                 });
                 if (selected is null) return;
-                if (!upgrade || (!File.Exists(selected) && !Directory.Exists(selected))) { path = selected; break; }
+                if (!upgrade)
+                {
+                    path = selected;
+                    // The native picker returns a path, not the version its prompt displayed.
+                    // Ordinary saves to the active project keep its original load baseline.
+                    if (!string.Equals(Path.GetFullPath(path), shell.Workspace.ProjectPath,
+                        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                    {
+                        expected = await ConfirmSaveDestinationAsync(path, title);
+                        if (expected is null) return;
+                    }
+                    break;
+                }
+                if (!File.Exists(selected) && !Directory.Exists(selected)) { path = selected; break; }
                 if (!await EditorDialogs.ConfirmAsync(this, title, EditorLocalization.Text("Mda.Text.Project.UpgradeNewFile"),
                     EditorLocalization.Text("Mda.Text.Project.ChooseAnotherName"))) return;
             }
@@ -338,7 +352,7 @@ public partial class EditorWindow
         if (path is null || shell.Workspace.DocumentId != document || shell.Workspace.NeedsUpgradeCopy != upgrade) return;
         if (!await CheckPoseDraftsAsync(preserveModelDrafts: true, preserveLoneLightDraft: true, includeSelfShadowDraft: true) || !await EnsureMotionHeadersAsync()) return;
         if (shell.SceneInspector.HasLightDraft && !await shell.SceneInspector.TryRegisterLightKeyframeAsync()) return;
-        var missing = await SaveProjectToAsync(shell, path, document, upgrade, leaveMissingModelDependenciesEmpty: false);
+        var missing = await SaveProjectToAsync(shell, path, document, upgrade, expected, leaveMissingModelDependenciesEmpty: false);
         if (missing is null || shell.Workspace.DocumentId != document || shell.Workspace.NeedsUpgradeCopy != upgrade) return;
         // A texture inside a model's folder disappeared after loading. The default save stays strict (the previous
         // project file is untouched); only this explicit manual choice keeps such textures as empty slots.
@@ -347,13 +361,27 @@ public partial class EditorWindow
         int answer = await EditorDialogs.ChooseAsync(this, EditorLocalization.Text("Mda.Text.Project.MissingTextureTitle"), message,
             [EditorLocalization.Text("取消"), EditorLocalization.Text("Mda.Text.Project.MissingTextureSaveAnyway")], danger: 1);
         if (answer != 1 || shell.Workspace.DocumentId != document || shell.Workspace.NeedsUpgradeCopy != upgrade) return;
-        await SaveProjectToAsync(shell, path, document, upgrade, leaveMissingModelDependenciesEmpty: true);
+        await SaveProjectToAsync(shell, path, document, upgrade, expected, leaveMissingModelDependenciesEmpty: true);
+    }
+
+    private async Task<SaveTargetToken?> ConfirmSaveDestinationAsync(string path, string title)
+    {
+        if (!File.Exists(path)) return SaveTargetToken.ForNewFile(path);
+        SaveTargetToken? version = null;
+        await ExecuteAsync(EditorLocalization.Text("正在保存工程…"), async token =>
+        {
+            version = await Task.Run(() => SaveTargetToken.Capture(path, cancellationToken: token), token);
+        });
+        if (version is null || !version.Exists) return version;
+        string message = EditorLocalization.Format("Mda.Text.Project.ReplaceVersion", version.Path,
+            version.ExpectedWriteUtc?.ToLocalTime().ToString("G"), version.ExpectedLength);
+        return await EditorDialogs.ConfirmAsync(this, title, message, "覆盖", destructive: true) ? version : null;
     }
 
     /// <summary>Runs one manual save. Returns the missing in-folder texture that stopped a strict save, so the
     /// caller can ask the user; any other failure goes through the regular error dialog.</summary>
     private async Task<MissingModelDependencyException?> SaveProjectToAsync(EditorShellViewModel shell, string path,
-        Guid document, bool upgrade, bool leaveMissingModelDependenciesEmpty)
+        Guid document, bool upgrade, SaveTargetToken? expected, bool leaveMissingModelDependenciesEmpty)
     {
         MissingModelDependencyException? missing = null;
         await ExecuteAsync(EditorLocalization.Text("正在保存工程…"), async token =>
@@ -362,7 +390,7 @@ public partial class EditorWindow
             {
                 if (shell.Workspace.DocumentId != document || shell.Workspace.NeedsUpgradeCopy != upgrade)
                     throw EditorLocalization.InvalidOperation("Mda.Text.Project.StaleUpgrade");
-                using var snapshot = shell.Workspace.CaptureManualSaveSnapshot(leaveMissingModelDependenciesEmpty, token);
+                using var snapshot = shell.Workspace.CaptureManualSaveSnapshot(leaveMissingModelDependenciesEmpty, token, expected);
                 await Task.Run(() => shell.Workspace.SaveCaptured(path, snapshot, token, release: true), token);
                 RememberOpenedOrSavedProject(path);
                 shell.OperationStatus = EditorLocalization.Text(leaveMissingModelDependenciesEmpty

@@ -1146,6 +1146,7 @@
     "Mda.Text.Rights.Required": "Asset credit and sharing dialog - Required.",
     "Mda.Text.Rights.ScanFirst": "Asset credit and sharing dialog - ScanFirst.",
     "Mda.Text.Rights.Committed": "Asset credit and sharing dialog - Committed.",
+    "Mda.Text.Project.ReplaceVersion": "Confirm replacement of file {0} after capturing its last write time {1} and length {2} in bytes.",
     "Mda.Text.Project.UpgradeNewFile": "Save picker title and rejection of occupied upgrade destinations.",
     "Mda.Text.Project.TextureShortName": "Unstable texture name in original model {0}. {1} is the authored reference and {2} the verified model-relative path.",
     "Mda.Text.Project.UpgradeSourceChanged": "Original package changed after import.",

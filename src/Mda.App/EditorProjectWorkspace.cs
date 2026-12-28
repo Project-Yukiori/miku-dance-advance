@@ -770,8 +770,9 @@ public sealed partial class EditorProjectWorkspace : IDisposable
     internal PmaSaveSnapshot CaptureRecoverySnapshot(CancellationToken token = default, bool allowUnconfirmedMotionHeaders = false)
         => saveCoordinator.CaptureRecoverySnapshot(token, allowUnconfirmedMotionHeaders);
 
-    internal PmaSaveSnapshot CaptureManualSaveSnapshot(bool leaveMissingModelDependenciesEmpty, CancellationToken token = default)
-        => saveCoordinator.CaptureManualSaveSnapshot(leaveMissingModelDependenciesEmpty, token);
+    internal PmaSaveSnapshot CaptureManualSaveSnapshot(bool leaveMissingModelDependenciesEmpty, CancellationToken token = default,
+        SaveTargetToken? expectedDestination = null)
+        => saveCoordinator.CaptureManualSaveSnapshot(leaveMissingModelDependenciesEmpty, token, expectedDestination: expectedDestination);
 
     internal EditorRecoverySessionState ProjectRecoveryState(EditorRecoverySessionState state)
     {

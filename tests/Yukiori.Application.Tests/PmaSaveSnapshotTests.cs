@@ -21,6 +21,25 @@ public sealed class PmaSaveSnapshotTests : IDisposable
     public PmaSaveSnapshotTests() => Directory.CreateDirectory(directory);
 
     [Fact]
+    public void SaveAsApprovalCannotAuthorizeAnotherPathOrOverrideNewFileOnly()
+    {
+        using var project = Fixture(out _, out _);
+        string chosen = Path.Combine(directory, "chosen.pma");
+        string other = Path.Combine(directory, "other.pma");
+        byte[] original = [1, 2, 3];
+        File.WriteAllBytes(chosen, original);
+        var options = Options() with { ExpectedDestination = SaveTargetToken.Capture(chosen, cancellationToken: Token) };
+        using var snapshot = PmaProjectStore.CaptureSnapshot(project, options, Token);
+        Assert.Throws<ArgumentException>(() => snapshot.Save(other, Token));
+        Assert.False(File.Exists(other));
+        snapshot.SaveNewCopy(other, Token);
+        Assert.Throws<SaveConcurrencyException>(() => snapshot.SaveNewCopy(chosen, Token));
+        using var strict = PmaProjectStore.CaptureSnapshot(project, options with { RequireNewDestination = true }, Token);
+        Assert.Throws<SaveConcurrencyException>(() => strict.Save(chosen, Token));
+        Assert.Equal(original, File.ReadAllBytes(chosen));
+    }
+
+    [Fact]
     public async Task CapturedAuthoredContentAndClockSurviveLiveEditsSeekAndDisposal()
     {
         var project = Fixture(out _, out var id);

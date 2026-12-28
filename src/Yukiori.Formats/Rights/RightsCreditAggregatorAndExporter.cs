@@ -45,17 +45,19 @@ public static class RightsCreditAggregator
     {
         ArgumentNullException.ThrowIfNull(records);
 
-        var byKey = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        var byKey = new Dictionary<string, AssetRightsRecord>(StringComparer.Ordinal);
         int index = 0;
         foreach (AssetRightsRecord record in records)
         {
             if (record is null) continue;
             index++;
             string key = RightsTextSanitizer.SanitizeAssetKey(record.AssetKey, $"asset-{index:D3}");
-            AssetRightsRecord normalized = key == record.AssetKey ? record : record with { AssetKey = key };
-            byKey[key] = byKey.TryGetValue(key, out Entry existing)
-                ? MergeSameKeyRecords(existing, new Entry(normalized))
-                : new Entry(normalized);
+            AssetRightsRecord normalized = key == record.AssetKey
+                ? record
+                : (record with { AssetKey = key }).WithCreditOrigin(record.CreditOrigin);
+            byKey[key] = byKey.TryGetValue(key, out var existing)
+                ? MergeSameKeyRecords(existing, normalized)
+                : normalized;
         }
 
         if (overrides is not null)
@@ -64,12 +66,12 @@ public static class RightsCreditAggregator
             {
                 if (ov is null || string.IsNullOrWhiteSpace(ov.AssetKey)) continue;
                 string key = RightsTextSanitizer.SanitizeAssetKey(ov.AssetKey, string.Empty);
-                if (key.Length == 0 || !byKey.TryGetValue(key, out Entry current)) continue;
-                byKey[key] = new Entry(ApplyOverride(current.Record, ov));
+                if (key.Length == 0 || !byKey.TryGetValue(key, out var current)) continue;
+                byKey[key] = ApplyOverride(current, ov);
             }
         }
 
-        var sorted = byKey.Values.Select(entry => entry.Record).ToList();
+        var sorted = byKey.Values.ToList();
         sorted.Sort(DeterministicRecordComparison);
         return sorted;
     }
@@ -85,24 +87,15 @@ public static class RightsCreditAggregator
         return StringComparer.Ordinal.Compare(left.AssetKey, right.AssetKey);
     }
 
-    // A missing credit term may be filled from a lower-ranked source. Keep its
-    // rank for later comparisons without changing the persisted record.
-    private readonly record struct Entry(AssetRightsRecord Record, RightsExtractionOrigin CreditOrigin)
+    private static AssetRightsRecord MergeSameKeyRecords(AssetRightsRecord primary, AssetRightsRecord secondary)
     {
-        public Entry(AssetRightsRecord record) : this(record, record.Origin) { }
-    }
-
-    private static Entry MergeSameKeyRecords(Entry first, Entry second)
-    {
-        if (second.Record.Origin > first.Record.Origin) (first, second) = (second, first);
-        AssetRightsRecord primary = first.Record;
-        AssetRightsRecord secondary = second.Record;
+        if (secondary.Origin > primary.Origin) (primary, secondary) = (secondary, primary);
 
         var authors = MergeStrings(primary.Authors, secondary.Authors, StringComparer.OrdinalIgnoreCase);
         var urls = MergeStrings(primary.SourceUrls, secondary.SourceUrls, StringComparer.OrdinalIgnoreCase);
         var excerpts = MergeStrings(primary.SanitizedExcerpts, secondary.SanitizedExcerpts, StringComparer.Ordinal);
 
-        var creditOrigin = first.CreditOrigin;
+        var creditOrigin = primary.CreditOrigin;
         AssetUsageTerms mergedTerms = primary.Terms;
         foreach (UsageTermDimension dim in AssetUsageTerms.AllDimensions)
         {
@@ -110,8 +103,8 @@ public static class RightsCreditAggregator
             TermPolicyState sState = secondary.Terms.GetState(dim);
             if (sState == TermPolicyState.Unknown) continue;
             bool isCredit = dim == UsageTermDimension.CreditRequired;
-            var pOrigin = isCredit ? first.CreditOrigin : primary.Origin;
-            var sOrigin = isCredit ? second.CreditOrigin : secondary.Origin;
+            var pOrigin = isCredit ? primary.CreditOrigin : primary.Origin;
+            var sOrigin = isCredit ? secondary.CreditOrigin : secondary.Origin;
             if (pState == TermPolicyState.Unknown || sOrigin > pOrigin)
             {
                 mergedTerms = mergedTerms.WithState(dim, sState);
@@ -123,7 +116,7 @@ public static class RightsCreditAggregator
             }
         }
 
-        var notices = MergeNotices(first, second, mergedTerms, creditOrigin);
+        var notices = MergeNotices(primary, secondary, mergedTerms, creditOrigin);
 
         var merged = primary with
         {
@@ -138,7 +131,7 @@ public static class RightsCreditAggregator
             ReviewedByUser = primary.ReviewedByUser || secondary.ReviewedByUser,
             AutomaticSnapshot = primary.AutomaticSnapshot ?? secondary.AutomaticSnapshot,
         };
-        return new Entry(merged, creditOrigin);
+        return merged.WithCreditOrigin(creditOrigin);
     }
 
     private static AssetRightsRecord ApplyOverride(AssetRightsRecord record, AssetRightsOverride ov)
@@ -201,7 +194,8 @@ public static class RightsCreditAggregator
         // A private annotation makes no assertion about the extracted credit or terms.
         if (ov.UserNote is not null && ov.DisplayName is null && ov.Authors is null && ov.SourceUrls is null
             && ov.LicenseSummary is null && ov.Terms is null && ov.TermOverrides is not { Count: > 0 })
-            return record with { UserNote = userNote, RedactedPathCount = redactedCount };
+            return (record with { UserNote = userNote, RedactedPathCount = redactedCount })
+                .WithCreditOrigin(record.CreditOrigin);
 
         var notices = RightsRuleAnalyzer.BuildTermNotices(effectiveTerms);
         notices.Add(new AssetRightsNotice(
@@ -217,7 +211,7 @@ public static class RightsCreditAggregator
                 $"Redacted {redactedCount} local path or credential pattern(s) during sanitization."));
         }
 
-        return record with
+        var edited = record with
         {
             DisplayName = displayName,
             Authors = authors,
@@ -235,6 +229,8 @@ public static class RightsCreditAggregator
             RedactedPathCount = redactedCount,
             AutomaticSnapshot = snapshot,
         };
+        bool overridesCredit = ov.Terms is not null || ov.TermOverrides?.ContainsKey(UsageTermDimension.CreditRequired) == true;
+        return edited.WithCreditOrigin(overridesCredit ? RightsExtractionOrigin.ManualOverride : record.CreditOrigin);
     }
 
     private static List<string> SanitizeOverrideAuthors(IReadOnlyList<string> rawAuthors, ref int redactedCount)
@@ -295,7 +291,8 @@ public static class RightsCreditAggregator
     }
 
     private static List<AssetRightsNotice> MergeNotices(
-        Entry primary, Entry secondary, AssetUsageTerms mergedTerms, RightsExtractionOrigin creditOrigin)
+        AssetRightsRecord primary, AssetRightsRecord secondary,
+        AssetUsageTerms mergedTerms, RightsExtractionOrigin creditOrigin)
     {
         var result = new List<AssetRightsNotice>();
         var seen = new HashSet<(string Code, string Message)>();
@@ -308,12 +305,12 @@ public static class RightsCreditAggregator
         AddNotices(primary);
         AddNotices(secondary);
 
-        void AddNotices(Entry entry)
+        void AddNotices(AssetRightsRecord entry)
         {
             bool superseded = creditOrigin > entry.CreditOrigin &&
                 mergedTerms.CreditRequired is not (TermPolicyState.Unknown or TermPolicyState.Conditional) &&
-                entry.Record.Terms.CreditRequired == TermPolicyState.Conditional;
-            foreach (AssetRightsNotice n in entry.Record.Notices)
+                entry.Terms.CreditRequired == TermPolicyState.Conditional;
+            foreach (AssetRightsNotice n in entry.Notices)
             {
                 if (superseded && n == RightsRuleAnalyzer.CreditRequiredReminder) continue;
                 if (n.Code == RightsNoticeCodes.TermsUnknown && !mergedTerms.AreAllUnknown) continue;

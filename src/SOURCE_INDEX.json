@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-28T09:05:41.3014962Z",
+    "generatedAtUtc":  "2026-12-28T09:12:54.8153708Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -30198,16 +30198,16 @@
                                 "project":  "Mda.App",
                                 "role":  "product-support",
                                 "productModule":  "GUI",
-                                "bytes":  70010,
-                                "sha256":  "6bef2112b468e60e1a762bce219d954a9035ed2f5af1bbc948b905cb2bed35bf"
+                                "bytes":  71825,
+                                "sha256":  "339fa028222a373a35803eb039795cf0cac9cdd419514c992579ddc6568cf8b1"
                             },
                             {
                                 "path":  "installer/transfer.ps1",
                                 "project":  "Mda.App",
                                 "role":  "product-support",
                                 "productModule":  "GUI",
-                                "bytes":  20909,
-                                "sha256":  "46adaf63c94bc6b4fadd8f07c8a08f7143754c1a4b5284c9635cf88169fac22b"
+                                "bytes":  23907,
+                                "sha256":  "2cb56a6a16f90da8bfef7bb42a7331622c6fbead4ca6c11705977c571e72848d"
                             },
                             {
                                 "path":  "native/Mmd.Modern.Bullet.SoftBody/LICENSE.Bullet.txt",
@@ -31029,8 +31029,8 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  34615,
-                                "sha256":  "a43f4e250de725cc69e604360427511c5cb9a4e3fd6e54aa6b79b3eefe800fa4"
+                                "bytes":  39909,
+                                "sha256":  "56ede92402ba0fde7f26eb405d9295b6785ffbaabcf40052d890dd38ef544274"
                             },
                             {
                                 "path":  "scripts/test-verify.ps1",

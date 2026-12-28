@@ -11,7 +11,8 @@ param(
     [string]$Destination,
     [string]$ClassicSelection,
     [string]$PackageVersion,
-    [int]$Attempt
+    [int]$Attempt,
+    [string]$FreshFrom
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -136,10 +137,59 @@ function Get-TransferFailure([Exception]$Failure, [string]$Target) {
     return @($kind, ($item -replace '[\r\n]', ' '), ($Failure.Message -replace '[\r\n]', ' '))
 }
 
+function Get-UninstallerName($Registration, [string]$root) {
+    # Bind the Inno metadata to the registered path. Never execute UninstallString.
+    if ($Registration.UninstallString -isnot [string] -or
+        $Registration.UninstallString -notmatch ('^"' + [regex]::Escape($root) + '\\(unins\d{3})\.exe"$')) {
+        Stop-Transfer 'Registration' $root 'Unexpected uninstall registration'
+    }
+    return $Matches[1]
+}
+
+# Never turn an access error, an offline device or a redirected folder into
+# evidence of absence. Check the first missing component against its parent.
+function Test-SetupDirectory([string]$Path) {
+    Assert-LocalPath $Path
+    $volume = [IO.Path]::GetPathRoot($Path)
+    $drive = [IO.DriveInfo]::new($volume)
+    if (!$drive.IsReady -or $drive.DriveType -notin 'Fixed','Removable') {
+        Stop-Transfer 'Drive' $Path "Unavailable local volume: $volume"
+    }
+    $parent = $volume
+    foreach ($part in $Path.Substring($volume.Length).Split('\')) {
+        $child = [IO.Path]::Combine($parent, $part)
+        try { $attributes = [IO.File]::GetAttributes($child) }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] {
+            try { $found = [IO.Directory]::GetFileSystemEntries($parent, $part) }
+            catch { $_.Exception.GetBaseException().Data['Path'] = $parent; throw }
+            if ($found.Length) { Stop-Transfer 'Unsafe' $child 'Path changed during setup' }
+            return $false
+        }
+        catch { $_.Exception.GetBaseException().Data['Path'] = $child; throw }
+        if (($attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            !($attributes -band [IO.FileAttributes]::Directory)) {
+            Stop-Transfer 'Unsafe' $child 'Expected a local directory'
+        }
+        $parent = $child
+    }
+    return $true
+}
+
+function Assert-MissingSource($Registration, [string]$root) {
+    [void](Get-UninstallerName $Registration $root)
+    if ($Registration.DisplayVersion -isnot [string] -or [string]::IsNullOrWhiteSpace($Registration.DisplayVersion) -or
+        (Test-SetupDirectory $root)) {
+        Stop-Transfer 'Registration' $root 'Cannot confirm missing installation'
+    }
+}
+
 function Get-OldPayload($Registration, [string]$root) {
     $manifest = Get-PayloadPath $root 'package-manifest.json'
     try { $files = Read-Payload $manifest $Registration.DisplayVersion $false $false }
-    catch [IO.DirectoryNotFoundException] { Stop-Transfer 'PreviousFolder' $root "Missing registered installation: $root" }
+    catch [IO.DirectoryNotFoundException] {
+        Assert-MissingSource $Registration $root
+        Stop-Transfer 'PreviousFolder' $root "Missing registered installation: $root"
+    }
     catch [IO.FileNotFoundException] { Stop-Transfer 'PreviousManifest' $manifest "Missing previous manifest: $manifest" }
     catch { $_.Exception.GetBaseException().Data['Path'] = $manifest; throw }
     # Earlier CI wrote acceptance after enumerating the manifest.
@@ -151,11 +201,7 @@ function Get-OldPayload($Registration, [string]$root) {
             $evidence.payload.fileCount -ne ($files.Count - 1)) { Stop-Transfer 'Registration' $acceptance 'Unknown acceptance receipt' }
         $files.Add('release-acceptance.json', (Get-Digest $acceptance))
     }
-    # Bind the Inno metadata to the registered path. Never execute UninstallString.
-    if ($Registration.UninstallString -notmatch ('^"' + [regex]::Escape($root) + '\\(unins\d{3})\.exe"$')) {
-        Stop-Transfer 'Registration' $root 'Unexpected uninstall registration'
-    }
-    $baseName = $Matches[1]
+    $baseName = Get-UninstallerName $Registration $root
     foreach ($suffix in '.exe','.dat','.msg') {
         $path = Get-PayloadPath $root ($baseName + $suffix)
         if ($suffix -eq '.msg' -and ![IO.File]::Exists($path)) { continue }
@@ -176,7 +222,7 @@ function Get-OldPayload($Registration, [string]$root) {
     return $old
 }
 
-function New-Transfer($Registration, [string]$Target, [string]$PackageHash, [string]$Selection) {
+function New-Transfer($Registration, [string]$Target, [string]$PackageHash, [string]$Selection, [string]$ConfirmedMissing) {
     Assert-LocalPath $Target
     $root = ''
     $files = @()
@@ -184,7 +230,20 @@ function New-Transfer($Registration, [string]$Target, [string]$PackageHash, [str
         $root = Get-RegisteredRoot $Registration
         if ($root -ne $Target -and (($root + '\').StartsWith($Target + '\', [StringComparison]::OrdinalIgnoreCase) -or
             ($Target + '\').StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase))) { Stop-Transfer 'Overlap' "$root / $Target" 'Overlapping installations' }
-        $files = @(Get-OldPayload $Registration $root)
+        if (!$ConfirmedMissing) {
+            $files = @(Get-OldPayload $Registration $root)
+        } else {
+            if ($root -ne $ConfirmedMissing) { Stop-Transfer 'Registration' $root 'Registration changed' }
+            if ($root -eq $Target) { Stop-Transfer 'Overlap' $Target 'Choose a separate empty folder' }
+            Assert-MissingSource $Registration $root
+            if ((Test-SetupDirectory $Target) -and [IO.Directory]::GetFileSystemEntries($Target).Length) {
+                Stop-Transfer 'Occupied' $Target 'Fresh installation needs an empty folder'
+            }
+            # No previous entry, shell ownership, file moves or backup to retire.
+            $root = ''
+        }
+    } elseif ($ConfirmedMissing) {
+        Stop-Transfer 'Registration' $ConfirmedMissing 'Registration disappeared'
     }
     return [pscustomobject]@{
         source = $root; target = $Target; package = $PackageHash; selection = $Selection
@@ -316,9 +375,12 @@ function Close-Transfer($State) {
 # One durable record per per-user AppId, including both roots and the exact incoming receipt.
 # Multiple launches are serialized by SetupMutex. Do not take a caller-supplied recovery file.
 function Invoke-Transfer($Store, $Registration, [string]$Action, [string]$Target, [string]$Selection,
-    [string]$Manifest, [string]$Version) {
+    [string]$Manifest, [string]$Version, [string]$ConfirmedMissing) {
     $key = 'PendingSetup'
     $raw = $Store.GetValue($key)
+    if ($ConfirmedMissing -and ($Action -ne 'Prepare' -or $raw)) {
+        Stop-Transfer 'Retry' $Target 'Another transfer is pending'
+    }
     $state = if ($raw) { $raw | ConvertFrom-Json }
     if ($state -and $state.committed) {
         if ($Action -notin 'Prepare','Rollback') { throw 'Transfer already committed' }
@@ -335,7 +397,7 @@ function Invoke-Transfer($Store, $Registration, [string]$Action, [string]$Target
             Stop-Transfer 'Retry' $state.target 'Retry with the original installer, destination and component selection'
         }
     } elseif ($Action -eq 'Prepare') {
-        $state = New-Transfer $Registration $Target $hash $Selection
+        $state = New-Transfer $Registration $Target $hash $Selection $ConfirmedMissing
     } else { throw 'Missing upgrade receipt' }
 
     if ($Action -in 'Verify','Commit') {
@@ -404,7 +466,7 @@ if ($Phase) {
             }
         }
         $manifest = Join-Path $PSScriptRoot 'mda-incoming.json'
-        $source = Invoke-Transfer $store $registration $Phase $Destination $ClassicSelection $manifest $PackageVersion
+        $source = Invoke-Transfer $store $registration $Phase $Destination $ClassicSelection $manifest $PackageVersion $FreshFrom
         if ($Phase -eq 'Prepare') {
             [IO.File]::WriteAllLines((Join-Path $PSScriptRoot 'previous.txt'), [string[]]@(('entry=' + $source.Entry), ('resume=' + $source.Resume)), [Text.Encoding]::UTF8)
         }

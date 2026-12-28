@@ -181,7 +181,8 @@ english.SetupOccupied=Setup cannot establish ownership. Go back and choose a new
 english.SetupChanged=An installed file has changed. Check the old installation and backup. Changing the destination alone will not help.
 english.SetupDenied=Access denied. Check the path and your account permissions.
 english.SetupBusy=A file is in use. Save your work and close the application using it before retrying.
-english.SetupPreviousFolder=The registered installation folder is missing. Check the original drive letter. If needed, restore the complete verified backup to the original path before relocating with Setup. Changing the destination alone will not help.
+english.SetupPreviousFolder=The registered installation folder is missing. Check the original drive. For a fresh install, select a separate empty folder and confirm when asked.
+english.SetupFresh=Keep the moved files and backups untouched and install a new copy in the empty destination? Setup will update the uninstall registration for this account. The moved copy will no longer be managed. If shortcuts or associations conflict, go back, select a new Start Menu folder and clear the conflicting options.
 english.SetupPreviousManifest=The previous folder lacks its manifest. Do not mix files or overwrite existing content. Check the complete original backup or seek help.
 english.SetupDrive=A required drive is unavailable. Reconnect it and verify its original drive letter before retrying.
 english.SetupMissing=A required file or folder is missing. Check the registered location, original folder and installer.
@@ -246,7 +247,8 @@ chinesesimplified.SetupOccupied=无法确认下列项目归安装程序管理。
 chinesesimplified.SetupChanged=旧版文件已更改。请核对原安装和备份。仅更换目标目录无法解决。
 chinesesimplified.SetupDenied=访问被拒绝。请检查路径和当前用户的权限。
 chinesesimplified.SetupBusy=文件正在使用。请保存工作并正常退出占用它的程序后重试。
-chinesesimplified.SetupPreviousFolder=找不到登记的旧安装目录。请先确认原盘符，必要时从已核实的完整备份恢复到原路径，再运行安装器迁移。仅更换目标无效。
+chinesesimplified.SetupPreviousFolder=找不到登记的旧安装目录。请确认原盘符。如需全新安装，请另选独立的空目录，并在提示时确认。
+chinesesimplified.SetupFresh=是否保留移走的旧文件和备份，在下方空目录全新安装？本账户的卸载登记将指向新安装，不再管理移走的副本。若快捷方式或关联冲突，请返回另选开始菜单文件夹并取消有冲突的选项。
 chinesesimplified.SetupPreviousManifest=旧目录中缺少安装清单。不要拼接文件或覆盖现有内容。请核对原版完整备份或寻求帮助。
 chinesesimplified.SetupDrive=无法访问安装所需的驱动器。请重新连接并确认原盘符后重试。
 chinesesimplified.SetupMissing=找不到安装所需的文件或目录。请核对旧版登记位置、原目录与安装包。
@@ -287,7 +289,8 @@ japanese.SetupOccupied=次の項目の所有元を確認できません。元の
 japanese.SetupChanged=以前のファイルが変更されています。元のインストールとバックアップを確認してください。保存先の変更だけでは解決しません。
 japanese.SetupDenied=アクセスが拒否されました。パスと現在のユーザーの権限を確認してください。
 japanese.SetupBusy=ファイルは使用中です。作業を保存し、使用中のアプリを終了してから再試行してください。
-japanese.SetupPreviousFolder=登録済みの旧フォルダーがありません。元のドライブ文字を確認し、必要に応じて確認済みの完全なバックアップを元の場所に復元してから移行してください。保存先の変更だけでは解決しません。
+japanese.SetupPreviousFolder=登録済みの旧フォルダーがありません。元のドライブを確認してください。新規インストールする場合は別の空フォルダーを選び、確認画面で同意してください。
+japanese.SetupFresh=移動したファイルとバックアップを残して、下記の空フォルダーに新規インストールしますか？このアカウントのアンインストール登録は新しいコピーを指し、移動したコピーは管理対象外になります。競合時は戻って別のスタートメニューフォルダーを選び、競合する項目の選択を解除してください。
 japanese.SetupPreviousManifest=以前のフォルダーにマニフェストがありません。ファイルを混在、上書きせず、元の完全なバックアップを確認するかサポートにご相談ください。
 japanese.SetupDrive=必要なドライブを利用できません。再接続し、元のドライブ文字を確認してから再試行してください。
 japanese.SetupMissing=必要なファイルまたはフォルダーがありません。登録先、元のフォルダー、インストーラーを確認してください。
@@ -1011,7 +1014,7 @@ begin
   RaiseException(Problem('Shortcut', ExpandConstant(Path)));
 end;
 
-function Transfer(Phase: String): String;
+function RunTransfer(Phase, FreshFrom: String): String;
 var
   Params, Classic, ReportPath, Detail, Kind: String;
   Code: Integer;
@@ -1027,6 +1030,8 @@ begin
     ExpandConstant('{tmp}\transfer.ps1') + '" -Phase ' + Phase +
     ' -Destination "' + NormalizeUserDataPath(WizardDirValue) + '" -ClassicSelection ' + Classic +
     ' -PackageVersion "{#MdaVersion}" -Attempt ' + IntToStr(TransferAttempt);
+  if FreshFrom <> '' then
+    Params := Params + ' -FreshFrom "' + FreshFrom + '"';
   Log('MDA transfer: ' + Phase + ' ' + WizardDirValue);
   if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params,
     ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) then
@@ -1045,10 +1050,32 @@ begin
       Leave it intact for the original installer. }
     if (Phase = 'Prepare') and (Kind = 'Retry') then Prepared := False;
     Detail := Detail + #13#10 + Lines[1] + #13#10 + Lines[2];
+    if (Phase = 'Prepare') and (Kind = 'PreviousFolder') then
+    begin
+      Prepared := False;
+      if (FreshFrom = '') and not WizardSilent and IsPlainLocalUserDataPath(Lines[1]) and
+        not PathsOverlap(Lines[1], WizardDirValue) then
+      begin
+        if MsgBox(CustomMessage('SetupPreviousFolder') + #13#10 + Lines[1] + #13#10#13#10 +
+          CustomMessage('SetupFresh') + #13#10 + WizardDirValue + #13#10 + LogLocation,
+          mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        begin
+          Log('MDA fresh installation confirmed after missing registration path: ' + Lines[1]);
+          Result := RunTransfer('Prepare', Lines[1]);
+          Prepared := Result = '';
+          Exit;
+        end;
+      end;
+    end;
   end
   else
     Detail := Detail + #13#10 + WizardDirValue;
   Result := Problem(Kind, Detail);
+end;
+
+function Transfer(Phase: String): String;
+begin
+  Result := RunTransfer(Phase, '');
 end;
 
 function RestorePrevious: String;

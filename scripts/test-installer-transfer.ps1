@@ -237,7 +237,10 @@ Test-Case staleRegistration {
     $registration | Add-Member NoteProperty AppPath "$old-moved"
     Assert-Failure { Run-Step Prepare } Registration "$old / $old-moved"
     $registration.InstallLocation = $null
+    Assert-Failure { Run-Step Prepare } Registration "$old-moved"
+    $registration.UninstallString = '"' + "$old-moved" + '\unins000.exe"'
     Assert-Failure { Run-Step Prepare } PreviousFolder "$old-moved"
+    $registration.UninstallString = '"' + $old + '\unins000.exe"'
     $registration.AppPath = $old
     $registration.InstallLocation = [string[]]@($old)
     Assert-Failure { Run-Step Prepare } Registration 'InstallLocation'
@@ -285,6 +288,108 @@ Test-Case missingPreviousFolder {
     Assert-That ([IO.File]::ReadAllText("$old\unknown.txt") -ceq 'private') 'claimed unrelated file'
 }
 
+function Confirm-Fresh {
+    Invoke-Transfer $memory $registration Prepare $to $selection $manifestPath '2.0.0' $old
+}
+
+function Get-FixtureProof([string]$Root) {
+    return (@(Get-ChildItem -LiteralPath $Root -Force -File -Recurse | Sort-Object FullName |
+        ForEach-Object { $_.FullName + ':' + (Get-Digest $_.FullName) }) -join '|')
+}
+
+foreach ($missing in $false,$true) {
+    Test-Case "separateInstall-$missing" {
+        $prefix = if ($missing) { 'Mmd.Modern' } else { '' }
+        New-Fixture "separateInstall-$missing" $prefix -Move
+        $saved = "$old-preserved"
+        Write-Text "$old\.mda-backup-prior\original.bak" 'prior'
+        if ($missing) {
+            [IO.Directory]::Move($old, $saved)
+        } else {
+            $registration = $null
+            $saved = $old
+            $name = 'licenses/FFmpeg/COPYING.GPLv3'
+            Add-Notice $package $name 'notice'
+            Write-Text "$old\$name" 'notice'
+        }
+        $data = (Split-Path -Parent $old) + '\data'
+        $proof = Get-FixtureProof $saved
+        $personal = Get-FixtureProof $data
+        [void][IO.Directory]::CreateDirectory($to)
+        if ($missing) {
+            Assert-Failure { Run-Step Prepare } PreviousFolder $old
+            Assert-That (!$memory.value) 'claimed source without consent'
+            $receipt = Confirm-Fresh
+            Assert-That (!$receipt.Entry -and !$receipt.Resume) 'inherited shortcut or association'
+            $state = $memory.value | ConvertFrom-Json
+            Assert-That (!$state.source -and !$state.files.Count) 'retired moved files'
+            $journal = $memory.value
+            Assert-Failure { Confirm-Fresh } Retry $to
+            Assert-That ($journal -ceq $memory.value) 'replaced pending transaction'
+        } else {
+            $empty = $to
+            $to = $old
+            Assert-Failure { Run-Step Prepare } Occupied (Get-PayloadPath $old $name)
+            $to = $empty
+            Run-Step Prepare
+        }
+        # Simulate a failed shell precheck and then an explicit retry.
+        Run-Step Rollback
+        Assert-That (!$memory.value -and ![IO.Directory]::GetFileSystemEntries($to).Length) 'rollback'
+        if ($missing) { Confirm-Fresh | Out-Null } else { Run-Step Prepare }
+        Finish-Install -StageOnly
+        Run-Step Verify
+        Run-Step Commit
+        Assert-That (!$memory.value -and [IO.File]::Exists("$to\Mda.App.exe")) 'fresh install'
+
+        # Model Inno publishing the new uninstall entry. A later upgrade and
+        # simulated uninstall must account for only this new installation.
+        Write-Text "$to\unins000.exe" 'v2 uninstaller'
+        Write-Text "$to\unins000.dat" 'v2 journal'
+        $registration = [pscustomobject]@{
+            InstallLocation = "$to\"; AppPath = $to; DisplayVersion = '2.0.0'; UninstallString = '"' + $to + '\unins000.exe"'
+        }
+        Run-Step Prepare
+        Assert-That (($memory.value | ConvertFrom-Json).source -eq $to) 'wrong upgrade source'
+        Finish-Install -StageOnly
+        Run-Step Verify
+        Run-Step Commit
+        Write-Text "$to\unins000.exe" 'replacement'
+        Write-Text "$to\unins000.dat" 'replacement log'
+        $owned = @(Get-OldPayload $registration $to)
+        foreach ($file in $owned) { [IO.File]::Delete((Get-PayloadPath $to $file.name)) }
+        Assert-That (!(Get-FixtureProof $to) -and !$memory.value) 'uninstall residue'
+        Assert-That ((Get-FixtureProof $saved) -ceq $proof) 'changed preserved files'
+        Assert-That ((Get-FixtureProof $data) -ceq $personal) 'changed personal files'
+        if ($missing) { Assert-That (![IO.Directory]::Exists($old)) 'recreated registered folder' }
+    }
+}
+
+Test-Case freshRecheck {
+    New-Fixture freshRecheck -Move
+    $saved = "$old-preserved"
+    [IO.Directory]::Move($old, $saved)
+    $initial = $to
+    Assert-Failure { Run-Step Prepare } PreviousFolder $old
+    Write-Text "$to\unrelated.txt" 'keep'
+    Assert-Failure { Confirm-Fresh } Occupied $to
+    $to = $old
+    Assert-Failure { Confirm-Fresh } Overlap $old
+    $to = "$old\child"
+    Assert-Failure { Confirm-Fresh } Overlap "$old / $to"
+    $to = "$initial-other"
+    $registration.UninstallString += ' /unexpected'
+    Assert-Failure { Confirm-Fresh } Registration $old
+    $registration.UninstallString = '"' + $old + '\unins000.exe"'
+    [IO.Directory]::Move($saved, $old)
+    Assert-Failure { Confirm-Fresh } Registration $old
+    [IO.File]::Move("$old\package-manifest.json", "$old\saved.json")
+    Assert-Failure { Confirm-Fresh } Registration $old
+    Assert-Failure { Run-Step Prepare } PreviousManifest "$old\package-manifest.json"
+    Assert-That (!$memory.value -and [IO.File]::ReadAllText("$initial\unrelated.txt") -ceq 'keep') 'changed target'
+    Check-Private
+}
+
 Test-Case setupDiagnostics {
     # Do not launch Setup or read the registry here. Check the connection
     # between the helper's reason codes, localized messages and Inno's log.
@@ -295,9 +400,12 @@ Test-Case setupDiagnostics {
     Assert-That ($iss.Contains("ReportPath := ExpandConstant('{tmp}\transfer-') + IntToStr(TransferAttempt)")) 'isolated errors'
     Assert-That ($iss.Contains("if Recovery <> '' then Result := Recovery")) 'rollback detail'
     Assert-That ($iss.Contains('DisableProgramGroupPage=no')) 'alternative Start Menu folder'
+    Assert-That ($iss.Contains("and not WizardSilent and IsPlainLocalUserDataPath(Lines[1])")) 'no silent consent'
+    Assert-That ($iss.Contains('MB_YESNO or MB_DEFBUTTON2) = IDYES')) 'explicit consent'
+    Assert-That ($iss.Contains("Result := RunTransfer('Prepare', Lines[1]);")) 'recheck registered path'
     foreach ($language in 'english','chinesesimplified','japanese') {
         foreach ($reason in 'Occupied','Changed','Busy','Denied','Missing','Registration','Overlap','Unsafe',
-            'PreviousFolder','PreviousManifest','Drive','DataOverlap','Retry','Incomplete','Recovery','Launch','Shortcut','Association','Registry',
+            'PreviousFolder','Fresh','PreviousManifest','Drive','DataOverlap','Retry','Incomplete','Recovery','Launch','Shortcut','Association','Registry',
             'Transfer','Receipt','Log','NoLog','Keep') {
             $lines = [regex]::Matches($iss, "(?m)^$language\.Setup$reason=(.+)$")
             Assert-That ($lines.Count -eq 1) "$language $reason"

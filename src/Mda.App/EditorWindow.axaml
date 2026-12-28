@@ -586,7 +586,12 @@
     </Border>
     <Border Name="ProjectHeaderBar" Grid.Row="1" Classes="panelHeader projectBar" Padding="12,0">
       <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-        <TextBlock Text="{Binding ProjectTitle}" Classes="projectTitle" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ProjectTitle}" />
+        <DockPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+          <TextBlock Name="ProjectDirtyMarker" DockPanel.Dock="Right" Classes="projectTitle" Margin="4,0,0,0"
+                     Text="*" IsVisible="{Binding IsProjectDirty}" ToolTip.Tip="{Binding ProjectTitle}" />
+          <TextBlock Name="ProjectNameLabel" Classes="projectTitle" Text="{Binding ProjectName}" TextTrimming="CharacterEllipsis"
+                     AutomationProperties.Name="{Binding ProjectTitle}" ToolTip.Tip="{Binding ProjectTitle}" />
+        </DockPanel>
         <Border Name="WorkspaceModeSwitcher" Grid.Column="1" Classes="segmentedGroup" Margin="10,0" VerticalAlignment="Center"
                 IsEnabled="{Binding CanEditWorkspace}" AutomationProperties.Name="{DynamicResource Mda.Text.Workspace.SwitcherName}">
           <StackPanel Orientation="Horizontal" Spacing="2">

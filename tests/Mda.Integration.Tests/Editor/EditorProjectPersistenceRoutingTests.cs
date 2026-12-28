@@ -37,6 +37,59 @@ public sealed partial class EditorProjectPersistenceRoutingTests : IAsyncDisposa
     private HeadlessUnitTestSession Headless => headlessSession ??= HeadlessTestHost.Start(QualityLoadingAppBuilder.BuildAvaloniaApp);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Fact]
+    public async Task ProjectHeaderKeepsDirtyMarkerOutsideEllipsizedName() => await Headless.Dispatch(() =>
+    {
+        using var files = new Fixture();
+        using var shell = new EditorShellViewModel();
+        var workspace = shell.Workspace;
+        workspace.PackageCacheDirectory = files.Path("cache");
+        var actor = files.AddModel(workspace, role: ModelRole.Character);
+        string name = new string('W', 72) + ".pma";
+        workspace.Save(files.Path(name), Token);
+        shell.RefreshWorkspace(actor);
+        var window = new EditorWindow(false) { DataContext = shell, Width = 1100, Height = 720 };
+        var viewport = window.FindControl<EditorViewportHost>("SceneViewport")!;
+        viewport.IsSuspended = true;
+        viewport.IsVisible = false;
+        try
+        {
+            window.Show();
+            var label = window.FindControl<TextBlock>("ProjectNameLabel")!;
+            var marker = window.FindControl<TextBlock>("ProjectDirtyMarker")!;
+            void Check(bool dirty)
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                string title = dirty ? name + " *" : name;
+                Assert.StartsWith(title + " — ", window.Title);
+                Assert.Equal(title, ToolTip.GetTip(label));
+                Assert.Equal(name, label.Text);
+                Assert.Contains(label.TextLayout.TextLines, line => line.HasCollapsed);
+                Assert.Equal(dirty, marker.IsEffectivelyVisible);
+                if (!dirty) return;
+                Assert.Equal("*", marker.Text);
+                Assert.True(marker.Bounds.Width > 0 && marker.Bounds.Left >= label.Bounds.Right);
+            }
+
+            Check(false);
+            shell.Browser.SelectedBoneIndex = 0;
+            shell.Animation.SelectBone(0);
+            shell.Animation.RotationZ = 45m;
+            Check(true);
+            workspace.Save(files.Path(name), Token);
+            shell.RefreshWorkspace(actor);
+            Check(false);
+            return true;
+        }
+        finally
+        {
+            window.DataContext = null;
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }, Token);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

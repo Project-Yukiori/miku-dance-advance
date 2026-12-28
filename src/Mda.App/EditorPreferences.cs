@@ -80,6 +80,7 @@ public sealed record EditorPreferences
     public string Language { get; init; } = "zh-CN";
     public string FfmpegPath { get; init; } = "";
     public string FfprobePath { get; init; } = "";
+    public long ModelTextureMaxBytes { get; init; } = EditorTextureBudget.DefaultBytes;
     public long PmxMaxBytes { get; init; } = 10 * Gibibyte;
     public long PmaPackageMaxBytes { get; init; } = 50 * Gibibyte;
     public long PmaExpandedMaxBytes { get; init; } = 50 * Gibibyte;
@@ -420,7 +421,7 @@ public sealed record EditorPreferences
                 EditorLocalization.Label("Mda.Text.Preferences.CameraMouse.ZoomSensitivity"));
         ValidateExecutable(FfmpegPath, "FFmpeg", requireExecutableFiles);
         ValidateExecutable(FfprobePath, "ffprobe", requireExecutableFiles);
-        if (PmxMaxBytes < 1 || PmaPackageMaxBytes < 1 || PmaExpandedMaxBytes < 1 || PmaEntryMaxBytes < 1)
+        if (ModelTextureMaxBytes < 1 || PmxMaxBytes < 1 || PmaPackageMaxBytes < 1 || PmaExpandedMaxBytes < 1 || PmaEntryMaxBytes < 1)
             throw new ArgumentException(EditorLocalization.Text("所有容量上限必须大于 0。"));
         if (AutoSaveIntervalMinutes is < 1 or > 60)
             throw EditorLocalization.Error("Mda.Text.RecoveryPreferences.InvalidInterval");
@@ -496,6 +497,7 @@ public sealed record EditorPreferences
             Language = snapshot.Language,
             FfmpegPath = snapshot.FfmpegPath,
             FfprobePath = snapshot.FfprobePath,
+            ModelTextureMaxBytes = snapshot.ModelTextureMaxBytes,
             PmxMaxBytes = snapshot.PmxMaxBytes,
             PmaPackageMaxBytes = snapshot.PmaPackageMaxBytes,
             PmaExpandedMaxBytes = snapshot.PmaExpandedMaxBytes,
@@ -642,6 +644,7 @@ public sealed record EditorPreferences
         public string Language { get; init; } = "zh-CN";
         public string FfmpegPath { get; init; } = "";
         public string FfprobePath { get; init; } = "";
+        public long ModelTextureMaxBytes { get; init; } = EditorTextureBudget.DefaultBytes;
         public long PmxMaxBytes { get; init; } = 10 * Gibibyte;
         public long PmaPackageMaxBytes { get; init; } = 50 * Gibibyte;
         public long PmaExpandedMaxBytes { get; init; } = 50 * Gibibyte;

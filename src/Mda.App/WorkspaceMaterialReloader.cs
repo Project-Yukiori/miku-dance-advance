@@ -31,6 +31,7 @@ internal interface IWorkspaceMaterialReloadHost
     IReadOnlyDictionary<Guid, D3D12MaterialBindingProfile> MaterialBindings { get; }
     D3D12ViewStyleCatalog StyleCatalog { get; }
     long PmxMaxBytes { get; }
+    long ModelTextureMaxBytes => EditorTextureBudget.DefaultBytes;
     PmaLoadOptions PackageLimits { get; }
     Func<Task>? BeforeMaterialReloadCommitHook { get; }
 
@@ -86,6 +87,7 @@ internal sealed class WorkspaceMaterialReloader(IWorkspaceMaterialReloadHost hos
         var initialMappings = host.SnapshotMappings();
         var styleCatalog = host.StyleCatalog;
         var maxBytes = host.PmxMaxBytes;
+        var textureMaxBytes = host.ModelTextureMaxBytes;
         var packageLimits = host.PackageLimits;
         var authoredMotions = session.CaptureAuthoredContent().Motions.ToDictionary(m => m.ObjectId, m => m.Model);
 
@@ -111,7 +113,7 @@ internal sealed class WorkspaceMaterialReloader(IWorkspaceMaterialReloadHost hos
 
         var (preparedModels, reloadedAccessories, reloadedAccessoryAssets, reloadedAccessoryIds) = await Task.Run(() =>
         {
-            using var textureCache = new SceneTextureCache();
+            using var textureCache = new EditorTextureBatch(new(textureMaxBytes));
             var modelResults = new List<PreparedModelMaterialReload>(targets.Length);
 
             foreach (var obj in targets)

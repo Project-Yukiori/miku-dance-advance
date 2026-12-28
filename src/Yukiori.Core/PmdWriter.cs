@@ -53,11 +53,11 @@ public static class PmdWriter
         private void V(Vector3 value) { F(value.X); F(value.Y); F(value.Z); }
         private static int Count<T>(T[] items, int max, string label)
         { Require(items is not null && items.Length <= max, $"invalid {label} count."); return items.Length; }
-        private void Text(string value, int width)
+        private void Text(string value, int width, PmdSpelling? original = null)
         {
             Require(value is not null && !value.Contains('\0'), "text is null or contains NUL.");
             byte[] bytes;
-            try { bytes = encoding.GetBytes(value); }
+            try { bytes = original?.Value == value ? original.Bytes.ToArray() : encoding.GetBytes(value); }
             catch (EncoderFallbackException error) { throw new InvalidDataException("PMD text cannot be encoded as CP932.", error); }
             Require(bytes.Length <= width, $"text exceeds {width} CP932 bytes.");
             Reserve(width); writer.Write(bytes); writer.Write(new byte[width - bytes.Length]);
@@ -78,7 +78,7 @@ public static class PmdWriter
         internal byte[] Serialize()
         {
             ValidateSections();
-            Reserve(3); writer.Write("Pmd"u8); F(1); Text(model.Name, 20); Text(model.Comment, 256);
+            Reserve(3); writer.Write("Pmd"u8); F(1); Text(model.Name, 20, model.OriginalName); Text(model.Comment, 256, model.OriginalComment);
             U32((uint)model.Vertices.Length);
             foreach (var v in model.Vertices)
             {
@@ -99,14 +99,14 @@ public static class PmdWriter
                     && m.IndexCount <= model.Indices.Length - start, "material ranges must cover the index buffer in order.");
                 V(new(m.Diffuse.X, m.Diffuse.Y, m.Diffuse.Z)); F(m.Diffuse.W); F(m.Shininess); V(m.Specular); V(m.Ambient);
                 Require(m.ToonIndex is <= 9 or 255, "invalid material toon index.");
-                B(m.ToonIndex); B(m.EdgeFlag); U32((uint)m.IndexCount); Text(m.Texture, 20); start += m.IndexCount;
+                B(m.ToonIndex); B(m.EdgeFlag); U32((uint)m.IndexCount); Text(m.Texture, 20, m.OriginalTexture); start += m.IndexCount;
             }
             Require(start == model.Indices.Length, "material ranges do not cover the index buffer.");
             U16((ushort)model.Bones.Length);
             foreach (var bone in model.Bones)
             {
                 Require(bone is not null && bone.Type <= 9 && bone.TailIndex is >= -1 and < ushort.MaxValue, "invalid bone metadata.");
-                Text(bone.Name, 20); U16(Bone(bone.Parent, true)); U16(bone.TailIndex == -1 ? ushort.MaxValue : (ushort)bone.TailIndex);
+                Text(bone.Name, 20, bone.OriginalName); U16(Bone(bone.Parent, true)); U16(bone.TailIndex == -1 ? ushort.MaxValue : (ushort)bone.TailIndex);
                 B(bone.Type); U16(bone.IkParent); V(bone.Position);
             }
             if (model.HasAnimationTail) AnimationTail();

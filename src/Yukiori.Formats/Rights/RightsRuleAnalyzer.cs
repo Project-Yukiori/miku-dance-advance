@@ -372,6 +372,11 @@ public static class RightsRuleAnalyzer
             AutomaticSnapshot: null);
     }
 
+    internal static AssetRightsNotice CreditRequiredReminder { get; } = new(
+        RightsNoticeCodes.CreditRequired,
+        RightsNoticeSeverity.Reminder,
+        "Asset metadata indicates creator credit attribution is required.");
+
     internal static List<AssetRightsNotice> BuildTermNotices(AssetUsageTerms terms)
     {
         var result = new List<AssetRightsNotice>();
@@ -433,10 +438,7 @@ public static class RightsRuleAnalyzer
 
         if (terms.CreditRequired == TermPolicyState.Conditional)
         {
-            result.Add(new AssetRightsNotice(
-                RightsNoticeCodes.CreditRequired,
-                RightsNoticeSeverity.Reminder,
-                "Asset metadata indicates creator credit attribution is required."));
+            result.Add(CreditRequiredReminder);
         }
 
         if (terms.AreAllUnknown)

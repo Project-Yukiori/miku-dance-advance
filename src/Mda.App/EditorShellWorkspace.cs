@@ -139,7 +139,7 @@ public sealed partial class EditorShellViewModel : IDisposable
         Animation.IsHostBusy = () => IsBusy;
         Workspace.CapturePoseDrafts = Animation.CaptureNativeDrafts;
         Workspace.RebindCharacterDrafts = Animation.RebindCharacterDrafts;
-        Animation.DraftContentEdited += (_, _) => { if (IsPlaying) StopPlayback(); Workspace.MarkPoseDraftEdited(); OnPropertyChanged(nameof(ProjectTitle)); OnPropertyChanged(nameof(WindowTitle)); };
+        Animation.DraftContentEdited += (_, _) => { if (IsPlaying) StopPlayback(); Workspace.MarkPoseDraftEdited(); NotifyProjectTitle(); };
         Animation.ReportStatus = message => SetOperationStatus(message, () => Animation.Status);
         Animation.PoseDraftChanged += (_, _) =>
         {
@@ -219,6 +219,14 @@ public sealed partial class EditorShellViewModel : IDisposable
         finally { CanCancelOperation = false; IsBusy = false; }
     }
 
+    private void NotifyProjectTitle()
+    {
+        OnPropertyChanged(nameof(ProjectName));
+        OnPropertyChanged(nameof(IsProjectDirty));
+        OnPropertyChanged(nameof(ProjectTitle));
+        OnPropertyChanged(nameof(WindowTitle));
+    }
+
     public void RefreshWorkspace(Guid? preferredId = null, bool preservePoseDrafts = false, bool preserveRenderBinding = false, bool suppressSelectionEvent = false)
     {
         scrubSeek.Cancel();
@@ -247,7 +255,7 @@ public sealed partial class EditorShellViewModel : IDisposable
         SceneInspector.RefreshInputValidation();
         SceneInspector.SetSceneMotion(Workspace.Session?.CaptureAuthoredContent().SceneMotion);
         SceneInspector.CurrentFrame = CurrentFrame;
-        OnPropertyChanged(nameof(ProjectTitle)); OnPropertyChanged(nameof(WindowTitle)); OnPropertyChanged(nameof(HasProject)); OnPropertyChanged(nameof(MotionLabel));
+        NotifyProjectTitle(); OnPropertyChanged(nameof(HasProject)); OnPropertyChanged(nameof(MotionLabel));
         RefreshCommands(); ViewStateChanged?.Invoke(this, EventArgs.Empty);
     }
 

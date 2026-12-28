@@ -183,7 +183,9 @@ public sealed partial class EditorShellViewModel : INotifyPropertyChanged
         }
     }
 
-    public string ProjectTitle => ((Workspace.ProjectPath ?? Workspace.UpgradeSourcePath) is { } path ? System.IO.Path.GetFileName(path) : Text("未命名工程")) + (Workspace.IsDirty ? " *" : "");
+    public string ProjectName => (Workspace.ProjectPath ?? Workspace.UpgradeSourcePath) is { } path ? System.IO.Path.GetFileName(path) : Text("未命名工程");
+    public bool IsProjectDirty => Workspace.IsDirty;
+    public string ProjectTitle => ProjectName + (IsProjectDirty ? " *" : "");
     public string WindowTitle => $"{ProjectTitle} — MDA · MikuDance Advance";
     public string Status => OperationStatus;
     public string UnavailableReason => Text("请先载入模型并选择要操作的对象。");

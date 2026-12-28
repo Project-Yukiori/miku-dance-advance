@@ -16,7 +16,9 @@ pixels, failures and hidden Present are separate native runtime checks, not
 implied by these CPU tests. Existing scope1/2 contracts remain distinct from
 the native scope3/feature1024 opt-in.
 
-The original `verify.py` pins the surface-only capability mask (1). For the
+By default `verify.py` requires the current capability mask (32671). Pass
+`--surface-only` for the original surface-only checkpoint (mask 1). This
+diagnostic exercises ordinary surfaces only, regardless of the advertised mask. For the
 additional-UV checkpoint (surface + UV mask 3), use `verify_uv.py`. Supply the UV-capable and legacy
 surface-only DLLs and the Microsoft.DXSDK.D3DX 9.29.952.8 x64 runtime directory.
 The script checks their pinned SHA256 values. Supply the historical generic

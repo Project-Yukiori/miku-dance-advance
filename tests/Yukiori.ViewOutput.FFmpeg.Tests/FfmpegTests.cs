@@ -516,6 +516,145 @@ public sealed class FfmpegTests
         Assert.Equal(TimeSpan.FromHours(24), options.ValidationTimeout(new(16, 16, new(1, 1_000_000), 0, 0)));
     }
 
+    private static SceneMediaAsset TinyVideo() =>
+        SceneMediaAsset.FromBytes("P6\n1 1\n255\nabc"u8, "pixel.ppm");
+
+    private static string ScratchRoot() => Path.Combine(ArtifactDirectory(), Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task VideoDisposeIsIdempotentAcrossCallers()
+    {
+        string root = ScratchRoot();
+        var session = await new FfmpegSceneVideoDecoder(Tools()).OpenAsync(TinyVideo(), root, Token);
+        using (var frame = await session.DecodeAsync(0, Token)) Assert.Equal(1, frame.Width);
+        await Task.WhenAll(session.DisposeAsync().AsTask(), session.DisposeAsync().AsTask());
+        await session.DisposeAsync();
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+    }
+
+    [Fact]
+    public async Task VideoDisposeWaitsForTransientSharingViolation()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows delete sharing");
+        string root = ScratchRoot();
+        var session = await new FfmpegSceneVideoDecoder(Tools()).OpenAsync(TinyVideo(), root, Token);
+        string path = Assert.Single(Directory.EnumerateFiles(root, "*.ppm", SearchOption.AllDirectories));
+        Task first, second;
+        using (File.OpenRead(path))
+        {
+            first = session.DisposeAsync().AsTask();
+            second = session.DisposeAsync().AsTask();
+            Assert.False(first.IsCompleted);
+            Assert.False(second.IsCompleted);
+        }
+        await Task.WhenAll(first, second);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VideoDisposeReportsPersistentLockOrReadOnlyThenAllowsRetry(bool readOnly)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows delete sharing");
+        string root = ScratchRoot();
+        var session = await new FfmpegSceneVideoDecoder(Tools()).OpenAsync(TinyVideo(), root, Token);
+        string path = Assert.Single(Directory.EnumerateFiles(root, "*.ppm", SearchOption.AllDirectories));
+        if (readOnly)
+        {
+            var attributes = File.GetAttributes(path);
+            File.SetAttributes(path, attributes | FileAttributes.ReadOnly);
+            try { await Assert.ThrowsAsync<UnauthorizedAccessException>(() => session.DisposeAsync().AsTask()); }
+            finally { File.SetAttributes(path, attributes); }
+        }
+        else
+        {
+            using var held = File.OpenRead(path);
+            var error = await Assert.ThrowsAsync<IOException>(() => session.DisposeAsync().AsTask());
+            Assert.Equal(32, error.HResult & 0xffff);
+        }
+        Assert.Equal(TinyVideo().CopyBytes(), File.ReadAllBytes(path));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => session.DecodeAsync(0, Token).AsTask());
+        await session.DisposeAsync();
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VideoDisposeNeverRevisitsCompletedFile(bool leaveSibling)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows delete sharing");
+        string root = ScratchRoot();
+        var session = await new FfmpegSceneVideoDecoder(Tools()).OpenAsync(TinyVideo(), root, Token);
+        string directory = Assert.Single(Directory.EnumerateDirectories(root));
+        string path = Assert.Single(Directory.EnumerateFiles(directory));
+        string sibling = Path.Combine(directory, "sibling");
+        if (leaveSibling)
+        {
+            File.WriteAllText(sibling, "keep");
+            var error = await Assert.ThrowsAsync<IOException>(() => session.DisposeAsync().AsTask());
+            Assert.Equal(145, error.HResult & 0xffff);
+        }
+        else
+        {
+            await session.DisposeAsync();
+            Directory.CreateDirectory(directory);
+        }
+        Assert.False(File.Exists(path));
+        File.WriteAllBytes(path, TinyVideo().CopyBytes());
+        using var guard = File.OpenRead(path);
+        if (leaveSibling)
+        {
+            var error = await Assert.ThrowsAsync<IOException>(() => session.DisposeAsync().AsTask());
+            Assert.Equal(145, error.HResult & 0xffff);
+            Assert.Equal("keep", File.ReadAllText(sibling));
+        }
+        else await session.DisposeAsync();
+        Assert.True(File.Exists(path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VideoDisposeRejectsSameBytesAtReplacedPath(bool replaceDirectory)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows file identity");
+        string root = ScratchRoot();
+        var session = await new FfmpegSceneVideoDecoder(Tools()).OpenAsync(TinyVideo(), root, Token);
+        string path = Assert.Single(Directory.EnumerateFiles(root, "*.ppm", SearchOption.AllDirectories));
+        using (File.OpenRead(path)) await Assert.ThrowsAsync<IOException>(() => session.DisposeAsync().AsTask());
+        string original = Path.Combine(root, "retained.ppm");
+        File.Move(path, original);
+        if (replaceDirectory)
+        {
+            string directory = Path.GetDirectoryName(path)!;
+            string retained = Path.Combine(root, "retained");
+            Directory.Move(directory, retained);
+            Directory.CreateDirectory(directory);
+            // Even the same file must not be removed from a different parent.
+            File.Move(original, path);
+        }
+        else File.WriteAllBytes(path, TinyVideo().CopyBytes());
+        using var guard = File.OpenRead(path);
+        var error = await Assert.ThrowsAsync<IOException>(() => session.DisposeAsync().AsTask());
+        Assert.Contains("replaced", error.Message);
+        Assert.Equal(TinyVideo().CopyBytes(), File.ReadAllBytes(path));
+        if (!replaceDirectory) Assert.Equal(TinyVideo().CopyBytes(), File.ReadAllBytes(original));
+    }
+
+    [Fact]
+    public async Task VideoOpenFailureAndCancellationCleanOnlyTheirSession()
+    {
+        string root = ScratchRoot();
+        var decoder = new FfmpegSceneVideoDecoder(Tools());
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => decoder.OpenAsync(TinyVideo(), root, cancelled.Token));
+        await Assert.ThrowsAsync<FfmpegException>(() => decoder.OpenAsync(SceneMediaAsset.FromBytes("invalid"u8, "bad.nut"), root, Token));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+    }
+
     private static FfmpegToolchain Tools()
     {
         string? ffmpeg = Environment.GetEnvironmentVariable("MMD_FFMPEG_PATH"), probe = Environment.GetEnvironmentVariable("MMD_FFPROBE_PATH");

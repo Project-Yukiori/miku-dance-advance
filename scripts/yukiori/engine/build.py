@@ -33,6 +33,18 @@ def bridges(zig, cache):
         source / "upstream/mikktspace.c", "-o", folder / "mmd_mikktspace.dll")
 
 
+def test_soft_input(zig, cache):
+    folder = cache / "native/soft-input"
+    folder.mkdir(parents=True, exist_ok=True)
+    program = folder / "contract.exe"
+    # Reuse the soft bridge's C++ runtime cache, separate from the plugin probe.
+    run(zig, "c++", "-target", "x86_64-windows-gnu", "-mcpu=baseline", "-std=c++17",
+        "-O2", "-fno-fast-math", "-ffp-contract=off", "tests/native/soft_input.cpp", "-o", program,
+        env=dict(os.environ, ZIG_LOCAL_CACHE_DIR=str(folder / "local"),
+                 ZIG_GLOBAL_CACHE_DIR=str(cache / "native/soft/zig-global")))
+    run(program)
+
+
 def warm_plugin_compiler(zig, cache):
     # Mikk targets a baseline CPU. The plugin fixture uses Zig's host defaults,
     # which can need a different runtime even with the same global cache.
@@ -64,8 +76,10 @@ def main():
         os.environ["MDA_REQUIRE_NATIVE_PROBE"] = "1"
         zig = args.zig.resolve(strict=True)
         bridges(zig, cache)
-        if args.test and os.name == "nt":
-            warm_plugin_compiler(zig, cache)
+        if args.test:
+            test_soft_input(zig, cache)
+            if os.name == "nt":
+                warm_plugin_compiler(zig, cache)
     options = ["--disable-build-servers", "-p:Configuration=Release"]
     for prop, name in [("BulletNativeLibrary", "rigid/mmd_bullet.dll"),
                        ("SoftBodyNativeLibrary", "soft/mmd_bullet_soft.dll"),

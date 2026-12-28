@@ -59,6 +59,21 @@ public sealed partial class EditorClassicToonPackageTests
             using var workspace = new EditorProjectWorkspace(engine) { PackageCacheDirectory = Path.Combine(directory, "workspace-cache") };
             workspace.Open(initialPath, Token);
             var session = workspace.Session!;
+            var styles = session.RenderingStyles;
+            Assert.False(workspace.SetDefaultRenderingStyle(styles.DefaultStyle));
+            var modernPreset = new RenderingPresetReference("endfield");
+            foreach (var edit in new Func<bool>[] {
+                () => workspace.SetDefaultRenderingStyle(modernPreset),
+                () => workspace.SetModelStyle(session.Objects[0].Id, modernPreset) })
+            {
+                var error = Assert.Throws<NotSupportedException>(() => edit());
+                Assert.Equal(EditorLocalization.Text("Mda.Text.Context.Inspector.Style.ClassicNotice"), error.Message);
+                Assert.Equal(styles.DefaultStyle, session.RenderingStyles.DefaultStyle);
+                Assert.Empty(session.RenderingStyles.ModelOverrides);
+                Assert.False(workspace.IsDirty);
+                Assert.False(workspace.CanUndo);
+                Assert.False(workspace.CanRedo);
+            }
             var before = Assert.IsType<EditorClassicDocumentState>(workspace.ProjectMetadata);
             var beforeSource = session.Objects[0].Source;
             var beforeModel = session.CaptureAuthoredContent().Motions[0].Model;

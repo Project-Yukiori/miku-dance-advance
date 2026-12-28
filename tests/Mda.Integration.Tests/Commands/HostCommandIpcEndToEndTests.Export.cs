@@ -21,7 +21,7 @@ namespace Mda.Integration.Tests.Commands;
 public sealed partial class HostCommandIpcEndToEndTests
 {
     // Only frame generation is synthetic. Exercise the editor's real detached export and PNG sinks.
-    private sealed class CpuFrames : IEditorRenderEngine, IEditorRenderBinding, IViewRenderer
+    private class CpuFrames : IEditorRenderEngine, IEditorRenderBinding, IViewRenderer
     {
         public string Id => "test.cpu-png";
         public IEditorProjectPersistence Persistence => new EditorModernProjectPersistence(this);

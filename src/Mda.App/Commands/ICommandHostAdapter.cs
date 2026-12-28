@@ -110,6 +110,9 @@ public enum CommandHostRollbackStatus
 /// </summary>
 public interface ICommandHostAdapter
 {
+    /// <summary>Existing, trusted directory for preview batches. Null disables preview writes.</summary>
+    string? PreviewOutputRoot => null;
+
     Guid DocumentId { get; }
     bool CanUndo { get; }
     bool CanRedo { get; }

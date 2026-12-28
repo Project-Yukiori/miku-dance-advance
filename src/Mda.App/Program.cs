@@ -16,6 +16,8 @@ internal static class Program
     {
         if (IsolatedPluginWorkerHost.TryRunFromArgs(args, out int workerExitCode))
             return workerExitCode;
+        if (args is ["--preview-frames", ..])
+            return PreviewFrames.RunCommandLine(args);
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             if (args.ExceptionObject is Exception error) EditorFailureLog.Write("crash", error);

@@ -92,7 +92,7 @@ public sealed class EditorExportPaletteGpuIntegrationTests : IAsyncDisposable
         return true;
     }, Token).WaitAsync(TimeSpan.FromMinutes(5), Token);
 
-    private static byte[] ReadPng(byte[] png, int expectedWidth, int expectedHeight)
+    internal static byte[] ReadPng(byte[] png, int expectedWidth, int expectedHeight)
     {
         Assert.Equal(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, png[..8]);
         int width = 0, height = 0; using var compressed = new MemoryStream();
@@ -117,7 +117,9 @@ public sealed class EditorExportPaletteGpuIntegrationTests : IAsyncDisposable
         return pixels;
     }
 
-    internal static PmxModel Model() => new()
+    internal static PmxModel Model() => Model([]);
+
+    internal static PmxModel Model(PmxRigidBody[] bodies) => new()
     {
         Header = new() { Version = 2, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 0,
             VertexIndexSize = 1, TextureIndexSize = 1, MaterialIndexSize = 1, BoneIndexSize = 1, MorphIndexSize = 1, RigidBodyIndexSize = 1 },
@@ -131,7 +133,7 @@ public sealed class EditorExportPaletteGpuIntegrationTests : IAsyncDisposable
             SphereMode = PmxSphereMode.None, EdgeColor = Vector4.Zero, TextureIndex = -1, SphereTextureIndex = -1,
             ToonMode = PmxToonMode.Separate, ToonTextureIndex = -1, Memo = "", FaceVertexCount = 3 }],
         Bones = [new() { Name = "root", EnglishName = "", Position = Vector3.Zero, ParentIndex = -1, DeformDepth = 0, Flags = PmxBoneFlags.None }],
-        Morphs = [], DisplayFrames = [], Joints = [], SoftBodies = [], RigidBodies = []
+        Morphs = [], DisplayFrames = [], Joints = [], SoftBodies = [], RigidBodies = bodies
     };
 
     public async ValueTask DisposeAsync() => await Task.Run(session.Dispose).ConfigureAwait(false);

@@ -30,6 +30,11 @@ public sealed class McpAuthorizationAndCatalogTests
         Assert.False(McpAuthorizationPolicy.ReadOnly.CoversScopes(CommandScopeSet.Of("export.run")));
         Assert.False(McpAuthorizationPolicy.AssistedAuthoring.CoversScopes(CommandScopeSet.Of("export.run")));
         Assert.True(McpScopes.FullControlSet.Covers(CommandScopeSet.Of("export.run")));
+        var preview = CommandScopeSet.Of("export.preview");
+        Assert.False(McpAuthorizationPolicy.ReadOnly.CoversScopes(preview));
+        Assert.False(McpAuthorizationPolicy.AssistedAuthoring.CoversScopes(preview));
+        Assert.True(McpScopes.FullControlSet.Covers(preview));
+        Assert.False(preview.Covers(CommandScopeSet.Of("export.run")));
     }
 
     private static McpToolDescriptor CreateReadTool(string name = "scene.inspect") =>

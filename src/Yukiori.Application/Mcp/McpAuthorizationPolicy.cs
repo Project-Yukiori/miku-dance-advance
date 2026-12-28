@@ -80,14 +80,15 @@ public static class McpScopes
 
     public static CommandScopeSet ReadOnlySet { get; } = CommandScopeSet.Of(
         CharacterRead, MotionRead, CameraRead, LightingRead,
-        SceneRead, TimelineRead, AssetsRead, DiagnosticsRead);
+        CommandScopes.LookRead, SceneRead, TimelineRead, AssetsRead, DiagnosticsRead);
 
     public static CommandScopeSet AssistedAuthoringSet { get; } = CommandScopeSet.Of(
         [.. ReadOnlySet.Scopes, CharacterWrite, MotionWrite, CameraWrite, LightingWrite,
-            SceneWrite, TimelineWrite, AssetsWrite]);
+            CommandScopes.LookWrite, SceneWrite, TimelineWrite, AssetsWrite]);
 
     public static CommandScopeSet FullControlSet { get; } = CommandScopeSet.Of(
-        [.. AssistedAuthoringSet.Scopes, ProjectManage, ExportExecute, SceneDelete, ExportRun, ExportPreview]);
+        [.. AssistedAuthoringSet.Scopes, CommandScopes.MotionImport, CommandScopes.CameraImport,
+            CommandScopes.ProjectIo, CommandScopes.MediaWrite, ProjectManage, ExportExecute, SceneDelete, ExportRun, ExportPreview]);
 }
 
 /// <summary>

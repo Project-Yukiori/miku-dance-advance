@@ -749,6 +749,9 @@ public sealed partial class EditorProjectWorkspace : IDisposable
     public void Save(string path, bool leaveMissingModelDependenciesEmpty, CancellationToken token = default)
         => saveCoordinator.Save(path, token, leaveMissingModelDependenciesEmpty);
 
+    internal void SaveAsNew(string path, CancellationToken token)
+        => saveCoordinator.Save(path, token, requireNewDestination: true);
+
     internal void SaveCaptured(string path, PmaSaveSnapshot snapshot, CancellationToken token, bool release = false)
         => saveCoordinator.SaveCaptured(path, snapshot, token, release);
 

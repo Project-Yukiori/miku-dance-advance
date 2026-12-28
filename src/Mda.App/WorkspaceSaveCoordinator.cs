@@ -77,11 +77,13 @@ internal sealed class WorkspaceSaveCoordinator(IWorkspaceSaveHost host)
     internal bool TryGetSnapshotOrigin(PmaSaveSnapshot snapshot, out WorkspaceSnapshotOrigin? origin)
         => snapshotOrigins.TryGetValue(snapshot, out origin);
 
-    internal void Save(string path, CancellationToken token = default, bool leaveMissingModelDependenciesEmpty = false)
+    internal void Save(string path, CancellationToken token = default, bool leaveMissingModelDependenciesEmpty = false,
+        bool requireNewDestination = false)
     {
         host.RequireNoActivePluginTransaction();
         string destination = host.ProjectFormat.RequirePath(path);
-        using var snapshot = CaptureManualSaveSnapshot(leaveMissingModelDependenciesEmpty, token);
+        using var snapshot = CaptureManualSaveSnapshot(leaveMissingModelDependenciesEmpty, token,
+            requireNewDestination: requireNewDestination);
         SaveCaptured(destination, snapshot, token, release: true);
     }
 
@@ -167,12 +169,14 @@ internal sealed class WorkspaceSaveCoordinator(IWorkspaceSaveHost host)
         => CaptureManualSaveSnapshot(leaveMissingModelDependenciesEmpty: false, token, allowUnconfirmedMotionHeaders);
 
     internal PmaSaveSnapshot CaptureManualSaveSnapshot(bool leaveMissingModelDependenciesEmpty, CancellationToken token,
-        bool allowUnconfirmedMotionHeaders = false)
+        bool allowUnconfirmedMotionHeaders = false, bool requireNewDestination = false)
     {
         host.ThrowIfDisposed();
         host.RequireNoActivePluginTransaction();
         var origin = host.CaptureSnapshotOriginUnderDirtyLock();
         var options = CreateSaveOptions(token, allowUnconfirmedMotionHeaders);
+        if (requireNewDestination)
+            options = options with { RequireNewDestination = true };
         if (leaveMissingModelDependenciesEmpty)
             options = options with { LeaveMissingModelDependenciesEmpty = true };
         var snapshot = host.CaptureSnapshot(options, token);

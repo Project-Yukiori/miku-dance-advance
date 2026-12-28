@@ -9,6 +9,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mda.App;
+using Mda.App.Commands;
+using Yukiori.Application.Commands;
+using Yukiori.Application.Mcp;
+using static Mda.Integration.Tests.Commands.HostCommandIpcEndToEndTests;
 using Yukiori.Application;
 using Yukiori.Core;
 using Yukiori.Formats;
@@ -102,6 +106,59 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         Add("manifest.json", JsonSerializer.SerializeToUtf8Bytes(manifest));
         foreach (var entry in entries.DistinctBy(e => e.sha256)) Add("blobs/" + entry.sha256, data[entry.path]);
         return path;
+    }
+
+    [Fact]
+    public async Task Authoring_LegacyCopyRequiresApprovalAndRetainsOpaqueExtensions()
+    {
+        using var files = new Fixture();
+        string source = Legacy(files, classic: false);
+        byte[] original = File.ReadAllBytes(source);
+        using var editor = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
+        editor.Open(source, Token);
+        await using var listener = new InMemoryCommandTransportListener();
+        await using var service = HostCommandIpcService.CreateForWorkspace(editor, listener,
+            new() { DefaultGrantedScopes = CommandScopeSet.Of(CommandScopes.ProjectIo) });
+        await service.StartAsync(Token);
+        await using var client = new YukioriCommandClient(listener.ConnectClient());
+        var session = await client.ConnectAsync(service.PrimarySessionToken, Token);
+        var copy = new { path = files.Path("copy.pma") };
+        var rejected = await client.SubmitAsync("scene.save_as", JsonSerializer.Serialize(copy),
+            documentId: session.DocumentId, expectedRevision: session.Revision, cancellationToken: Token);
+        Assert.Equal(CommandErrorCode.Unauthorized, rejected.Error!.Code);
+        Assert.False(File.Exists(copy.path));
+
+        await using var peer = new McpPeer(service, McpAuthorizationPolicy.FullControl);
+        await peer.InitializeAsync();
+        var state = service.Coordinator.RevisionState;
+        await peer.CallAsync("look.set", new { defaultStyleId = "star-rail" }, Target("style", state.Current));
+        async Task Save(string id, object payload)
+        {
+            var prior = state.Current;
+            var pending = await peer.CallAsync("scene.save_as", payload, Target(id, prior), McpErrorCode.ConfirmationRequired);
+            Assert.Equal(prior, state.Current);
+            var data = pending.GetProperty("data");
+            var challengeId = data.GetProperty("challengeId").GetString()!;
+            var hash = data.GetProperty("argumentsHash").GetString()!;
+            using var input = new StringReader($"approve {challengeId} wrong\napprove {challengeId} {hash}\n");
+            using var output = new StringWriter();
+            await LocalCommandHost.RunApprovalsAsync(peer.Bridge.Confirmations, input, output);
+            using var response = new StringReader(output.ToString());
+            Assert.Equal("{\"token\":null}", response.ReadLine());
+            using var approved = JsonDocument.Parse(response.ReadLine()!);
+            var token = approved.RootElement.GetProperty("token").GetString();
+            var meta = Target(id, prior, new { challengeId, token });
+            await peer.CallAsync("scene.save_as", payload, meta);
+            await peer.CallAsync("scene.save_as", payload, meta, McpErrorCode.ConfirmationAlreadyConsumed);
+        }
+        await Save("upgrade", copy);
+        Assert.False(editor.NeedsUpgradeCopy);
+        Assert.Equal(copy.path, editor.ProjectPath);
+        CheckUpgrade(copy.path);
+        await peer.CallAsync("look.set", new { defaultStyleId = "endfield" }, Target("style2", state.Current));
+        await Save("overwrite", new { copy.path, overwrite = true });
+        CheckUpgrade(copy.path);
+        Assert.Equal(original, File.ReadAllBytes(source));
     }
 
     [Fact]

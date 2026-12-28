@@ -12,7 +12,7 @@ namespace Mda.App.Commands;
 
 /// <summary>
 /// Canonical caller authorization scopes and least-privilege <see cref="PluginCapabilities"/> sets
-/// for the six host command domains (character, motion, camera, lighting, scene, export).
+/// for the host command domains.
 /// </summary>
 public static class CommandDomainScopes
 {
@@ -34,7 +34,7 @@ public static class CommandDomainScopes
     public const string ExportPreview = CommandScopes.ExportPreview;
     public const string ExportRun = CommandScopes.ExportRun;
 
-    public static CommandScopeSet All { get; } = CommandScopeSet.Of(
+    internal static CommandScopeSet LegacyDefaults { get; } = CommandScopeSet.Of(
         CharacterRead,
         CharacterWrite,
         MotionRead,
@@ -47,6 +47,10 @@ public static class CommandDomainScopes
         SceneWrite,
         ExportPreview,
         ExportRun);
+
+    public static CommandScopeSet All { get; } = CommandScopeSet.Of(
+        [.. LegacyDefaults.Scopes, CommandScopes.MotionImport, CommandScopes.CameraImport,
+            CommandScopes.ProjectIo, CommandScopes.MediaWrite, CommandScopes.LookRead, CommandScopes.LookWrite]);
 
     internal static IReadOnlySet<string> ReadOnlyCapabilities { get; } = CreateCapabilities(
         PluginCapabilities.WorkspaceRead);
@@ -69,6 +73,11 @@ public static class CommandDomainScopes
 
     internal static IReadOnlySet<string> LightingNativeCapabilities { get; } = CreateCapabilities(
         PluginCapabilities.WorkspaceRead,
+        PluginCapabilities.WorkspaceLighting);
+
+    internal static IReadOnlySet<string> LookCapabilities { get; } = CreateCapabilities(
+        PluginCapabilities.WorkspaceRead,
+        PluginCapabilities.WorkspaceMaterials,
         PluginCapabilities.WorkspaceLighting);
 
     internal static IReadOnlySet<string> SceneSettingsCapabilities { get; } = CreateCapabilities(

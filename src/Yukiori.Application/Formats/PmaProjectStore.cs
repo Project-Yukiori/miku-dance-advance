@@ -199,7 +199,7 @@ public static partial class PmaProjectStore
         if (!Directory.Exists(parent)) throw new DirectoryNotFoundException(parent);
         cancellationToken.ThrowIfCancellationRequested();
         var target = newCopy ? new SaveConcurrencyGuard() : captured.Targets.ForDestination(destination, cancellationToken);
-        SaveTargetToken expected = newCopy || (project.Retained?.UpgradeSource is not null && !options.AllowReplacingUpgradeCopy)
+        SaveTargetToken expected = newCopy || options.RequireNewDestination || (project.Retained?.UpgradeSource is not null && !options.AllowReplacingUpgradeCopy)
             ? SaveTargetToken.ForNewFile(destination)
             : target.CurrentToken!;
         string stage = FreshDirectory(options.CacheDirectory);

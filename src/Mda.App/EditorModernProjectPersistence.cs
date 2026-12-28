@@ -232,7 +232,7 @@ internal sealed class EditorModernProjectPersistence(IEditorRenderEngine engine)
     public EditorRecoverySessionState ProjectRecoveryState(EditorRecoverySessionState state) => state;
     public void ValidateRenderContent(EditorProjectWorkspace workspace) { }
 
-    private static PmaPluginParameterBag ToBag(StyleMaterialBindingData data)
+    internal static PmaPluginParameterBag ToBag(StyleMaterialBindingData data)
     {
         PmaPluginBoneBinding? bb = null;
         if (data.BoneBinding is { } b)
@@ -257,7 +257,7 @@ internal sealed class EditorModernProjectPersistence(IEditorRenderEngine engine)
             bb);
     }
 
-    private static StyleMaterialBindingData FromBag(PmaPluginParameterBag bag)
+    internal static StyleMaterialBindingData FromBag(PmaPluginParameterBag bag)
     {
         StyleBoneAxisBinding? bb = null;
         if (bag.BoneBinding is { } b)

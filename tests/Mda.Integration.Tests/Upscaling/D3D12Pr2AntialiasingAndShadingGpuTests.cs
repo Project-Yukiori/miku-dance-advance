@@ -469,7 +469,7 @@ public sealed class D3D12Pr2AntialiasingAndShadingGpuTests
     [Fact]
     public async Task PresentRecordedAheadForwardsTemporalResetsToNativeTaa()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var token = TestContext.Current.CancellationToken;
         // Keep CreateWindowExW and DestroyWindow on the same thread (Win32 requirement).
         await Task.Run(() => CheckPresentRecordedAheadNativeTaaResets(token), token);

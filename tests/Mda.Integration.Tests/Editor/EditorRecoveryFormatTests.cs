@@ -98,7 +98,7 @@ public sealed class EditorRecoveryFormatTests : IDisposable
     [InlineData(".tmp.PMC")]
     public async Task WindowsCaseVariantsCannotBypassTheRecoveryByteBudget(string suffix)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var store = Store(new(MaxVersions: 5, MaxTotalBytes: 10));
         using var session = await store.CreateSessionAsync(null, "Case budget", Token);
         string existing = Path.Combine(store.RootDirectory, session.SessionId.ToString("N"), Guid.NewGuid().ToString("N") + suffix);
@@ -129,7 +129,7 @@ public sealed class EditorRecoveryFormatTests : IDisposable
     [Fact]
     public async Task PublishedCheckpointSurvivesRetentionCleanupFailureAndIsReportedAsCommitted()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var store = Store(new(MaxVersions: 1));
         using var session = await store.CreateSessionAsync(null, "Retention", Token);
         var previous = await Write(store, session);

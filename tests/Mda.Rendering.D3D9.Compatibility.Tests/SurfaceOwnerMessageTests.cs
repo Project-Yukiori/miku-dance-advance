@@ -17,7 +17,7 @@ public sealed class SurfaceOwnerMessageTests
     [Fact]
     public async Task IdleOwnerDispatchesSentAndPostedWindowMessages()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var fake = new WindowSurfaceApi();
         await using var session = await Create(fake);
         Assert.False(fake.IsVisible);
@@ -30,7 +30,7 @@ public sealed class SurfaceOwnerMessageTests
     [Fact]
     public async Task FailedDestroyKeepsWindowResponsiveUntilSameOwnerRetriesCleanup()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var fake = new WindowSurfaceApi { DestroyFailures = 1 };
         await using var session = await Create(fake);
         await Assert.ThrowsAsync<D3D9SurfaceNativeException>(() => session.DisposeAsync().AsTask());
@@ -44,7 +44,7 @@ public sealed class SurfaceOwnerMessageTests
     [Fact]
     public async Task CancelledStartupAndFailedDestroyRetainResponsiveCleanupOwner()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var fake = new WindowSurfaceApi { BlockCreate = true, DestroyFailures = 1 };
         using var cancellation = new CancellationTokenSource();
         var creating = ExperimentalD3D9SurfaceSession.CreateForTestingAsync(() => fake, new(4, 2), cancellation.Token);
@@ -67,7 +67,7 @@ public sealed class SurfaceOwnerMessageTests
     [Fact]
     public async Task ContinuousPostedMessagesDoNotStarveAcceptedWork()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var fake = new WindowSurfaceApi();
         await using var session = await Create(fake);
         try
@@ -84,7 +84,7 @@ public sealed class SurfaceOwnerMessageTests
     [Fact]
     public async Task PrivateOwnerQuitMessageDoesNotBypassWorkOrCleanup()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         var fake = new WindowSurfaceApi();
         var session = await Create(fake);
         await using (session)

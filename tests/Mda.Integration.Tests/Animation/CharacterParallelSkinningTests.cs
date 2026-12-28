@@ -81,7 +81,7 @@ public sealed class CharacterParallelSkinningTests
     [Fact]
     public void StalledWorkerDoesNotHoldBackTheBlocksOtherWorkersCanClaim()
     {
-        if (Environment.ProcessorCount < 2) return;
+        Assert.SkipUnless(Environment.ProcessorCount >= 2, "Requires at least two logical processors.");
         var rig = Rig(32769, mixed: true);
         using var othersDone = new CountdownEvent(8);
         var ranges = new ConcurrentBag<(int Worker, int Start)>();
@@ -104,7 +104,7 @@ public sealed class CharacterParallelSkinningTests
     [Fact]
     public void IndependentWorkersActuallyOverlapAndReuseTheirOwnQdefCaches()
     {
-        if (Environment.ProcessorCount < 2) return;
+        Assert.SkipUnless(Environment.ProcessorCount >= 2, "Requires at least two logical processors.");
         var rig = Rig(32769, mixed: true);
         using var firstRanges = new Barrier(2);
         var threads = new ConcurrentDictionary<int, int>();

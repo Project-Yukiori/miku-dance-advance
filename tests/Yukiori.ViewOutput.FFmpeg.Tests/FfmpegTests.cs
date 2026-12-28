@@ -74,17 +74,27 @@ public sealed class FfmpegTests
         var tools = Tools(); string directory = ArtifactDirectory();
         var identity = await tools.InspectAsync("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip", Token);
         await File.WriteAllTextAsync(Path.Combine(directory, "tool-identity.json"), JsonSerializer.Serialize(identity, JsonOptions), Token);
-        var capabilities = await tools.ProbeEncodersAsync(directory,
-            [VideoEncoder.RawVideo, VideoEncoder.H264Software, VideoEncoder.HevcSoftware, VideoEncoder.Av1AomSoftware,
-                VideoEncoder.H264Nvenc, VideoEncoder.HevcNvenc, VideoEncoder.Av1Nvenc], Token);
+        VideoEncoder[] requested = [
+            VideoEncoder.RawVideo, VideoEncoder.H264Software, VideoEncoder.HevcSoftware, VideoEncoder.Av1AomSoftware,
+            VideoEncoder.H264Nvenc, VideoEncoder.HevcNvenc, VideoEncoder.Av1Nvenc];
+        var capabilities = await tools.ProbeEncodersAsync(directory, requested, Token);
         await File.WriteAllTextAsync(Path.Combine(directory, "encoder-execution.json"), JsonSerializer.Serialize(capabilities, JsonOptions), Token);
-        foreach (var software in capabilities.Take(4))
+        Assert.Equal(requested, capabilities.Select(result => result.Encoder));
+        foreach (var result in capabilities)
         {
-            Assert.True(software.Executed, software.Failure);
-            Assert.True(software.Validation!.Decoded); Assert.Equal("30000/1001", software.Validation.FrameRate);
+            if (!result.Executed && result.Encoder is VideoEncoder.H264Nvenc or VideoEncoder.HevcNvenc or VideoEncoder.Av1Nvenc)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(result.Failure));
+                Assert.Null(result.Validation);
+                continue;
+            }
+
+            Assert.True(result.Executed, result.Failure);
+            Assert.Null(result.Failure);
+            Assert.NotNull(result.Validation);
+            Assert.True(result.Validation.Decoded);
+            Assert.Equal("30000/1001", result.Validation.FrameRate);
         }
-        foreach (var hardware in capabilities.Skip(4))
-            Assert.True(hardware.Executed || !string.IsNullOrWhiteSpace(hardware.Failure));
     }
 
     [Theory]

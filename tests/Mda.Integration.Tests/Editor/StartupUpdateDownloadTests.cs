@@ -471,7 +471,7 @@ public sealed class StartupUpdateDownloadTests
     [Fact]
     public async Task VerifiedInstallerCannotBeModifiedWhileConsentOrLaunchRunsOnWindows()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Requires Windows.");
         using var fixture = new DownloadFixture();
         var consents = 0;
         var launches = 0;

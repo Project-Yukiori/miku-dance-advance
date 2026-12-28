@@ -195,3 +195,69 @@ $chooser = Join-Path ([Environment]::SystemDirectory) 'OpenWith.exe'
 if ($afterPmm -notin @($beforePmm, $chooser)) { throw "PMM 被其他程序接管：$afterPmm" }
 if ((Get-ShellOpenValue '.vpd' 2) -ne $otherExe) { throw '未勾选的 VPD 打开程序发生变化' }
 Write-Output "已验证简体中文、PMA/PMC 的实际打开命令、PMM 原程序注册及未勾选的 VPD。PMM 的 Shell 打开程序：$afterPmm"
+
+# Keep the original registration, links and associations. Never run the
+# displaced uninstaller: its AppId now belongs to the replacement.
+function Get-TreeProof([string]$Root) {
+    return (@(Get-ChildItem -LiteralPath $Root -File -Force -Recurse | Sort-Object FullName |
+        ForEach-Object { $_.FullName.Substring($Root.Length) + ':' + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join '|')
+}
+
+$uninstall = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\MDA.MikuDanceAdvance_is1'
+$programLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'MDA\MDA.lnk'
+$shell = New-Object -ComObject WScript.Shell
+function Assert-InstalledState {
+    $location = [Microsoft.Win32.Registry]::GetValue($uninstall, 'InstallLocation', '')
+    $command = [Microsoft.Win32.Registry]::GetValue($uninstall, 'UninstallString', '')
+    if (!$location -or $location.TrimEnd('\') -ne $app -or
+        $command -notmatch ('^"' + [regex]::Escape($app) + '\\unins\d{3}\.exe"$') -or
+        ![IO.File]::Exists($command.Trim('"'))) { throw '卸载登记与测试目录不符' }
+    if (![IO.File]::Exists($programLink)) { throw '缺少开始菜单快捷方式' }
+    $link = $shell.CreateShortcut($programLink)
+    if ($link.TargetPath -ne $editor -or $link.WorkingDirectory -ne $app -or $link.Arguments) {
+        throw '开始菜单快捷方式与测试入口不符'
+    }
+    foreach ($extension in '.pma','.pmc') {
+        if ((Get-ShellOpenValue $extension 2) -ne $editor -or
+            (Get-ShellOpenValue $extension 1) -ne ('"{0}" --open "%1"' -f $editor)) {
+            throw "重装后 $extension 关联不符"
+        }
+    }
+    if ((Get-ShellOpenValue '.vpd' 2) -ne $otherExe) { throw '原有 VPD 关联变化' }
+    foreach ($item in $installedFiles) {
+        $file = Join-Path $app $item.path
+        if ((Get-FileHash -LiteralPath $file).Hash -ne $item.sha256) { throw "重装文件不符：$file" }
+    }
+}
+
+Assert-InstalledState
+$dataRoot = Join-Path $work 'MDA Data'
+[IO.File]::WriteAllText((Join-Path $dataRoot 'private.txt'), 'keep')
+$dataProof = Get-TreeProof $dataRoot
+$copies = @{}
+$notice = 'licenses\FFmpeg\COPYING.GPLv3'
+foreach ($scenario in 'moved','empty','notice') {
+    if ($scenario -eq 'notice') {
+        [IO.File]::WriteAllText((Join-Path $app $notice), 'custom notice')
+    } else {
+        $saved = Join-Path $work "saved-$scenario"
+        $copies[$saved] = Get-TreeProof $app
+        [IO.Directory]::Move($app, $saved)
+        if ($scenario -eq 'empty') { [void][IO.Directory]::CreateDirectory($app) }
+    }
+    $retryArgs = @($argsList | Where-Object { $_ -notmatch '^/(LOG|SAVEINF)=' })
+    $retryArgs += "/LOG=`"$work\$scenario.log`""
+    $retry = Start-Process -FilePath $Installer -ArgumentList $retryArgs -WindowStyle Hidden -Wait -PassThru
+    if ($retry.ExitCode -ne 0) { throw "$scenario 原址重装失败：$($retry.ExitCode)" }
+    Assert-InstalledState
+    foreach ($saved in $copies.Keys) {
+        if ((Get-TreeProof $saved) -cne $copies[$saved]) { throw "移走的副本发生变化：$saved" }
+    }
+    if ((Get-TreeProof $dataRoot) -cne $dataProof) { throw '个人数据发生变化' }
+    Write-Output "PASS reinstall-$scenario"
+}
+$preserved = @(Get-ChildItem -LiteralPath $app -Directory -Force -Filter '.mda-preserved-*')
+if ($preserved.Count -ne 1 -or
+    [IO.File]::ReadAllText((Join-Path $preserved[0].FullName "$notice.bak")) -cne 'custom notice') {
+    throw '同名许可原件未保留'
+}

@@ -4,6 +4,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
 namespace Yukiori.Formats.Rights;
@@ -376,7 +377,24 @@ public sealed record AssetRightsRecord(
     IReadOnlyList<string> SanitizedExcerpts,
     string? UserNote = null,
     int RedactedPathCount = 0,
-    AssetRightsAutoSnapshot? AutomaticSnapshot = null);
+    AssetRightsAutoSnapshot? AutomaticSnapshot = null)
+{
+    // Keep evidence local to the analyzed instance, outside the persisted schema,
+    // record equality and hash. Archived or caller-created records have only Origin.
+    private sealed record CreditEvidence(RightsExtractionOrigin Origin);
+    private static readonly ConditionalWeakTable<AssetRightsRecord, CreditEvidence> CreditSources = new();
+
+    internal RightsExtractionOrigin CreditOrigin =>
+        CreditSources.TryGetValue(this, out var evidence) ? evidence.Origin : Origin;
+
+    // Called only on a fresh result, before it is exposed to callers.
+    internal AssetRightsRecord WithCreditOrigin(RightsExtractionOrigin source)
+    {
+        if (source != Origin && Terms.CreditRequired != TermPolicyState.Unknown)
+            CreditSources.Add(this, new CreditEvidence(source));
+        return this;
+    }
+}
 
 /// <summary>Advisory risk assessment for a single asset during save or share planning.</summary>
 public sealed record ShareAssetAssessment(

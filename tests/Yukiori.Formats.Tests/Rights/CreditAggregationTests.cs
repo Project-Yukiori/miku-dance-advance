@@ -123,6 +123,81 @@ public sealed class CreditAggregationTests
     }
 
     [Theory]
+    [InlineData("Credit optional", "Credit required")]
+    [InlineData("无需署名", "需署名")]
+    [InlineData("クレジット不要", "クレジット必須")]
+    public void StructuredMetadataOnlyOutranksOtherRecordsWhenItSpecifiesCredit(string optional, string required)
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            var companion = new RightsTextSource(RightsExtractionOrigin.CompanionReadme,
+                "terms", reverse ? required : optional);
+            var embedded = new RightsTextSource(RightsExtractionOrigin.EmbeddedComment,
+                "model", reverse ? optional : required);
+            var a = Input('U') with { TextSources = [companion] };
+            var b = Input('A') with { TextSources = [embedded] };
+            var analyzed = RightsRuleAnalyzer.Analyze(a);
+            Assert.Equal(RightsExtractionOrigin.StructuredSpec, analyzed.Origin);
+            Check(analyzed, reverse ? Conditional : Allowed);
+            var expected = reverse ? Allowed : Conditional;
+            CheckAggregation([a, b], expected);
+            CheckAggregation([b, a], expected);
+            var peer = embedded with { Origin = RightsExtractionOrigin.CompanionReadme };
+            CheckAggregation([a, b with { TextSources = [peer] }], Conditional);
+            CheckAggregation([a with { StructuredVrm = Input('R').StructuredVrm }, b], Conditional);
+            CheckAggregation([b, a with { StructuredVrm = Input('S').StructuredVrm }], Allowed);
+        }
+    }
+
+    [Fact]
+    public void NonCreditEditsKeepEvidenceAndExplicitCreditOverridesWin()
+    {
+        var a = Input('U') with { TextSources = Input('a').TextSources };
+        var b = RightsRuleAnalyzer.Analyze(Input('B'));
+        foreach (var edit in new[]
+        {
+            new AssetRightsOverride(Key, UserNote: "private note"),
+            new AssetRightsOverride(Key, DisplayName: "edited"),
+            new AssetRightsOverride(Key, TermOverrides: new Dictionary<UsageTermDimension, TermPolicyState>
+                { [UsageTermDimension.AiTrainingUse] = Prohibited }),
+        })
+        {
+            var edited = Assert.Single(RightsCreditAggregator.Aggregate([a], [edit]));
+            var merged = Assert.Single(RightsCreditAggregator.AggregateRecords([edited, b]));
+            if (edit.TermOverrides is null)
+            {
+                Check(merged, Conditional);
+            }
+            else
+            {
+                Assert.Equal(Prohibited, merged.Terms.AiTrainingUse);
+                Assert.Equal(Conditional, merged.Terms.CreditRequired);
+                Assert.Single(merged.Notices, n => n.Code == RightsNoticeCodes.CreditRequired);
+                Assert.Contains("[禁止AI训练 / 必须署名]", RightsExportFormatter.ExportCredits([merged]).Content);
+            }
+        }
+
+        var manual = Assert.Single(RightsCreditAggregator.Aggregate([a],
+            [new AssetRightsOverride(Key, TermOverrides: new Dictionary<UsageTermDimension, TermPolicyState>
+                { [UsageTermDimension.CreditRequired] = Allowed })]));
+        Check(Assert.Single(RightsCreditAggregator.AggregateRecords([manual, b])), Allowed);
+        var combined = Assert.Single(RightsCreditAggregator.Aggregate([a, Input('U')]));
+        Check(Assert.Single(RightsCreditAggregator.AggregateRecords([combined, b])), Conditional);
+    }
+
+    [Fact]
+    public void ArchivedRecordWithoutFieldEvidenceUsesItsDeclaredOrigin()
+    {
+        var a = RightsRuleAnalyzer.Analyze(Input('U') with { TextSources = Input('a').TextSources });
+        string json = System.Text.Json.JsonSerializer.Serialize(a);
+        Assert.DoesNotContain("CreditOrigin", json);
+        var archived = System.Text.Json.JsonSerializer.Deserialize<AssetRightsRecord>(json)!;
+        var b = RightsRuleAnalyzer.Analyze(Input('B'));
+        Check(Assert.Single(RightsCreditAggregator.AggregateRecords([archived, b])), Allowed);
+        Check(Assert.Single(RightsCreditAggregator.AggregateRecords([a, b])), Conditional);
+    }
+
+    [Theory]
     [InlineData(Conditional, 'S')]
     [InlineData(Allowed, 'R')]
     public void ExistingDecisionAndSnapshotOutrankNewMetadata(TermPolicyState choice, char conflicting)

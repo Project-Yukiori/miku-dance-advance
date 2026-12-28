@@ -350,7 +350,8 @@ public static class RightsRuleAnalyzer
             SanitizedExcerpts: excerpts,
             UserNote: null,
             RedactedPathCount: redactedPathCount,
-            AutomaticSnapshot: null);
+            AutomaticSnapshot: null)
+            .WithCreditOrigin(freeTextOrigins.GetValueOrDefault(UsageTermDimension.CreditRequired, highestOrigin));
     }
 
     internal static AssetRightsNotice CreditRequiredReminder { get; } = new(

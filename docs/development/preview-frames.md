@@ -23,7 +23,11 @@ dotnet ./Mda.App.dll --preview-frames ./dance.pma ./output $request
 if ($LASTEXITCODE -ne 0) { throw '预览未完成，请检查错误输出。' }
 ```
 
-成功退出码为 0。标准输出的 JSON 回执给出实际目录名、去重升序帧号、物理模式、每个目标的实际预滚帧数和模拟步数。示例生成 `output/preview-walk/frame-00000000.png`、`frame-00000015.png`、`frame-00000030.png`。不写回工程，不包含音轨，背景不透明。选择新名称重跑，已有目录不会被覆盖。取消返回 130，其他错误返回 1。缺少设备或编译器时检查硬件与 `MMD_DXC_PATH`，不会以软件渲染替代。
+成功时退出码为 0。标准输出的 JSON 回执中，`destination` 是输出目录名，`physicsMode` 是物理模式。`frames` 按升序列出去重后的帧号，`preRollFrames` 按相同顺序列出每个目标的实际预滚帧数。上例请求中的 `preRollFrames` 是整数 `10`，回执中则是数组 `[0, 10, 10]`。`simulationTicks` 是整批预览的模拟总步数。
+
+示例生成 `output/preview-walk/frame-00000000.png`、`frame-00000015.png`、`frame-00000030.png`。不写回工程，不包含音轨，背景不透明。选择新名称重跑，已有目录不会被覆盖。
+
+命令失败时，如果已请求取消，退出码为 130，否则为 1。即使返回 130，暂存目录也可能未清理完毕。请查看标准错误输出，按下文的暂存规则核对。缺少设备或编译器时检查硬件与 `MMD_DXC_PATH`，不会以软件渲染替代。
 
 ## 采样规则
 

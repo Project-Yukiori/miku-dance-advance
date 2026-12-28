@@ -86,6 +86,7 @@ public static class CommandScopes
     public const string LightingWrite = "lighting.write";
     public const string SceneRead = "scene.read";
     public const string SceneWrite = "scene.write";
+    public const string ExportPreview = "export.preview";
     public const string ExportRun = "export.run";
 }
 

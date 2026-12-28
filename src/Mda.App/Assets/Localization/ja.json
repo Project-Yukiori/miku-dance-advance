@@ -1349,6 +1349,7 @@
   "Mda.Text.Rights.Required": "クレジット必須",
   "Mda.Text.Rights.ScanFirst": "手動修正を上書きしないよう、修正前に Readme を読んでください。",
   "Mda.Text.Rights.Committed": "書き込み後の後処理に失敗しました。再保存する前にファイルを確認してください。",
+  "Mda.Text.Project.ReplaceVersion": "{0} を上書きしますか？ 最終更新日時は {1}、サイズは {2} バイトです。ファイルが変更された場合は保存を中止します。",
   "Mda.Text.Project.UpgradeNewFile": "更新したプロジェクトを新しいファイル名で保存してください。",
   "Mda.Text.Project.TextureShortName": "保存できません。元のモデル「{0}」のテクスチャ「{1}」はこの環境の短いファイル名を使用しています。元のプロジェクトで省略しない相対パス「{2}」に変更し、プロジェクトを開き直してください。",
   "Mda.Text.Project.UpgradeSourceChanged": "元のプロジェクトが外部で変更されました。確認するか、開き直してください。",

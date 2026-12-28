@@ -169,12 +169,15 @@ internal sealed class WorkspaceSaveCoordinator(IWorkspaceSaveHost host)
         => CaptureManualSaveSnapshot(leaveMissingModelDependenciesEmpty: false, token, allowUnconfirmedMotionHeaders);
 
     internal PmaSaveSnapshot CaptureManualSaveSnapshot(bool leaveMissingModelDependenciesEmpty, CancellationToken token,
-        bool allowUnconfirmedMotionHeaders = false, bool requireNewDestination = false)
+        bool allowUnconfirmedMotionHeaders = false, bool requireNewDestination = false,
+        SaveTargetToken? expectedDestination = null)
     {
         host.ThrowIfDisposed();
         host.RequireNoActivePluginTransaction();
         var origin = host.CaptureSnapshotOriginUnderDirtyLock();
         var options = CreateSaveOptions(token, allowUnconfirmedMotionHeaders);
+        if (expectedDestination is not null)
+            options = options with { ExpectedDestination = expectedDestination };
         if (requireNewDestination)
             options = options with { RequireNewDestination = true };
         if (leaveMissingModelDependenciesEmpty)

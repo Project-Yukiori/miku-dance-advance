@@ -22,6 +22,48 @@ namespace Mda.Integration.Tests;
 
 public sealed partial class EditorProjectPersistenceRoutingTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void SaveAsKeepsTheSelectedVersionUntilPublication(bool classic, bool replace)
+    {
+        using var files = new Fixture();
+        string source = Legacy(files, classic);
+        string current = files.Path("current" + Path.GetExtension(source));
+        string destination = files.Path("copy" + Path.GetExtension(source));
+        using var workspace = classic ? files.Workspace() : new EditorProjectWorkspace();
+        workspace.PackageCacheDirectory = files.Path("cache");
+        workspace.Open(source, Token);
+        workspace.Save(current, Token);
+        byte[] original = File.ReadAllBytes(current);
+        workspace.Edit(edit => edit.Settings = edit.Settings with { Height = 800 });
+        if (replace) File.WriteAllBytes(destination, original);
+        var selected = SaveTargetToken.Capture(destination, cancellationToken: Token);
+        using var pending = workspace.CaptureManualSaveSnapshot(false, Token, selected);
+        byte[] other = [1, 2, 3];
+        File.WriteAllBytes(destination, other);
+        var error = Assert.Throws<SaveConcurrencyException>(
+            () => workspace.SaveCaptured(destination, pending, Token, release: true));
+        Assert.Equal(replace ? SavePreflightOutcome.TargetModified : SavePreflightOutcome.TargetUnexpectedlyCreated, error.Outcome);
+        Assert.Equal(other, File.ReadAllBytes(destination));
+        Assert.Equal(current, workspace.ProjectPath);
+        Assert.True(workspace.IsDirty);
+        Assert.Throws<SaveConcurrencyException>(() => workspace.Save(destination, Token));
+        Assert.Equal(other, File.ReadAllBytes(destination));
+
+        // Only an explicit new confirmation may replace the intervening version.
+        var confirmed = SaveTargetToken.Capture(destination, cancellationToken: Token);
+        using var retry = workspace.CaptureManualSaveSnapshot(false, Token, confirmed);
+        workspace.SaveCaptured(destination, retry, Token, release: true);
+        Assert.False(workspace.IsDirty);
+        Assert.Equal(destination, workspace.ProjectPath);
+        Assert.Equal(original, File.ReadAllBytes(current));
+        workspace.Open(destination, Token);
+        Assert.Equal(800, workspace.Session!.Settings.Height);
+    }
+
     private const string Note = "plugin.example.neutral.note";
     private const string Standard = "render-resources/plugins/example.neutral/blob.bin";
     private const string Alias = "legacy-private/example/copy.bin";

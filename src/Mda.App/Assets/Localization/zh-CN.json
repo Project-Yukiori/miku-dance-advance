@@ -1349,6 +1349,7 @@
   "Mda.Text.Rights.Required": "必须署名",
   "Mda.Text.Rights.ScanFirst": "请在修订前读取 Readme，以免覆盖修订。",
   "Mda.Text.Rights.Committed": "文件已写入，清理失败。请核对文件，不要重复保存。",
+  "Mda.Text.Project.ReplaceVersion": "要覆盖 {0} 吗？此版本修改于 {1}，大小为 {2} 字节。文件如有变化，保存将停止。",
   "Mda.Text.Project.UpgradeNewFile": "请用新文件名保存升级后的工程。",
   "Mda.Text.Project.TextureShortName": "无法保存。原模型“{0}”的贴图“{1}”依赖本机短文件名。请在源工程中改用完整相对路径“{2}”，再重新打开工程。",
   "Mda.Text.Project.UpgradeSourceChanged": "原工程已在外部更改。请重新打开或检查原件。",

@@ -16,11 +16,25 @@ public sealed class YukioriRuntimeBoundaryTests
     [InlineData("Yukiori.Core")]
     [InlineData("Yukiori.Animation")]
     [InlineData("Yukiori.Application")]
+    [InlineData("Yukiori.Formats")]
     [InlineData("Yukiori.Physics.Runtime")]
     public void CpuEvaluationDoesNotRequirePresentationOrRenderers(string project)
         => AssertIsolated(project, "Mda.App", "Mda.Rendering", "Yukiori.Rendering",
             "Mda.ViewOutput", "Yukiori.ViewOutput", "Mmd.Modern.Rendering", "Mmd.Modern.ViewOutput",
             "Avalonia", "SukiUI", "Microsoft.WindowsDesktop.App", "Vortice");
+
+    [Fact]
+    public void PmaCliOnlyReferencesTheCpuProjects()
+    {
+        string root = StageCAcceptanceAndDecouplingTests.FindRepoRoot();
+        string tool = Path.Combine(root, "tools", "Yukiori.PmaCli");
+        var project = XDocument.Load(Path.Combine(tool, "Yukiori.PmaCli.csproj"));
+        Assert.DoesNotContain(project.Descendants(), e => e.Name.LocalName is "PackageReference" or "Reference" or "FrameworkReference");
+        var expected = new[] { "Yukiori.Application", "Yukiori.Formats", "Yukiori.Physics.Runtime" };
+        var paths = project.Descendants("ProjectReference")
+            .Select(e => Path.GetFullPath(e.Attribute("Include")!.Value, tool)).Order(StringComparer.Ordinal);
+        Assert.Equal(expected.Select(name => Path.Combine(root, "src", name, name + ".csproj")), paths);
+    }
 
     [Theory]
     [InlineData("Yukiori.Rendering.D3D12")]

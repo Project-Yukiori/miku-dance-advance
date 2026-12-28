@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-27T17:11:03.6818537Z",
+    "generatedAtUtc":  "2026-12-27T17:35:52.4188719Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -58,15 +58,15 @@
                      "cache":  "../.dev-cache"
                  },
     "coverage":  {
-                     "expectedCsharpAndProjectFiles":  2077,
-                     "indexedCsharpAndProjectFiles":  2077,
+                     "expectedCsharpAndProjectFiles":  2078,
+                     "indexedCsharpAndProjectFiles":  2078,
                      "missing":  [
 
                                  ],
                      "extra":  [
 
                                ],
-                     "srcCsharpAndProjectFiles":  1005,
+                     "srcCsharpAndProjectFiles":  1006,
                      "testCsharpAndProjectFiles":  1053,
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
@@ -388,7 +388,7 @@
                                                    ],
                          "purpose":  "显式FFmpeg编码、探测、验证及原子发布",
                          "status":  "first-milestone-verified; limited scope",
-                         "sourceAndProjectFileCount":  9,
+                         "sourceAndProjectFileCount":  10,
                          "projectReferences":  [
                                                    "src/Yukiori.ViewOutput/Yukiori.ViewOutput.csproj"
                                                ],
@@ -13571,8 +13571,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  17834,
-                      "sha256":  "f1e3a5a0e324bffeff08f038efecd821282681e502838720867a0fecb1a43a67",
+                      "bytes":  17677,
+                      "sha256":  "2bcd0d7af42e7da827a9b9a2c219c165b1fe2459d343fb2308b33511ea1e5be4",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13597,8 +13597,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  4502,
-                      "sha256":  "9ec2bccc9f73c7f6bd9d7ccaaa4a03e09b90f26626221aee841f7e01713a86c3",
+                      "bytes":  4756,
+                      "sha256":  "6a68d06357c055897710a73f40c21d4dddf1419aaa6aa6729ea3b45096acaf6b",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13610,8 +13610,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  9891,
-                      "sha256":  "95a53694ff92fffbe8e6032ba3c1991a69a5e5190ab17266f30fce5735b056be",
+                      "bytes":  9767,
+                      "sha256":  "36591891f4736c2a34de68e1ccacc682f59655dfcfd04cee6f35fd62485d76c9",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13638,6 +13638,19 @@
                       "kind":  "csharp",
                       "bytes":  7233,
                       "sha256":  "d17ff01038a9d1b9590dcef2760286e5734a4811a8dfc7bafd15807005c5b3f1",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
+                      "path":  "src/Yukiori.ViewOutput.FFmpeg/FfmpegVideoScratch.cs",
+                      "project":  "Yukiori.ViewOutput.FFmpeg",
+                      "role":  "product",
+                      "productModule":  "视图模块",
+                      "relatedProductModules":  [
+                                                    "视图模块"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  7066,
+                      "sha256":  "f48a6ae0a1ef2b62eb4be9a8b0020c783aa2053e02cabe80dd51620728f119c8",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -29531,8 +29544,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  32797,
-                      "sha256":  "a49797fbcb2f92cb59e227508b374975c87fefa0ec6b228de5573f92805b902b",
+                      "bytes":  39323,
+                      "sha256":  "59ce7040931012e0a77f1f148779414ea6bb950b92370a3568e5f3a37f416fa6",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {

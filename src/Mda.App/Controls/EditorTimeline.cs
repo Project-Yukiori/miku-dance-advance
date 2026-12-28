@@ -557,7 +557,7 @@ public sealed partial class EditorTimeline : TemplatedControl
         {
             if (ActiveTracks.Count != 0 && ((e.KeyModifiers & KeyModifiers.Shift) != 0 || e.GetPosition(this).X < TrackHeaderWidth))
             {
-                var visible = Math.Max(1, (int)Math.Ceiling(Math.Max(0, Bounds.Height - RulerHeight) / TrackRowHeight));
+                int visible = TrackCapacity(Bounds.Height);
                 var deltaY = e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X;
                 if (!double.IsFinite(deltaY) || deltaY == 0) return;
                 SetCurrentValue(FirstVisibleTrackProperty, Math.Clamp(FirstVisibleTrack - (int)Math.Clamp(Math.Round(deltaY * 3), -100, 100), 0, Math.Max(0, ActiveTracks.Count - visible)));
@@ -659,6 +659,8 @@ public sealed partial class EditorTimeline : TemplatedControl
             else TrackViewChanged(contentsChanged: true);
             InvalidateLayers();
         }
+        if (change.Property == BoundsProperty && change.OldValue is Rect previousBounds && previousBounds.Height != Bounds.Height)
+            ResizeTrackView(previousBounds.Height);
         if (change.Property == FocusRowProperty)
         {
             if (_dragPointer is null) BringTrackIntoView(FocusRow);
@@ -713,9 +715,33 @@ public sealed partial class EditorTimeline : TemplatedControl
     /// <summary>Clamps row scroll to the visible projection and reveals the focused row after a projection change.</summary>
     private void TrackViewChanged(bool contentsChanged)
     {
-        SetCurrentValue(FirstVisibleTrackProperty, Math.Min(FirstVisibleTrack, Math.Max(0, _displayRows.Count - 1)));
+        SetCurrentValue(FirstVisibleTrackProperty, Math.Min(FirstVisibleTrack, Math.Max(0, _displayRows.Count - TrackCapacity(Bounds.Height))));
         if (contentsChanged) BringTrackIntoView(FocusRow);
         if (_hoverPosition is { } point) UpdateHeaderTip(point);
+    }
+
+    // A clipped row can be drawn, but its key and draft must both be reachable at the scroll limit.
+    private static int TrackCapacity(double height) =>
+        Math.Max(1, (int)Math.Floor((height - RulerHeight) / TrackRowHeight));
+
+    private void ResizeTrackView(double previousHeight)
+    {
+        if (Bounds.Height <= RulerHeight) return;
+        if (_dragPointer is not null)
+        {
+            _deferredTrackView = true;
+            return;
+        }
+
+        int previousCapacity = TrackCapacity(previousHeight);
+        int lastStart = Math.Max(0, _displayRows.Count - TrackCapacity(Bounds.Height));
+        // Follow the bottom only if the user was already scrolled there.
+        int first = FirstVisibleTrack;
+        if (first > 0 && first == _displayRows.Count - previousCapacity)
+            first = lastStart;
+        else
+            first = Math.Min(first, lastStart);
+        if (first != FirstVisibleTrack) SetCurrentValue(FirstVisibleTrackProperty, first);
     }
 
     private void BringTrackIntoView(int row)
@@ -729,7 +755,7 @@ public sealed partial class EditorTimeline : TemplatedControl
         for (int index = 0; index < tracks.Count; index++)
             if (tracks[index].ContainsChannel(address)) { row = index; if (!tracks[index].IsGroup) break; }
         if (row < 0) return;
-        int visible = Math.Max(1, (int)Math.Ceiling(Math.Max(0, Bounds.Height - RulerHeight) / TrackRowHeight));
+        int visible = TrackCapacity(Bounds.Height);
         int first = Math.Min(FirstVisibleTrack, Math.Max(0, tracks.Count - 1));
         if (row < first) first = row;
         else if (row >= first + visible) first = row - visible + 1;
@@ -938,11 +964,12 @@ public sealed partial class EditorTimeline : TemplatedControl
             }
         }
         if (header > 0) context.DrawLine(gridPen, new Point(header, 0), new Point(header, height));
-        if (tracks.Count > visible && visible > 0 && GridBrush is { } scrollBrush)
+        int capacity = TrackCapacity(height);
+        if (tracks.Count > capacity && visible > 0 && GridBrush is { } scrollBrush)
         {
             double region = height - RulerHeight;
-            double thumb = Math.Max(12, region * visible / tracks.Count);
-            double start = RulerHeight + Math.Min(1, FirstVisibleTrack / (double)Math.Max(1, tracks.Count - visible)) * (region - thumb);
+            double thumb = Math.Max(12, region * capacity / tracks.Count);
+            double start = RulerHeight + Math.Min(1, FirstVisibleTrack / (double)(tracks.Count - capacity)) * (region - thumb);
             context.FillRectangle(scrollBrush, new Rect(Math.Max(header, width - 3), start, 3, thumb));
         }
         if (_diamondGeometries.Count > _drawnDiamondCount)

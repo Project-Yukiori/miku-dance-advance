@@ -31,8 +31,13 @@ function Write-Text([string]$Path, [string]$Text) {
 }
 
 function Write-Sample([string]$Root, [string]$Prefix, [string]$Version) {
-    $names = @('runtime.dll', "plugins/mda.style.test/$Prefix.Style.dll", 'plugins/mda.style.test/mda-plugin.json',
+    $names = @('runtime.dll', 'plugins/mda.style.star-rail/Mda.StylePlugin.StarRail.dll',
+        'plugins/mda.style.star-rail/Mda.StylePlugin.StarRail.deps.json', 'plugins/mda.style.star-rail/mda-plugin.json',
         "$Prefix.App.exe", "$Prefix.App.dll", "$Prefix.App.deps.json", "$Prefix.App.runtimeconfig.json")
+    if ($Prefix -eq 'Mmd.Modern') {
+        $names += @('plugins/mda.style.genshin/Mda.StylePlugin.Genshin.dll',
+            'plugins/mda.style.genshin/Mda.StylePlugin.Genshin.deps.json', 'plugins/mda.style.genshin/mda-plugin.json')
+    }
     foreach ($relative in $classicComponentRequiredFiles) { $names += $relative.Replace('Mda.', "$Prefix.") }
     if ($Prefix -eq 'Mda') { $names += 'release-acceptance.json' }
     $files = foreach ($name in $names) {
@@ -104,7 +109,7 @@ function Finish-Install([switch]$StageOnly) {
     Assert-That ([IO.File]::ReadAllText("$to\Mda.App.exe") -ceq 'Mda.App.exe-2.0.0') 'entry'
     foreach ($name in 'Mmd.Modern.App.exe','Mmd.Modern.App.dll','Mmd.Modern.App.runtimeconfig.json',
         'Mmd.Modern.App.deps.json','classic-host\Mmd.Modern.ViewOutput.D3D9.Compatibility.dll','tools\classic\Mmd.Modern.D3D9.Compatibility.dll',
-        'plugins\mda.style.test\Mmd.Modern.Style.dll') {
+        'plugins\mda.style.genshin\Mda.StylePlugin.Genshin.dll') {
         Assert-That (![IO.File]::Exists("$old\$name")) "retired $name"
     }
     Assert-ClassicPayload $to ($selection -eq 'yes')
@@ -687,9 +692,48 @@ Test-Case wrongCommand {
 }
 Test-Case plugin {
     New-Fixture plugin
-    Write-Text "$old\plugins\mda.style.test\Mmd.Modern.Style.dll" 'different'
+    Write-Text "$old\plugins\mda.style.genshin\Mda.StylePlugin.Genshin.dll" 'different'
     Expect-Error { Run-Step Prepare } 'Previous file changed'
     Check-Private
+}
+Test-Case retiredStyle {
+    New-Fixture retiredStyle
+    $dir = "$old\plugins\mda.style.genshin"
+    $proof = Get-FixtureProof $old
+    Run-Step Prepare
+    Assert-That (![IO.Directory]::GetFileSystemEntries($dir).Length) 'retired plugin still active'
+    Run-Step Rollback
+    Assert-That ((Get-FixtureProof $old) -ceq $proof) 'retired plugin rollback'
+    Run-Step Prepare
+    Finish-Install
+    Assert-That (![IO.Directory]::Exists($dir)) 'retired plugin directory'
+    $active = 'plugins/mda.style.star-rail/Mda.StylePlugin.StarRail.dll'
+    Assert-That ((Get-Digest "$old\$active") -eq (Get-Digest "$package\$active")) 'missing active style'
+}
+foreach ($leaf in 'Mda.StylePlugin.Genshin.dll','Mda.StylePlugin.Genshin.deps.json','mda-plugin.json') {
+    Test-Case "retiredGuard-$leaf" {
+        New-Fixture "guard-$leaf"
+        $name = "plugins/mda.style.genshin/$leaf"
+        $path = Get-PayloadPath $old $name
+        Write-Text $path 'modified'
+        Assert-Failure { Run-Step Prepare } Changed $path
+        $receipt = "$old\package-manifest.json"
+        $payload = [IO.File]::ReadAllText($receipt) | ConvertFrom-Json
+        $payload.files = @($payload.files | Where-Object path -ne $name)
+        Write-Text $receipt ($payload | ConvertTo-Json -Depth 5)
+        Assert-Failure { Run-Step Prepare } Occupied $path
+        Assert-That (!$memory.value -and [IO.File]::ReadAllText($path) -ceq 'modified') 'claimed edited file'
+    }
+}
+Test-Case trackedForeignStyle {
+    foreach ($name in 'plugins/mda.style.genshin/extra.dll','plugins/mda.style.genshin/Mmd.Modern.User.dll',
+        'plugins/mda.style.test/Mmd.Modern.Style.dll','plugins/other/Mda.StylePlugin.Genshin.dll') {
+        New-Fixture ('foreign-' + [IO.Path]::GetFileName($name))
+        Add-Notice $old $name 'private'
+        $path = Get-PayloadPath $old $name
+        Assert-Failure { Run-Step Prepare } Occupied $path
+        Assert-That (!$memory.value -and [IO.File]::ReadAllText($path) -ceq 'private') 'claimed private file'
+    }
 }
 Test-Case stray {
     New-Fixture stray

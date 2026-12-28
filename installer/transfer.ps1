@@ -276,9 +276,15 @@ function Get-RepairPayload($Registration, [string]$Root, $Incoming) {
             $retire[$name] = $true
         }
         foreach ($name in $known.Keys) {
-            if ($name -match '^(classic-host/|tools/classic/|plugins/[^/]+/Mmd\.Modern\..+\.dll$|Mmd\.Modern\..+\.(exe|dll|deps\.json|runtimeconfig\.json)$)') {
+            if ($name -match '^(classic-host/|tools/classic/|Mmd\.Modern\..+\.(exe|dll|deps\.json|runtimeconfig\.json)$)') {
                 $retire[$name] = $true
             }
+        }
+        # The retired bundled style shipped exactly these three files.
+        # Neither a plugin directory nor an assembly prefix proves ownership.
+        foreach ($leaf in 'Mda.StylePlugin.Genshin.dll','Mda.StylePlugin.Genshin.deps.json','mda-plugin.json') {
+            $name = 'plugins/mda.style.genshin/' + $leaf
+            if ($known.ContainsKey($name)) { $retire[$name] = $true }
         }
         foreach ($file in $classicHostFiles) {
             foreach ($name in $file, "runtimes/win-x64/native/$file") {

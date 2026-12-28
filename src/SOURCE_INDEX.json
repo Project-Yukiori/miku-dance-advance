@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-28T11:12:55.5492645Z",
+    "generatedAtUtc":  "2026-12-28T11:23:54.0767118Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -30277,8 +30277,8 @@
                                 "project":  "Mda.App",
                                 "role":  "product-support",
                                 "productModule":  "GUI",
-                                "bytes":  32240,
-                                "sha256":  "20d24ab536912294febc7df1626894ad3ed34bbcf2d3ae0f85a66c6b61579b43"
+                                "bytes":  32603,
+                                "sha256":  "44eb290b00fb367d1e8a163ab24a538d055a29c41d56e67507b8fb88252a4481"
                             },
                             {
                                 "path":  "native/Mmd.Modern.Bullet.SoftBody/LICENSE.Bullet.txt",
@@ -31100,8 +31100,8 @@
                                 "project":  "Mda.App",
                                 "role":  "verification-only",
                                 "productModule":  "GUI",
-                                "bytes":  51221,
-                                "sha256":  "9f553e1fc8dee53e4a1d8283d586b777a4a3c87fb18f2ec7bbe7b3e2f7ef5af9"
+                                "bytes":  53589,
+                                "sha256":  "cf6d1a2d1f2a00851818081ded43bf4282fcdccd59871d8cb8f2363de5f630e2"
                             },
                             {
                                 "path":  "scripts/test-verify.ps1",

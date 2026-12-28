@@ -39,6 +39,23 @@ public sealed record PmmUnresolvedAsset(int ModelIndex, PmmString Reference, Pmm
 public sealed class PmmProjectImportPlan
 {
     public PmmDocument Document { get; }
+    public int OrdinaryAccessoryCount => Document.Accessories.Count(accessory => !IsMmeHelper(accessory));
+    public bool HasBackgroundTransform => Document.Settings.VideoOffsetX != 0 || Document.Settings.VideoOffsetY != 0
+        || Document.Settings.VideoScale is not (0 or 1)
+        || Document.Settings.ImageOffsetX != 0 || Document.Settings.ImageOffsetY != 0
+        || Document.Settings.ImageScale is not (0 or 1);
+
+    // Exact, established helper package/file pairs only. A generic .x mesh or an arbitrary file
+    // with a nearby effect is not evidence that its visible geometry can be omitted.
+    private static bool IsMmeHelper(PmmAccessory accessory)
+    {
+        string reference = accessory.Path.Value.Replace('\\', '/').TrimEnd('/');
+        string[] pairs = ["ExcellentShadow2/ExcellentShadow.x", "SvSSAO/SvSSAO.x", "Diffusion7/Diffusion.x",
+            "LightBloom/LightBloom.x", "AutoLuminous4/AutoLuminous.x"];
+        return pairs.Any(pair => reference.Equals(pair, StringComparison.OrdinalIgnoreCase)
+            || reference.EndsWith("/" + pair, StringComparison.OrdinalIgnoreCase));
+    }
+
     public string ProjectPath { get; }
     public int CurrentFrame => Document.CurrentFrame;
     /// <summary>Runtime policy kept separate from fields absent in PMM 0001.</summary>

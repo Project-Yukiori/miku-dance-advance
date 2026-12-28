@@ -11,7 +11,7 @@ namespace Yukiori.PmaCli;
 
 internal static class Pmm
 {
-    public static Project Import(string path, string physics, string style)
+    public static Project Import(string path, string physics, string style, IReadOnlyDictionary<int, string> headers)
     {
         var backend = physics switch
         {
@@ -24,6 +24,12 @@ internal static class Pmm
         if (!plan.CanCommit) throw new InvalidDataException("Unresolved PMM models: " +
             string.Join(", ", plan.UnresolvedAssets.Select(a => $"{a.ModelIndex}: {a.Resolution.Status} {a.Error}")));
         var doc = plan.Document;
+        if (doc.Version != 2) throw new NotSupportedException("Save PMM 0001 as PMM 0002 before importing.");
+        if (doc.Models.Count == 0) throw new InvalidDataException("PMM requires at least one model.");
+        if (plan.OrdinaryAccessoryCount != 0) throw new NotSupportedException("Ordinary PMM accessories cannot be converted.");
+        if (plan.HasBackgroundTransform) throw new NotSupportedException("PMM background image/video offsets or scaling cannot be converted.");
+        if (headers.Keys.Except(plan.Models.Select(m => (int)m.Source.Index)).Any())
+            throw new ArgumentException("Unknown PMM model index in --model-header.");
         plan = plan.ConfirmRoles(plan.ModelRoleSelections.ToDictionary(row => row.ModelIndex,
             row => row.Purpose ?? new ModelPurpose(ModelRole.Unspecified)));
         _ = new PmmSceneTracks(doc).SavedCamera.CreateCamera().ViewProjection(1, 1);
@@ -35,8 +41,16 @@ internal static class Pmm
         {
             var item = layout.Add(model.ResolveDisplayName(), model.Path, model.Purpose.Role, Models.Rest(model.Model));
             lighting.SetModelRole(item.Key, model.Purpose.Role, model.Purpose.EnvironmentIndoor, model.Purpose.PhysicalStage);
-            var asset = SceneMotionAsset.FromActorMotion(model.Model, model.Motion, "actor.vmd",
-                new() { AnsiCodePage = doc.AnsiCodePage });
+            SceneMotionAsset asset;
+            try
+            {
+                asset = SceneMotionAsset.FromActorMotion(model.Model, model.Motion, "actor.vmd",
+                    new() { AnsiCodePage = doc.AnsiCodePage, ModelNameOverride = headers.GetValueOrDefault(model.Source.Index) });
+            }
+            catch (ArgumentException error) when (error.ParamName == "header.modelName")
+            {
+                throw new InvalidDataException($"Specify --model-header {model.Source.Index}=NAME with a VMD header of at most 20 bytes in CP{doc.AnsiCodePage}.", error);
+            }
             actors.Add(new(item.Id, model.Model, asset.Motion, PhysicsEnabled: plan.EffectivePhysics.Enabled, Asset: asset));
             sources.Add(new(item.Id, model.Source.Index, model.Model));
         }

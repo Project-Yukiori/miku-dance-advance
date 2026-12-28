@@ -150,6 +150,76 @@ foreach (string label in new[] { "", "  ", "Named" })
         "PMM name import must preserve both files");
 }
 
+void CheckImport(string key, byte[] bytes, int expected, params string[] options)
+{
+    string input = Path.Combine(src, key + ".pmm");
+    string target = Path.Combine(root, key + ".pma");
+    File.WriteAllBytes(input, bytes);
+    Run(expected, ["import-pmm", input, target, "--physics", "Bullet", "--style", "mmd", "--verify", .. options]);
+    Check(File.Exists(target) == (expected == 0) && bytes.SequenceEqual(File.ReadAllBytes(input)), key);
+}
+
+foreach (int version in new[] { 1, 2 })
+{
+    var empty = new PmmDocument
+    {
+        Version = version, AnsiCodePage = document.AnsiCodePage, PanelStates = new byte[version == 1 ? 6 : 7],
+        OutputWidth = 640, OutputHeight = 480, CameraFov = 30, Light = document.Light,
+        Camera = new() { InitialKeyframe = new() { ParentModelIndex = -1, ParentBoneIndex = -1, Fov = 30, Interpolation = new byte[24] } },
+        Settings = version == 1 ? new() { PreferredFps = 30 } : document.Settings
+    };
+    CheckImport($"empty-{version}", PmmWriter.ToBytes(empty), 1);
+}
+
+// In PMM 0002 the two offsets and scale immediately precede each fixed-width media path.
+foreach (var (kind, reference) in new[] { ("image", document.Settings.ImagePath), ("video", document.Settings.VideoPath) })
+{
+    foreach (var (fieldIndex, value) in new[] { (0, -1), (1, 3), (2, BitConverter.SingleToInt32Bits(1.5f)), (2, 0), (2, BitConverter.SingleToInt32Bits(1f)) })
+    {
+        byte[] bytes = original.ToArray();
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(checked((int)reference.Offset) - 12 + 4 * fieldIndex), value);
+        bool supported = fieldIndex == 2 && (value == 0 || value == BitConverter.SingleToInt32Bits(1f));
+        CheckImport($"{kind}-{fieldIndex}-{value}", bytes, supported ? 0 : 1);
+    }
+}
+
+byte[] Accessory(string path)
+{
+    var name = new PmmString(0, "object", []);
+    return PmmWriter.ToBytes(new PmmDocument
+    {
+        AnsiCodePage = document.AnsiCodePage, HeaderBytes = document.HeaderBytes, OutputWidth = document.OutputWidth,
+        OutputHeight = document.OutputHeight, TimelineWidth = document.TimelineWidth, CameraFov = document.CameraFov,
+        PanelStates = document.PanelStates, Models = document.Models, Camera = document.Camera, Light = document.Light,
+        Settings = document.Settings, Gravity = document.Gravity, SelfShadow = document.SelfShadow,
+        AccessoryNames = [name], Accessories = [new() { Name = name, Path = new(0, path, []), Scale = 1, ParentModelIndex = -1,
+            InitialKeyframe = new() { Scale = 1, ParentModelIndex = -1 } }]
+    });
+}
+CheckImport("ordinary", Accessory("object.x"), 1);
+CheckImport("helper", Accessory("SvSSAO/SvSSAO.x"), 0);
+
+const string longName = "more-than-twenty-bytes";
+File.WriteAllBytes(model, PmxWriter.ToBytes(Triangle("map.bmp", longName)));
+CheckImport("unconfirmed", original, 1);
+CheckImport("too-wide", original, 1, "--model-header", document.Models.Single().Index + "=" + longName);
+string header = document.Models.Single().Index + "=short";
+CheckImport("confirmed", original, 0, "--model-header", header);
+CheckImport("duplicate", original, 2, "--model-header", header, "--model-header", header);
+CheckImport("unknown-index", original, 1, "--model-header", "255=short");
+using (var confirmed = PmaProjectStore.Load(Path.Combine(root, "confirmed.pma"), Path.Combine(root, "confirmed-cache"), (file, _) =>
+{
+    using var stream = File.OpenRead(file);
+    var active = PmxReader.Read(stream);
+    Check(active.Name == longName, "original PMX name");
+    return new(active, Rest(active));
+}, ProjectPhysicsRuntime.CreateProjectProvider()))
+{
+    var motion = confirmed.Session.CaptureAuthoredContent().Motions.Single().Motion;
+    Check(motion.ModelName == "short" && motion.BoneKeyframes.Any(k => k.BoneName == "root"), "confirmed VMD header and keys");
+}
+
+File.WriteAllBytes(model, PmxWriter.ToBytes(Triangle("map.bmp")));
 byte[] toon = File.ReadAllBytes(Path.Combine(src, "map.bmp"));
 foreach (var (slot, local) in new[] { (0, false), (0, true), (9, false), (9, true) })
 {
@@ -228,11 +298,11 @@ static OriginalFrameScene Rest(PmxModel model) => new(PmxOriginalStyleAdapter.Fr
     PmxOriginalOutlineAdapter.FromRestPose(model), new(Vector4.One, Matrix4x4.Identity, new(0, 0, -10), 30, 1),
     materials: PmxOriginalFrameAdapter.FromMaterials(model));
 
-static PmxModel Triangle(string texture) => new()
+static PmxModel Triangle(string texture, string name = "actor") => new()
 {
     Header = new() { Version = 2, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 0,
         VertexIndexSize = 1, TextureIndexSize = 1, MaterialIndexSize = 1, BoneIndexSize = 1, MorphIndexSize = 1, RigidBodyIndexSize = 1 },
-    Name = "actor", EnglishName = "", Comment = "", EnglishComment = "",
+    Name = name, EnglishName = "", Comment = "", EnglishComment = "",
     Vertices = new[] { Vector3.Zero, Vector3.UnitX, Vector3.UnitY }.Select(p => new PmxVertex
     {
         Position = p, Normal = Vector3.UnitZ, Uv = Vector2.Zero, AdditionalUvs = [], WeightType = PmxVertexWeightType.Bdef1,

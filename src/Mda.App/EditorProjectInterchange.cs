@@ -64,13 +64,10 @@ public static class EditorProjectInterchange
         var issues = new List<string>();
         if (source.Models.Count == 0) issues.Add(EditorLocalization.Text("此 PMM 没有模型；当前工程宿主需要至少一个模型。"));
         if (source.Version != 2) issues.Add(EditorLocalization.Text("PMM 0001 尚不能完整接入正式工程的控制与保存边界。请先在原工具另存为 PMM 0002。"));
-        int ordinaryAccessories = source.Accessories.Count(accessory => !IsMmeHelper(accessory));
+        int ordinaryAccessories = plan.OrdinaryAccessoryCount;
         if (ordinaryAccessories != 0)
             issues.Add(EditorLocalization.Format("Mda.Text.PmmOrdinaryAccessoriesUnsupported", ordinaryAccessories));
-        if (source.Settings.VideoOffsetX != 0 || source.Settings.VideoOffsetY != 0
-            || source.Settings.VideoScale is not (0 or 1)
-            || source.Settings.ImageOffsetX != 0 || source.Settings.ImageOffsetY != 0
-            || source.Settings.ImageScale is not (0 or 1))
+        if (plan.HasBackgroundTransform)
             issues.Add(EditorLocalization.Text("此 PMM 含背景视频或图片的位移／缩放；正式工程尚不能完整表示这些媒体布局。"));
         return issues.AsReadOnly();
     }
@@ -80,7 +77,7 @@ public static class EditorProjectInterchange
     {
         ArgumentNullException.ThrowIfNull(plan);
         var notices = new List<string>();
-        int helpers = plan.Document.Accessories.Count(IsMmeHelper);
+        int helpers = plan.Document.Accessories.Count - plan.OrdinaryAccessoryCount;
         if (helpers != 0)
             notices.Add(EditorLocalization.Format("Mda.Text.PmmMmeNotice", helpers));
         notices.AddRange(InspectPmmUnregisteredOutsideParentNotices(plan));
@@ -131,17 +128,6 @@ public static class EditorProjectInterchange
         if (source.Models.Count == 0) issues.Add(EditorLocalization.Text("此 PMM 没有模型；当前工程宿主需要至少一个模型。"));
         if (source.Version != 2) issues.Add(EditorLocalization.Text("PMM 0001 尚不能完整接入正式工程的控制与保存边界。请先在原工具另存为 PMM 0002。"));
         return issues.AsReadOnly();
-    }
-
-    // Exact, established helper package/file pairs only. A generic .x mesh or an arbitrary file
-    // with a nearby effect is not evidence that its visible geometry can be omitted.
-    private static bool IsMmeHelper(PmmAccessory accessory)
-    {
-        string reference = accessory.Path.Value.Replace('\\', '/').TrimEnd('/');
-        string[] pairs = ["ExcellentShadow2/ExcellentShadow.x", "SvSSAO/SvSSAO.x", "Diffusion7/Diffusion.x",
-            "LightBloom/LightBloom.x", "AutoLuminous4/AutoLuminous.x"];
-        return pairs.Any(pair => reference.Equals(pair, StringComparison.OrdinalIgnoreCase)
-            || reference.EndsWith("/" + pair, StringComparison.OrdinalIgnoreCase));
     }
 
     public static EditorPmmCandidate CreatePmmCandidate(PmmProjectImportPlan plan,

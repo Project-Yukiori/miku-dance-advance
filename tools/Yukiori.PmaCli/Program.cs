@@ -53,12 +53,21 @@ internal static class Program
                     }
                     string? physics = import ? Take("--physics") : null;
                     string? style = import ? Take("--style") : null;
+                    var headers = new Dictionary<int, string>();
+                    while (import && Take("--model-header") is { } pair)
+                    {
+                        int separator = pair.IndexOf('=');
+                        if (separator < 1 || !byte.TryParse(pair.AsSpan(0, separator), System.Globalization.NumberStyles.None,
+                            System.Globalization.CultureInfo.InvariantCulture, out byte index)
+                            || string.IsNullOrWhiteSpace(pair[(separator + 1)..]) || !headers.TryAdd(index, pair[(separator + 1)..]))
+                            return Usage();
+                    }
                     if (options.Count != 0 || import && (physics is null || style is null)) return Usage();
                     string destination = Path.GetFullPath(args[2]);
                     if (!Path.GetExtension(destination).Equals(".pma", StringComparison.OrdinalIgnoreCase))
                         return Usage();
                     if (Path.Exists(destination)) throw new IOException("Destination already exists.");
-                    using (var project = import ? Pmm.Import(path, physics!, style!) : Recipe.Build(path))
+                    using (var project = import ? Pmm.Import(path, physics!, style!, headers) : Recipe.Build(path))
                         Console.WriteLine(Save(project, destination, allow, verify));
                     return 0;
                 default: return Usage();
@@ -76,7 +85,7 @@ internal static class Program
     private static int Usage()
     {
         Console.Error.WriteLine("inspect-pmx MODEL | inspect PACKAGE | validate PACKAGE | " +
-            "pack RECIPE NEW.pma | import-pmm PROJECT NEW.pma --physics Bullet|BepuMmd|Bepu --style ID " +
+            "pack RECIPE NEW.pma | import-pmm PROJECT NEW.pma --physics Bullet|BepuMmd|Bepu --style ID [--model-header INDEX=NAME] " +
             "(pack/import-pmm: [--verify] [--allow-missing-dependencies])");
         return 2;
     }

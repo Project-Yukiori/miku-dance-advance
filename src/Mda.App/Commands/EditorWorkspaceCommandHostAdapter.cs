@@ -247,7 +247,7 @@ public sealed class EditorWorkspaceCommandHostAdapter : ICommandHostAdapter
             else if (overwrite)
             {
                 var approved = Approval().RequireOverwriteApproval();
-                if (_workspace.NeedsUpgradeCopy || StringComparer.OrdinalIgnoreCase.Equals(path, _workspace.ProjectPath))
+                if (_workspace.NeedsUpgradeCopy || _workspace.IsCurrentProjectPath(path))
                 {
                     // An approval cannot supersede the loaded file's older baseline or allow
                     // replacement on upgrade. Check both, retaining the original publication guard.

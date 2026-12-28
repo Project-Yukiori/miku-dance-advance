@@ -84,6 +84,18 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         return Target(id, prior, new { challengeId, token });
     }
 
+    [Fact]
+    public void SaveAsUsesPlatformPathIdentityForTheLoadedBaseline()
+    {
+        using var files = new Fixture();
+        using var editor = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
+        editor.Open(Legacy(files, false), Token);
+        editor.Save(files.Path("active.pma"), Token);
+        Assert.True(editor.IsCurrentProjectPath(files.Path("active.pma")));
+        Assert.Equal(OperatingSystem.IsWindows(), editor.IsCurrentProjectPath(files.Path("Active.pma")));
+        Assert.False(editor.IsCurrentProjectPath(files.Path("other.pma")));
+    }
+
     [Theory]
     [InlineData("before")]
     [InlineData("appear")]

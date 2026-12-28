@@ -7,6 +7,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using Mda.App;
 using Mda.Integration.Tests.Support;
 using Xunit;
 
@@ -21,6 +22,99 @@ public sealed class SceneTextureLoaderTests : IDisposable
             ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "texture-test-inputs"));
         directory = Path.Combine(cache, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedFilesChargeOnceAndDistinctFilesRequireTheirOwnPixels(bool prefetch)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var bytes = EditorClassicToonPackageTests.Bitmap();
+        foreach (string name in new[] { "a.bmp", "b.bmp" })
+            File.WriteAllBytes(Path.Combine(directory, name), bytes);
+
+        foreach (long limit in new[] { 8L, 7L })
+        {
+            using var scope = EditorAssetPrefetch.Begin(1, limit);
+            if (prefetch)
+                scope.Textures.Prefetch(Path.Combine(directory, "a.bmp"), "a.bmp",
+                    ct => EditorTextureLoader.Load(directory, "a.bmp", ct, scope.Batch.Budget), token);
+            var first = EditorAssetPrefetch.LoadTexture(directory, "a.bmp", token);
+            Assert.NotNull(first);
+            Assert.Same(first, EditorAssetPrefetch.LoadTexture(directory, "a.bmp", token));
+            Assert.Equal("112233FF", Convert.ToHexString(first.Rgba));
+            if (limit == 8)
+                Assert.NotSame(first, Assert.IsType<Yukiori.Core.SceneTexture>(EditorAssetPrefetch.LoadTexture(directory, "b.bmp", token)));
+            else
+                Assert.Throws<InvalidDataException>(() => EditorAssetPrefetch.LoadTexture(directory, "b.bmp", token));
+            Assert.Equal(2, scope.Textures.DecodeCount);
+        }
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(directory, "a.bmp")));
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(directory, "b.bmp")));
+    }
+
+    [Theory]
+    [InlineData("one.tga")]
+    [InlineData("one.dds")]
+    [InlineData("one.sph")]
+    public void PfimPixelsAreReservedBeforeDecodeAndKeptOnSuccess(string name)
+    {
+        byte[] data = name.EndsWith(".tga", StringComparison.Ordinal)
+            ? [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 0x33, 0x22, 0x11]
+            : DdsPixel();
+        var token = TestContext.Current.CancellationToken;
+        var budget = new EditorTextureBudget(4);
+        Assert.Throws<InvalidDataException>(() => EditorTextureLoader.Decode(new MemoryStream(data), name, token, new(3)));
+        var image = EditorTextureLoader.Decode(new MemoryStream(data), name, token, budget);
+        Assert.Equal("112233FF", Convert.ToHexString(image.Rgba));
+        Assert.Throws<InvalidDataException>(() => EditorTextureLoader.Decode(new MemoryStream(data), name, token, budget));
+
+        static byte[] DdsPixel()
+        {
+            var bytes = new byte[132];
+            void Put(int offset, int value) => BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(offset), value);
+            "DDS "u8.CopyTo(bytes);
+            Put(4, 124); Put(8, 0x100f); Put(12, 1); Put(16, 1); Put(20, 4);
+            Put(76, 32); Put(80, 0x41); Put(88, 32);
+            Put(92, 0xff0000); Put(96, 0xff00); Put(100, 0xff); Put(104, unchecked((int)0xff000000));
+            Put(108, 0x1000); Put(128, unchecked((int)0xff112233));
+            return bytes;
+        }
+    }
+
+    [Fact]
+    public async Task InFlightPixelsCountAgainstConcurrentDecodesAndReturnOnFailureOrCancellation()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var bytes = EditorClassicToonPackageTests.Bitmap();
+        var budget = new EditorTextureBudget(4);
+        using (var pending = new EditorTextureBudget.Reservation(budget))
+        {
+            pending.Reserve(1, 1);
+            await Task.Run(() => Assert.Throws<InvalidDataException>(() =>
+                EditorTextureLoader.Decode(new MemoryStream(bytes), "a.bmp", token, budget)), token);
+        }
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            EditorTextureLoader.Decode(new MemoryStream(bytes), "a.bmp", cancelled.Token, budget));
+        Assert.Throws<InvalidDataException>(() =>
+            EditorTextureLoader.Decode(new MemoryStream(bytes[..^3]), "short.bmp", token, budget));
+        Assert.Equal("112233FF", Convert.ToHexString(EditorTextureLoader.Decode(new MemoryStream(bytes), "a.bmp", token, budget).Rgba));
+    }
+
+    [Fact]
+    public void ModelTextureLimitRoundTripsIndependentlyOfModelFileLimit()
+    {
+        var path = Path.Combine(directory, "settings.json");
+        var preferences = new EditorPreferences { ModelTextureMaxBytes = 7, PmxMaxBytes = 123 };
+        preferences.Save(path);
+        var saved = EditorPreferences.Load(out var diagnostic, path);
+        Assert.Null(diagnostic);
+        Assert.Equal(7, saved.ModelTextureMaxBytes);
+        Assert.Equal(123, saved.PmxMaxBytes);
+        Assert.Throws<ArgumentException>(() => (preferences with { ModelTextureMaxBytes = 0 }).Validate());
     }
 
     [Fact]

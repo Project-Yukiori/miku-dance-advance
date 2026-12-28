@@ -29,6 +29,21 @@ class Abi(C.Structure):
                 ('supportedFeatures', C.c_uint64), ('reserved', C.c_uint32 * 2)]
 
 
+# Independent ABI expectations. The two pinned UV workers predate the current host.
+# Current features occupy bits 0..14 except standalone MME and EMM (bits 5 and 6).
+CURRENT_FEATURES = 0x7F9F
+SURFACE_FEATURES = 1
+UV_FEATURES = 3
+
+
+def check_query(info, expected_features):
+    actual = (info.size, info.version, info.abiVersion, info.pointerBits, info.maxWidth,
+              info.maxHeight, info.supportedFeatures, tuple(info.reserved))
+    expected = (40, VERSION, 1, 64, 4096, 4096, expected_features, (0, 0))
+    if actual != expected:
+        raise AssertionError(f'Unexpected D3D9 ABI query: {actual!r}, expected {expected!r}')
+
+
 class Create(C.Structure):
     _fields_ = [('size', C.c_uint32), ('version', C.c_uint32),
                 ('width', C.c_uint32), ('height', C.c_uint32),

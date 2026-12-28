@@ -68,8 +68,8 @@ class Run:
     def query(self):
         info = abi.init(abi.Abi)
         self.call('query', 'QueryAbi', C.byref(info))
-        assert (info.abiVersion, info.pointerBits, info.maxWidth, info.maxHeight,
-                info.supportedFeatures) == (1, 64, 4096, 4096, 1)
+        expected = abi.SURFACE_FEATURES if self.args.surface_only else abi.CURRENT_FEATURES
+        abi.check_query(info, expected)
         self.report['abi'] = fields(info)
         for label, changes in [('query-version', dict(version=99)), ('query-size', dict(size=4))]:
             bad = abi.init(abi.Abi, **changes)
@@ -315,6 +315,8 @@ class Run:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--surface-only', action='store_true',
+                        help='require the historical surface-only ABI instead of the current host')
     parser.add_argument('--dll', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path, help='new directory; existing paths are refused')
     parser.add_argument('--reference-exe', type=Path, help='optional independent --surface-auto probe executable')

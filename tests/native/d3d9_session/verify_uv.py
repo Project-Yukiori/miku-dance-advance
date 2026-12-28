@@ -409,8 +409,7 @@ class Worker:
         self.lib = abi.load(dll)
         query = abi.init(abi.Abi)
         self.call('query', 'QueryAbi', C.byref(query))
-        assert (query.abiVersion, query.pointerBits, query.maxWidth, query.maxHeight,
-                query.supportedFeatures) == (1, 64, 4096, 4096, 3 if self.args.worker == 'new' else 1)
+        abi.check_query(query, abi.UV_FEATURES if self.args.worker == 'new' else abi.SURFACE_FEATURES)
         self.report['supportedFeatures'] = query.supportedFeatures
         self.create('create-first-session')
         selected = [row for row in manifest['fixtures']

@@ -283,3 +283,39 @@ if (!(Select-String -LiteralPath "$work\relocate-conflict.log" -SimpleMatch 'MDA
 }
 Assert-InstalledState
 Write-Output 'PASS relocation-association-rollback'
+
+# With no relocation the same conflict is optional. Uninstall only the
+# current runner fixture, never either of the displaced copies.
+$repairArgs = @($argsList | Where-Object { $_ -notmatch '^/(LOG|SAVEINF)=' })
+$repairArgs += "/LOG=`"$work\repair-conflict.log`""
+$repair = Start-Process -FilePath $Installer -ArgumentList $repairArgs -WindowStyle Hidden -Wait -PassThru
+if ($repair.ExitCode -ne 0) { throw "同址关联冲突阻止修复：$($repair.ExitCode)" }
+Assert-InstalledState
+if ([Microsoft.Win32.Registry]::GetValue($iconKey, '', '') -cne $foreignIcon) { throw '修复覆盖了外来图标' }
+# A different handler can take over an individual command after repair.
+$pmmCommand = "$classes\MDA.MmdProject\shell\open\command"
+[Microsoft.Win32.Registry]::SetValue($pmmCommand, '', $otherCommand)
+$uninstaller = Join-Path $app 'unins000.exe'
+if ([Microsoft.Win32.Registry]::GetValue($uninstall, 'UninstallString', '') -ne ('"{0}"' -f $uninstaller) -or
+    ([IO.File]::GetAttributes($uninstaller) -band [IO.FileAttributes]::ReparsePoint)) {
+    throw '未能确认本次测试安装的卸载器'
+}
+$remove = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/KEEPUSERDATA=yes' -WindowStyle Hidden -Wait -PassThru
+if ($remove.ExitCode -ne 0 -or [IO.File]::Exists($editor) -or [IO.File]::Exists($programLink)) {
+    throw "卸载后仍有受管入口或快捷方式：$($remove.ExitCode)"
+}
+foreach ($key in 'MDA.AdvanceProject','MDA.ClassicProject','Applications\Mda.App.exe') {
+    if ([Microsoft.Win32.Registry]::GetValue("$classes\$key\shell\open\command", '', '')) {
+        throw "卸载后仍有打开命令：$key"
+    }
+}
+if ([Microsoft.Win32.Registry]::GetValue("$classes\.pma", '', '') -eq 'MDA.AdvanceProject' -or
+    [Microsoft.Win32.Registry]::GetValue("$classes\.pmc", '', '') -eq 'MDA.ClassicProject' -or
+    [Microsoft.Win32.Registry]::GetValue($iconKey, '', '') -cne $foreignIcon -or
+    [Microsoft.Win32.Registry]::GetValue("$classes\.pmm", '', '') -ne 'MDA.Test.OtherHandler' -or
+    [Microsoft.Win32.Registry]::GetValue($pmmCommand, '', '') -cne $otherCommand -or
+    (Get-TreeProof $dataRoot) -cne $dataProof -or
+    [IO.File]::ReadAllText((Join-Path $preserved[0].FullName "$notice.bak")) -cne 'custom notice') {
+    throw '卸载后关联、外来图标、个人文件或许可备份不符'
+}
+Write-Output 'PASS uninstall-after-association-conflict'

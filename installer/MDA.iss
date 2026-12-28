@@ -1259,8 +1259,6 @@ begin
     if WizardIsTaskSelected('desktopicon') then CheckInstallLink('{autodesktop}\MDA.lnk', True, SkipDesktop);
     CheckAssociations;
     if not SkipAssociations then ReconcileShell(ApplyShell);
-    WriteSetupValue(UninstallKey, 'MdaSkipGroup', IntToStr(Ord(SkipGroup)));
-    WriteSetupValue(UninstallKey, 'MdaSkipAssociations', IntToStr(Ord(SkipAssociations)));
     if WizardIsTaskSelected('desktopicon') and not SkipDesktop then
       WriteSetupValue(UninstallKey, 'MdaDesktopTarget', ExpandConstant('{app}\Mda.App.exe'))
     else
@@ -1468,15 +1466,15 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  DesktopTarget, Skipped: String;
+  DesktopTarget: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
+    { A skipped repair may leave working commands from an earlier install.
+      Recheck each command, value and link against the current editor. }
     AllowCurrent := True;
-    if RegQueryStringValue(HKCU, UninstallKey, 'MdaSkipAssociations', Skipped) and
-      (Skipped = '0') then ReconcileShell(RemoveShell);
-    if RegQueryStringValue(HKCU, UninstallKey, 'MdaSkipGroup', Skipped) and
-      (Skipped = '0') then RemoveLink(ExpandConstant('{group}\MDA.lnk'));
+    ReconcileShell(RemoveShell);
+    RemoveLink(ExpandConstant('{group}\MDA.lnk'));
     if RegQueryStringValue(HKCU, UninstallKey, 'MdaDesktopTarget', DesktopTarget) and
       EditorPathMatches(DesktopTarget) then RemoveLink(ExpandConstant('{autodesktop}\MDA.lnk'));
   end;

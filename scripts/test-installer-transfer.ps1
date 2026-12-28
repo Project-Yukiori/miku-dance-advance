@@ -598,10 +598,21 @@ Test-Case shellContract {
         "if Mode = CheckRetiring then",
         "CheckRetiringCommand(Key);",
         "if not SkipAssociations then ReconcileShell(ApplyShell)",
-        "RegQueryStringValue(HKCU, UninstallKey, 'MdaSkipAssociations', Skipped)",
-        "RegQueryStringValue(HKCU, UninstallKey, 'MdaSkipGroup', Skipped)",
+        "else if Owned and (Mode <> CheckShell) then",
+        "RemoveMatching(Key + '\DefaultIcon', '', IconValue(Exe));",
+        "RemoveMatching(Key + OpenVerb, '', OpenCommand(Exe));",
+        "if ManagedCommand(AppKey, Exe) then",
+        "if OwnedLink(Path, False) and not DeleteFile(Path) then",
         "if not TransferComplete then Result := 1;"
     )) { Assert-That ($iss.Contains($rule)) $rule }
+}
+
+Test-Case uninstallAfterConflict {
+    $iss = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../installer/MDA.iss'))
+    $remove = $iss.Substring($iss.IndexOf('procedure CurUninstallStepChanged'))
+    Assert-That ($iss -notmatch 'MdaSkip(Associations|Group)') 'installation conflict suppressed uninstall'
+    Assert-That ($remove -match 'AllowCurrent := True;\s+ReconcileShell\(RemoveShell\);\s+RemoveLink\(ExpandConstant\(''\{group\}\\MDA\.lnk''\)\);') 'live shell cleanup'
+    Assert-That ($remove.Contains("EditorPathMatches(DesktopTarget) then RemoveLink(ExpandConstant('{autodesktop}\MDA.lnk'))")) 'desktop ownership'
 }
 
 Test-Case setupDiagnostics {

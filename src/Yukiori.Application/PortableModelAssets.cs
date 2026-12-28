@@ -72,9 +72,11 @@ internal static class PortableModelAssets
         private readonly List<string> skipped = [];
         /// <summary>Texture references left empty in the packaged copies (see PrepareBundle).</summary>
         internal IReadOnlyList<string> Skipped => skipped;
-        internal void Skip(string model, string reference, string reason)
+        internal Dictionary<(string Model, string Reference), string> SkippedTextures { get; } = [];
+        internal void Skip(string model, string reference, string reason, bool outside = true)
         {
             string line = $"Model '{Path.GetFileName(model)}': texture '{reference}' not packaged ({reason}); it stays missing.";
+            SkippedTextures[(model, reference)] = outside ? "outside-model" : "missing";
             if (!skipped.Contains(line)) skipped.Add(line);
             System.Diagnostics.Trace.TraceWarning(line);
         }
@@ -175,7 +177,7 @@ internal static class PortableModelAssets
             {
                 if (capture.LeaveMissingDependenciesEmpty)
                 {
-                    capture.Skip(path, reference, "the file is missing or cannot be read");
+                    capture.Skip(path, reference, "the file is missing or cannot be read", outside: false);
                     return "";
                 }
                 throw new IOException($"Cannot copy dependency '{reference}' for model '{path}'.",

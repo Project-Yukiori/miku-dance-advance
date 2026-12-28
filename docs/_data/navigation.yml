@@ -26,6 +26,8 @@
   items:
     - title: 用 Yukiori 接入第一个角色
       url: /development/first-character.html
+    - title: PMA 命令行工具
+      url: /development/pma-cli.html
     - title: C# 无界面批处理
       url: /development/command-batch.html
     - title: 在命令宿主中接入 MCP

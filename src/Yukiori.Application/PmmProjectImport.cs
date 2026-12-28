@@ -88,6 +88,65 @@ public sealed class PmmProjectImportPlan
 /// <summary>Loads read-only model assets and embedded motion without mutating an active project.</summary>
 public static class PmmProjectImport
 {
+    public static VmdMotion SceneMotionFromPmm(PmmDocument document, Func<string, string>? localize = null)
+    {
+        localize ??= static text => text;
+        ArgumentNullException.ThrowIfNull(document);
+        byte[] CameraCurve(IReadOnlyList<byte> raw)
+        {
+            if (raw.Count != 24) throw new InvalidDataException(localize("PMM 相机插值需要 24 字节。"));
+            var result = raw.ToArray();
+            // Inverse of PmmSceneMotionExporter.CameraInterpolation: PMM x1,y1,x2,y2 -> VMD x1,x2,y1,y2.
+            for (int index = 0; index < result.Length; index += 4)
+                (result[index + 1], result[index + 2]) = (result[index + 2], result[index + 1]);
+            return result;
+        }
+        return new()
+        {
+            ModelName = "カメラ・照明",
+            CameraKeyframes = new[] { document.Camera.InitialKeyframe }.Concat(document.Camera.Keyframes).Select(key => new VmdCameraKeyframe
+            {
+                Frame = checked((uint)key.Frame), Distance = key.Distance, Interest = key.LookAt,
+                Rotation = key.Angle, ViewAngle = checked((uint)key.Fov), Perspective = key.Perspective,
+                Interpolation = CameraCurve(key.Interpolation)
+            }).ToArray(),
+            LightKeyframes = new[] { document.Light.InitialKeyframe }.Concat(document.Light.Keyframes).Select(key => new VmdLightKeyframe
+            { Frame = checked((uint)key.Frame), Color = key.Color, Direction = key.Direction }).ToArray(),
+            SelfShadowKeyframes = new[] { document.SelfShadow.InitialKeyframe }.Concat(document.SelfShadow.Keyframes).Select(key => new VmdSelfShadowKeyframe
+            { Frame = checked((uint)key.Frame), Mode = key.Mode, Distance = key.Distance }).ToArray()
+        };
+    }
+
+    public static ProjectSettings SettingsFromPmm(PmmProjectImportPlan plan, Func<string, string>? localize = null)
+    {
+        localize ??= static text => text;
+        float fps = plan.Document.Settings.PreferredFps;
+        if (!float.IsFinite(fps) || fps <= 0) throw new InvalidDataException(localize("PMM 的输出帧率必须大于 0。"));
+        // Decimal UI timing uses the same rational conversion as the output settings editor.
+        decimal rate = (decimal)fps;
+        int denominator = 1;
+        while (rate != decimal.Truncate(rate) && denominator <= 100_000_000)
+        { rate *= 10; denominator *= 10; }
+        if (rate > int.MaxValue || rate != decimal.Truncate(rate))
+            throw new NotSupportedException(localize("PMM 的帧率超出当前精确输出计时范围。"));
+        int numerator = checked((int)rate);
+        int a = numerator, b = denominator;
+        while (b != 0) (a, b) = (b, a % b);
+        var gravity = plan.EffectivePhysics.Gravity;
+        bool black = plan.Document.Settings.BlackBackgroundEnabled;
+        return new()
+        {
+            Width = plan.OutputWidth, Height = plan.OutputHeight, FpsNumerator = numerator / a, FpsDenominator = denominator / a,
+            BackgroundRed = black ? 0 : 1, BackgroundGreen = black ? 0 : 1, BackgroundBlue = black ? 0 : 1,
+            GroundShadowEnabled = plan.Document.Settings.GroundShadowShown,
+            Physics = new()
+            {
+                Backend = ProjectPhysicsBackend.Bullet, GroundEnabled = plan.EffectivePhysics.GroundEnabled,
+                GravityX = gravity.X, GravityY = gravity.Y, GravityZ = gravity.Z
+            }
+        };
+    }
+
     public static PmmProjectImportPlan Prepare(PmmDocument document, string projectPath, PmmImportOptions? options = null, CancellationToken cancellationToken = default)
         => PrepareWithModelLoader(document, projectPath, options, null, cancellationToken);
 

@@ -1,0 +1,19 @@
+﻿<!--
+  Copyright (c) 2026 luochen Yukitsune.
+  SPDX-License-Identifier: MPL-2.0
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yukiori.Formats/Yukiori.Formats.csproj" />
+    <ProjectReference Include="../../src/Yukiori.Application/Yukiori.Application.csproj" />
+    <ProjectReference Include="../../src/Yukiori.Physics.Runtime/Yukiori.Physics.Runtime.csproj" />
+  </ItemGroup>
+</Project>

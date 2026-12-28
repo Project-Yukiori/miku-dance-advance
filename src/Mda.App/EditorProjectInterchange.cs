@@ -282,12 +282,13 @@ public static class EditorProjectInterchange
             EditorClassicDocumentState? metadata = null;
             if (classicEngine is not null)
             {
+                var accessories = accessoryAssets?.Accessories ?? [];
                 var bindings = plan.Models.Select(model => new EmmObjectBinding(identities[model.Source.Index], true,
                         model.Path, model.Source.DrawOrderIndex))
-                    .Concat(accessoryAssets!.Accessories.Select(accessory => new EmmObjectBinding(accessory.ObjectId, false,
+                    .Concat(accessories.Select(accessory => new EmmObjectBinding(accessory.ObjectId, false,
                         accessory.Asset.Path, plan.Document.Accessories.Single(value => value.Index == accessory.Asset.Index).DrawOrderIndex))).ToArray();
                 var originalPaths = plan.Models.ToDictionary(model => identities[model.Source.Index], model => model.Source.Path.Value);
-                foreach (var accessory in accessoryAssets.Accessories)
+                foreach (var accessory in accessories)
                     originalPaths.Add(accessory.ObjectId,
                         plan.Document.Accessories.Single(value => value.Index == accessory.Asset.Index).Path.Value);
                 ReadOnlyMemory<byte> source = emmBytes ?? "[Info]\nVersion=3\n[Object]\n[Effect]\nDefault=none\n"u8.ToArray();
@@ -323,7 +324,7 @@ public static class EditorProjectInterchange
         return EmmImportPlan.RebindLiveObjects(retained, current);
     }
 
-    private static IClassicCompatAccessoryAssets PrepareClassicAccessories(PmmProjectImportPlan plan,
+    private static IClassicCompatAccessoryAssets? PrepareClassicAccessories(PmmProjectImportPlan plan,
         IClassicCompatRuntimeFactory compatFactory,
         PmmImportOptions? importOptions, XTextReadOptions? readOptions, CancellationToken token)
     {
@@ -331,6 +332,7 @@ public static class EditorProjectInterchange
         readOptions ??= new();
         if (readOptions.MaxInputBytes is < 16 or > 256 * 1024 * 1024)
             throw new ArgumentOutOfRangeException(nameof(readOptions));
+        if (plan.Document.Accessories.Count == 0) return null;
         var accessories = new List<SceneProjectAccessory>();
         foreach (var accessory in plan.Document.Accessories.OrderBy(value => value.DrawOrderIndex))
         {

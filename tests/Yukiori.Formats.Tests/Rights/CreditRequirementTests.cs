@@ -53,6 +53,10 @@ public sealed class CreditRequirementTests
     [InlineData("accredit required / must creditable / credit optional_2", Unknown)]
     [InlineData("あcredit required / must credit\u0301", Unknown)]
     public void ReportsOriginalTermsAndExportReminders(
+        string text, TermPolicyState expected, bool conflict = false, string? notation = null) =>
+        AssertCredit(text, expected, conflict, notation);
+
+    private static void AssertCredit(
         string text, TermPolicyState expected, bool conflict = false, string? notation = null)
     {
         var record = RightsRuleAnalyzer.Analyze(new RightsAnalysisInput(
@@ -74,7 +78,8 @@ public sealed class CreditRequirementTests
         }
         else if (expected != Unknown)
         {
-            Assert.Equal(text.Replace('\u2003', ' '), Assert.Single(record.SanitizedExcerpts));
+            var excerpt = text.Replace('\u2003', ' ').Replace('\u00a0', ' ').Replace('\u202f', ' ');
+            Assert.Equal(excerpt, Assert.Single(record.SanitizedExcerpts));
         }
         foreach (var (language, label) in new[]
         {
@@ -105,6 +110,26 @@ public sealed class CreditRequirementTests
         Assert.Contains("无需署名 [REDACTED_PATH]", record.SanitizedExcerpts);
         Assert.Contains("需署名 [REDACTED_PATH]", record.SanitizedExcerpts);
         Assert.DoesNotContain("example.invalid", RightsExportFormatter.ExportCredits([record]).Content);
+    }
+
+    [Theory]
+    [InlineData("Attribution required", "Credit optional")]
+    [InlineData("Attribution is required", "Credit optional")]
+    [InlineData("Credit notation is required", "Credit optional")]
+    [InlineData("Credit notation is required", "No credit notation required")]
+    [InlineData("Credit required", "No attribution required")]
+    [InlineData("Credit required", "No attribution is required")]
+    [InlineData("Credit required", "Attribution is not required")]
+    [InlineData("Credit required", "No\u00a0credit required")]
+    [InlineData("Attribution is required", "NO\u202fATTRIBUTION IS REQUIRED")]
+    [InlineData("クレジット表記必須", "クレジット表記必須ではありません")]
+    [InlineData("作者名の記載必須", "作者名の記載必須ではない")]
+    public void RecognizesWholeClausesInIsolationAndBothOrders(string required, string optional)
+    {
+        AssertCredit(required, Conditional);
+        AssertCredit(optional, Allowed);
+        AssertCredit($"{required}. {optional}.", Conditional, true);
+        AssertCredit($"{optional}. {required}.", Conditional, true);
     }
 
     [Theory]

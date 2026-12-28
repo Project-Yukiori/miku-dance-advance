@@ -30,8 +30,8 @@ internal static class CreditClauseMatcher
                 '必' when tail.StartsWith("必須署名") || tail.StartsWith("必须署名") => TermPolicyState.Conditional,
                 '借' when tail.StartsWith("借物表必写") => TermPolicyState.Conditional,
                 '请' when tail.StartsWith("请标注作者") => TermPolicyState.Conditional,
-                '作' when tail.StartsWith("作者名記載必須") || tail.StartsWith("作者名の記載必須")
-                    => TermPolicyState.Conditional,
+                '作' when tail.StartsWith("作者名記載") => JapaneseRequirement(tail["作者名記載".Length..]),
+                '作' when tail.StartsWith("作者名の記載") => JapaneseRequirement(tail["作者名の記載".Length..]),
                 'ク' when tail.StartsWith("クレジット") => Japanese(tail["クレジット".Length..]),
                 'c' or 'C' or 'm' or 'M' or 'a' or 'A' when i == 0 || !IsWord(text[i - 1])
                     => English(text[..i], tail),
@@ -49,34 +49,55 @@ internal static class CreditClauseMatcher
         if (suffix.StartsWith("不要") || suffix.StartsWith("任意") || suffix.StartsWith("表記任意"))
             return TermPolicyState.Allowed;
         if (suffix.StartsWith("記載") || suffix.StartsWith("表記")) suffix = suffix[2..];
+        return JapaneseRequirement(suffix);
+    }
+
+    private static TermPolicyState JapaneseRequirement(ReadOnlySpan<char> suffix)
+    {
         if (!suffix.StartsWith("必須")) return TermPolicyState.Unknown;
-        return suffix.StartsWith("必須ではない") ? TermPolicyState.Allowed : TermPolicyState.Conditional;
+        return suffix.StartsWith("必須ではない") || suffix.StartsWith("必須ではありません")
+            ? TermPolicyState.Allowed : TermPolicyState.Conditional;
     }
 
     private static TermPolicyState English(ReadOnlySpan<char> before, ReadOnlySpan<char> tail)
     {
         const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
-        if (Phrase(tail, "must", "credit") || Phrase(tail, "attribution", "required"))
-            return TermPolicyState.Conditional;
-        if (!tail.StartsWith("credit", comparison)) return TermPolicyState.Unknown;
+        if (Phrase(tail, "must", "credit")) return TermPolicyState.Conditional;
 
-        var suffix = tail["credit".Length..].TrimStart();
-        if (suffix.StartsWith("notation", comparison)) suffix = suffix["notation".Length..].TrimStart();
-        else if (suffix.Length < tail.Length - "credit".Length && Phrase(suffix, "is", "required"))
-            suffix = suffix["is".Length..].TrimStart();
-        else
+        // Preserve compact credit cues, but require a separator after attribution.
+        ReadOnlySpan<char> rest;
+        if (tail.StartsWith("credit", comparison))
         {
-            var option = suffix.StartsWith("is", comparison) ? suffix[2..].TrimStart() : suffix;
-            if (EndsCue(option, "optional") || EndsCue(option, "unnecessary") || Phrase(option, "not", "required"))
-                return TermPolicyState.Allowed;
+            rest = tail["credit".Length..];
+            var qualifier = rest.TrimStart();
+            if (qualifier.StartsWith("notation", comparison)) rest = qualifier["notation".Length..];
         }
+        else if (tail.StartsWith("attribution", comparison))
+        {
+            rest = tail["attribution".Length..];
+            if (rest.IsEmpty || !char.IsWhiteSpace(rest[0])) return TermPolicyState.Unknown;
+        }
+        else return TermPolicyState.Unknown;
 
-        if (!EndsCue(suffix, "required")) return TermPolicyState.Unknown;
-        var prefix = before.TrimEnd(" \t");
-        if (prefix.Length < before.Length && prefix.EndsWith("no", comparison) &&
-            (prefix.Length == 2 || !IsWord(prefix[^3])))
-            return TermPolicyState.Allowed;
-        return TermPolicyState.Conditional;
+        var suffix = rest.TrimStart();
+        if (EndsCue(suffix, "required") || (suffix.Length < rest.Length && Phrase(suffix, "is", "required")))
+            return HasLeadingNo(before) ? TermPolicyState.Allowed : TermPolicyState.Conditional;
+
+        if (suffix.StartsWith("is", comparison)) suffix = suffix[2..].TrimStart();
+        return EndsCue(suffix, "optional") || EndsCue(suffix, "unnecessary") || Phrase(suffix, "not", "required")
+            ? TermPolicyState.Allowed : TermPolicyState.Unknown;
+    }
+
+    private static bool HasLeadingNo(ReadOnlySpan<char> before)
+    {
+        // Horizontal whitespace includes non-breaking spaces. Do not transfer
+        // a negation from the end of a preceding line to a separate clause.
+        int end = before.Length;
+        while (end > 0 &&
+            (before[end - 1] == '\t' || char.GetUnicodeCategory(before[end - 1]) == UnicodeCategory.SpaceSeparator))
+            end--;
+        return end < before.Length && before[..end].EndsWith("no", StringComparison.OrdinalIgnoreCase) &&
+            (end == 2 || !IsWord(before[end - 3]));
     }
 
     private static bool Phrase(ReadOnlySpan<char> text, string first, string last) =>

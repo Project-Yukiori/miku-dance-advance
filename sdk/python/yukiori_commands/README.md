@@ -23,8 +23,15 @@ Use absolute paths for `import_motion_vmd(object_id, path, ansi_code_page=932)`,
 `add_audio(path)`, `open_scene(path)` and `save_scene_as(path)`. Re-read the target after a document switch.
 IPC saves to a new PMA. Use a trusted MCP confirmation channel for upgrades, overwrites or discarding dirty work.
 Read `get_look()` and update with `set_look(default_style_id="star-rail", model_overrides={actor_id: "endfield"}, **target)`.
-Each bone key dictionary accepts a 64-element VMD `interpolation` array. For registered camera keys pass
-`interpolation` with 24 integers. Each value must be within 0–127.
+
+For VMD imports, `import_motion_vmd` uses `motion.import` and `import_camera_vmd` uses `camera.import`.
+Neither import requires `motion.write` or `camera.write`. To register keys directly, add the corresponding
+permission to `--scopes`.
+
+- `set_bone_keyframes` requires `motion.write`. Each bone key dictionary accepts a 64-element VMD `interpolation` array.
+- `set_camera` requires `camera.write`. To register a camera key, set `register_keyframe=True`. You can then pass 24 integers in `interpolation`.
+
+Each interpolation value must be within 0–127.
 
 For previews, add `export.preview` to the granted scopes and pass `--preview-output-root` with an existing
 absolute directory to the host. Call `client.preview_frames([12, 0, 12], 320, 180, "review", **target)`

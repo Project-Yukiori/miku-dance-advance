@@ -18,23 +18,21 @@ internal sealed class D3D12RayGiDenoiser(D3D12GpuRuntime runtime) : IDisposable
     private ID3D12PipelineState? pipeline;
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly struct Constants(RayGiUInt4 dimensions,Vector4 viewPixel)
+    private readonly struct Constants(RayGiUInt4 dimensions,Vector4 viewPixel,Vector4 eyeProjection)
     {
         public readonly RayGiUInt4 Dimensions=dimensions;
         public readonly Vector4 ViewPixel=viewPixel;
+        public readonly Vector4 EyeProjection=eyeProjection;
     }
 
     internal static bool IsEnabled(RayGiOptions options)
         =>options.Enabled&&options.Strength>0&&options.Denoiser is RayGiDenoiser.Spatial or RayGiDenoiser.TemporalSpatial;
 
-    // Double intermediates keep finite camera coordinates from overflowing the direction subtraction/length.
-    internal static Vector4 CameraGuide(SceneCamera camera,int height)
+    // Both passes use a unit forward vector and world units per pixel at unit view depth.
+    internal static (Vector4 ViewGuide,Vector4 EyeProjection) CameraGuides(SceneCamera camera,int height)
     {
-        double x=(double)camera.Target.X-camera.Eye.X,y=(double)camera.Target.Y-camera.Eye.Y,z=(double)camera.Target.Z-camera.Eye.Z;
-        double length=Math.Sqrt(x*x+y*y+z*z),pixel=(double)camera.OrthographicHeight/height;
-        if(height<=0||!double.IsFinite(length)||length<=0||!double.IsFinite(pixel)||pixel<=0||pixel>float.MaxValue)return default;
-        var guide=new Vector4((float)(x/length),(float)(y/length),(float)(z/length),(float)pixel);
-        return guide.W>0?guide:default;
+        if (camera.VerticalFovDegrees is <= 0 or >= 180) return default;
+        return D3D12RayGiHalfResPass.CameraGuides(camera,height);
     }
 
     /// <summary>Input and triangle table must be NonPixelShaderResource. Guides are contiguous position/normal SRVs
@@ -50,7 +48,9 @@ internal sealed class D3D12RayGiDenoiser(D3D12GpuRuntime runtime) : IDisposable
         var output=trackedOutput.Resource;
         var commands=context.Commands;
         commands.SetComputeRootSignature(root!);commands.SetPipelineState(pipeline!);
-        commands.SetComputeRootConstantBufferView(0,context.UploadConstants(new Constants(new((uint)width,(uint)height,(uint)triangleCount,(uint)materialCount),CameraGuide(camera,height))));
+        var (viewGuide,eyeProjection)=CameraGuides(camera,height);
+        commands.SetComputeRootConstantBufferView(0,context.UploadConstants(new Constants(
+            new((uint)width,(uint)height,(uint)triangleCount,(uint)materialCount),viewGuide,eyeProjection)));
         commands.SetComputeRootShaderResourceView(1,triangles.GPUVirtualAddress);
         commands.SetComputeRootShaderResourceView(2,input.GPUVirtualAddress);
         commands.SetComputeRootDescriptorTable(3,guides);

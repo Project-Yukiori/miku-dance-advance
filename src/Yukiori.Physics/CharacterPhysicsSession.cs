@@ -31,6 +31,7 @@ public sealed class CharacterPhysicsSession : IDisposable
     private Vector3? gravity;
     private bool disposed;
     private readonly List<ICharacterSoftBodyBinding> softBindings = [];
+    private bool requiresReset;
     public int LastStepCount { get; private set; }
     public double DiscardedSeconds { get; private set; }
     public string BackendName => backend.Name;
@@ -133,9 +134,17 @@ public sealed class CharacterPhysicsSession : IDisposable
         // Recreate the solver: no previous contact pairs, warm starts, impulses, velocity, or fractional step survive.
         backend.Initialize(definition, transforms);
         // Initialize is transactional in the owner; only retire the old borrowed views after it succeeds.
+        requiresReset = true;
         ReleaseSoftBindings();
         if (gravity is Vector3 acceleration) ((ICharacterGravityBackend)backend).SetGravity(acceleration);
         accumulator = 0; LastStepCount = 0; DiscardedSeconds = 0;
+        requiresReset = false;
+    }
+
+    private void RequireHealthy()
+    {
+        if (requiresReset)
+            throw new InvalidOperationException("Reset the physics session after a failed backend update.");
     }
 
     /// <summary>Changes acceleration without resetting elapsed time, contacts, poses or momentum.</summary>
@@ -166,6 +175,7 @@ public sealed class CharacterPhysicsSession : IDisposable
     // The source clock includes discarded ticks, the solver only executes LastStepCount.
     internal (int Requested, double Pending) BeginAdvance(double elapsedSeconds)
     {
+        RequireHealthy();
         double pending = accumulator;
         double available = pending + elapsedSeconds;
         int requested = CountFixedSteps(available);
@@ -179,6 +189,7 @@ public sealed class CharacterPhysicsSession : IDisposable
         ReadOnlySpan<CharacterBodyImpulse> impulses, Action? beforeStep, Matrix4x4[]? destination)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        RequireHealthy();
         ValidatePose(bones);
         if (step)
         {
@@ -242,18 +253,28 @@ public sealed class CharacterPhysicsSession : IDisposable
                     }
                 }
                 beforeStep?.Invoke();
-                if (targets.Length > 0)
-                    ApplyKinematicTargets(starts, targets, batchBuffer, (step + 1f) / stepCount);
-                if (!impulses.IsEmpty)
+                RequireHealthy();
+                try
                 {
-                    for (int j = 0; j < worldImpulses.Length; j++)
+                    if (targets.Length > 0)
+                        ApplyKinematicTargets(starts, targets, batchBuffer, (step + 1f) / stepCount);
+                    if (!impulses.IsEmpty)
                     {
-                        var impulse = worldImpulses[j];
-                        if (impulse.Linear != Vector3.Zero || impulse.Angular != Vector3.Zero)
-                            ((ICharacterImpulseBackend)backend).ApplyImpulse(impulse.BodyIndex, impulse.Linear, impulse.Angular);
+                        for (int j = 0; j < worldImpulses.Length; j++)
+                        {
+                            var impulse = worldImpulses[j];
+                            if (impulse.Linear != Vector3.Zero || impulse.Angular != Vector3.Zero)
+                                ((ICharacterImpulseBackend)backend).ApplyImpulse(impulse.BodyIndex, impulse.Linear, impulse.Angular);
+                        }
                     }
+                    backend.Step((float)FixedStepSeconds);
                 }
-                backend.Step((float)FixedStepSeconds);
+                catch
+                {
+                    // A partially applied target, impulse or solver step cannot be replayed safely.
+                    requiresReset = true;
+                    throw;
+                }
             }
         }
         finally

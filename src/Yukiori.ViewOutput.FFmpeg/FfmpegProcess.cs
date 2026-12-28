@@ -13,6 +13,12 @@ public sealed class FfmpegException(string message, string diagnostic, Exception
     : IOException(message + (diagnostic.Length == 0 ? "" : Environment.NewLine + diagnostic), innerException)
 {
     public string Diagnostic { get; } = diagnostic;
+
+    internal static void AddCleanupError(Exception error, Exception cleanupError)
+    {
+        var errors = error.Data["FfmpegCleanupErrors"] as List<Exception> ?? [];
+        errors.Add(cleanupError); error.Data["FfmpegCleanupErrors"] = errors;
+    }
 }
 
 internal sealed class FfmpegProcess : IAsyncDisposable

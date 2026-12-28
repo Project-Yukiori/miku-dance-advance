@@ -752,6 +752,8 @@ public sealed partial class EditorPreviewSettingsViewModel : INotifyPropertyChan
                 var report = ViewQualityCompatibility.Evaluate(quality);
                 if (!report.IsValid)
                     throw Error(report.Issues[0].LocalizationKey);
+                if (IsClassicEngine && !EditorRenderEngineOptions.SupportsClassicPreview(quality))
+                    throw Error("Mda.Text.Preview.ClassicNotice");
                 quality.Validate();
                 SetValidationMessage("");
             }

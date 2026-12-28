@@ -5,7 +5,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 struct Triangle { float4 P0; float4 P1; float4 P2; float4 N0U0; float4 N1U1; float4 N2U2; float4 V012; float4 SphereUv01; float4 SphereUv2; uint4 Meta; };
-cbuffer FilterConstants:register(b0) { uint4 Dimensions; float4 ViewPixel; };
+cbuffer FilterConstants:register(b0) { uint4 Dimensions; float4 ViewPixel; float4 EyeProjection; };
 StructuredBuffer<Triangle> Triangles:register(t0);
 StructuredBuffer<float4> Input:register(t1);
 Texture2D<float4> Position:register(t2);
@@ -55,7 +55,10 @@ void CSMain(uint3 thread:SV_DispatchThreadID) {
     if(!Guide(int2(thread.xy),p0,n0,g0,id0,t0)) return;
     float angle=abs(dot(g0,ViewPixel.xyz));
     if(!isfinite(angle)||angle<.2) return;
-    float footprint=ViewPixel.w/angle;
+    // Orthographic pixels have constant world size. Perspective uses axial depth, even off axis.
+    float depth=EyeProjection.w>0.5 ? dot(p0-EyeProjection.xyz,ViewPixel.xyz) : 1.0;
+    if(!isfinite(depth)||!(depth>0)) return;
+    float footprint=(ViewPixel.w*depth)/angle;
     if(!isfinite(footprint)||!(footprint>0)) return;
     float3 mean=center.rgb;float total=1;
     [loop] for(int y=-2;y<=2;y++) [loop] for(int x=-2;x<=2;x++) {

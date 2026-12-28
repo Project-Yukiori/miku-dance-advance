@@ -12,6 +12,7 @@
 #include <BulletSoftBody/btSoftRigidDynamicsWorld.h>
 #include "mmd_soft_plane_collision.h"
 #include "mmd_soft_attachment.h"
+#include "mmd_soft_input.h"
 #include <algorithm>
 #include <memory>
 #include <vector>
@@ -128,7 +129,11 @@ API int mmd_soft_add_collider(void* p,int shape,int group,int mask,const float* 
 // options: shape,flags,bend,clusters,aero,group,mask,V,P,D,C. values: mass,margin,config12,cluster6,stiffness3.
 API int mmd_soft_add(void* p,const float* points,int count,const int* triangles,int numIndices,const int* options,
  const float* values,const int* pins,int numPins,const int* anchors,int numAnchors){return guard([&]{
- auto& w=ctx(p);if(w.frozen)throw std::invalid_argument("Cannot change frozen topology");if(count<2||!points||!options||!values)throw std::invalid_argument("Soft description");
+ auto& w=ctx(p);if(w.frozen)throw std::invalid_argument("Cannot change frozen topology");
+ if(!options||!values)throw std::invalid_argument("Soft description");
+ mmd_soft::checkArrays(triangles,numIndices,pins,numPins,anchors,numAnchors);
+ mmd_soft::checkPoints(points,count,w.world->getWorldInfo().m_sparsesdf.voxelsz);
+ mmd_soft::checkMass(values[0]);
  std::vector<btVector3> vertices;for(int i=0;i<count;i++)vertices.push_back(vec(points+i*3));
  std::unique_ptr<btSoftBody> b;
  if(options[0]==0){if(numIndices<=0||numIndices%3)throw std::invalid_argument("Triangle count");
@@ -140,7 +145,12 @@ API int mmd_soft_add(void* p,const float* points,int count,const int* triangles,
  else if(options[0]==1){b.reset(new btSoftBody(&w.world->getWorldInfo(),count,vertices.data(),nullptr));
   for(int i=1;i<count;i++)b->appendLink(i-1,i);}
  else throw std::invalid_argument("Soft shape");
- b->setTotalMass(values[0]);b->getCollisionShape()->setMargin(values[1]);auto& c=b->m_cfg;
+ // Initially each node has unit mass. Mirror setTotalMass's float32 scaling,
+ // then check the actual inverse masses before authored pins intentionally zero them.
+ mmd_soft::checkMass((1.f/b->getTotalMass())*values[0]);
+ b->setTotalMass(values[0]);
+ for(int i=0;i<count;i++)mmd_soft::checkMass(b->m_nodes[i].m_im);
+ b->getCollisionShape()->setMargin(values[1]);auto& c=b->m_cfg;
  c.aeromodel=static_cast<btSoftBody::eAeroModel::_>(options[4]);
  c.kVCF=values[2];c.kDP=values[3];c.kDG=values[4];c.kLF=values[5];c.kPR=values[6];c.kVC=values[7];
  c.kDF=values[8];c.kMT=values[9];c.kCHR=values[10];c.kKHR=values[11];c.kSHR=values[12];c.kAHR=values[13];
@@ -171,14 +181,15 @@ API int mmd_soft_add_shared(void* p,const float* points,int count,int partCount,
  const int* triangles,int triangleCount,const int* options,const float* values,
  const int* pins,int pinCount,const int* anchors,int anchorCount){return guard([&]{
  auto& w=ctx(p);if(w.frozen)throw std::invalid_argument("Cannot change frozen topology");
- if(count<2||count>std::numeric_limits<int>::max()/3||partCount<2||partCount>std::numeric_limits<int>::max()/23||
-    !points||!nodeOffsets||!nodes||!triangleOffsets||!options||!values||nodeCount<0||triangleCount<0||
-    (triangleCount&&!triangles)||pinCount<0||(pinCount&&!pins)||anchorCount<0||
-    anchorCount>std::numeric_limits<int>::max()/2||(anchorCount&&!anchors))throw std::invalid_argument("Shared description/counts");
+ if(partCount<2||partCount>std::numeric_limits<int>::max()/23||
+    !nodeOffsets||!nodes||!triangleOffsets||!options||!values||nodeCount<0)
+  throw std::invalid_argument("Shared description/counts");
+ mmd_soft::checkArrays(triangles,triangleCount,pins,pinCount,anchors,anchorCount);
+ mmd_soft::checkPoints(points,count,w.world->getWorldInfo().m_sparsesdf.voxelsz);
  if(nodeOffsets[0]!=0||nodeOffsets[partCount]!=nodeCount||triangleOffsets[0]!=0||triangleOffsets[partCount]!=triangleCount)
   throw std::invalid_argument("Shared offset endpoints");
  std::vector<btVector3> vertices;vertices.reserve(count);
- for(int i=0;i<count;i++){for(int axis=0;axis<3;axis++)if(!std::isfinite(points[i*3+axis]))throw std::invalid_argument("Shared nonfinite point");vertices.push_back(vec(points+i*3));}
+ for(int i=0;i<count;i++)vertices.push_back(vec(points+i*3));
  std::vector<double> masses(count,0);double totalMass=0;
  std::vector<int> owner(count,-1),parent(partCount);for(int i=0;i<partCount;i++)parent[i]=i;
  auto root=[&](int i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
@@ -212,7 +223,7 @@ API int mmd_soft_add_shared(void* p,const float* points,int count,int partCount,
  }
  if(totalMass>std::numeric_limits<float>::max())throw std::invalid_argument("Shared total mass overflow");
  for(int part=1;part<partCount;part++)if(root(part)!=root(0))throw std::invalid_argument("Shared parts must form one overlap-connected component");
- for(double value:masses){float m=static_cast<float>(value);if(!std::isfinite(m)||m<=0||!std::isfinite(1.f/m))throw std::invalid_argument("Shared node mass outside float32 solver range");}
+ for(double value:masses)mmd_soft::checkMass(static_cast<float>(value));
  std::set<int> pinned;
  for(int i=0;i<pinCount;i++){if(pins[i]<0||pins[i]>=count)throw std::invalid_argument("Shared pin");pinned.insert(pins[i]);}
  std::set<std::pair<int,int>> anchored;
@@ -314,7 +325,9 @@ API int mmd_soft_near_anchors(void* p,int index,const int* pairs,int count){retu
  }
  w.nearAnchors[index]=std::move(candidate);});}
 API int mmd_soft_targets(void* p,int index,const float* points,int count){return guard([&]{auto& w=ctx(p);auto& b=body(w,index);
- if(count!=b.m_nodes.size()||!points)throw std::invalid_argument("Target count");for(int j=0;j<count*3;j++)if(!std::isfinite(points[j]))throw std::invalid_argument("Nonfinite soft target");if(w.frozen)return;for(int i:w.pins[index]){auto& n=b.m_nodes[i];n.m_x=vec(points+i*3);n.m_q=n.m_x;n.m_v.setZero();n.m_f.setZero();}b.updateBounds();});}
+ if(count!=b.m_nodes.size())throw std::invalid_argument("Target count");
+ mmd_soft::checkPoints(points,count,w.world->getWorldInfo().m_sparsesdf.voxelsz);
+ if(w.frozen)return;for(int i:w.pins[index]){auto& n=b.m_nodes[i];n.m_x=vec(points+i*3);n.m_q=n.m_x;n.m_v.setZero();n.m_f.setZero();}b.updateBounds();});}
 API int mmd_soft_collider_pose(void* p,int index,const float* transform){return guard([&]{auto& w=ctx(p);if(w.borrowed)throw std::invalid_argument("Attached binding cannot publish proxy poses");if(index<0||index>=int(w.rigidBodies.size()))throw std::out_of_range("Collider");
  auto* b=w.rigidBodies[index];b->setWorldTransform(pose(transform));w.world->updateSingleAabb(b);b->activate(true);});}
 // Additive ABI1 feature 8: complete proxy pose transaction. No soft nodes, velocities,
@@ -469,6 +482,7 @@ FrozenSurfaceCandidate prepareFrozenSurface(World& w,const float* points,int cou
  std::vector<btVector3> candidate;candidate.reserve(expected);size_t offset=0;
  for(auto& b:w.soft){const float margin=b->getCollisionShape()->getMargin();for(int j=0;j<b->m_nodes.size();j++,offset++){
   const float* q=points+offset*3;
+  mmd_soft::checkPoint(q,w.world->getWorldInfo().m_sparsesdf.voxelsz);
   for(int c=0;c<3;c++)if(!std::isfinite(q[c])||!std::isfinite(q[c]-margin)||!std::isfinite(q[c]+margin)||q[c]-margin < -BT_LARGE_FLOAT||q[c]+margin > BT_LARGE_FLOAT)throw std::invalid_argument("Invalid frozen surface bounds");
   candidate.push_back(vec(q));
  }}

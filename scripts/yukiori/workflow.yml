@@ -29,6 +29,7 @@ jobs:
       - id: project
         shell: pwsh
         env:
+          YUKIORI_METADATA_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ inputs.source }}
           ACTION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'prepare' || 'check' }}
         run: python -I -B -X utf8 .github/sync.py $env:ACTION "$env:RUNNER_TEMP/kit"
@@ -63,6 +64,7 @@ jobs:
           ref: ${{ github.sha }}
       - name: Rebuild manifest from approved blobs and push only the verified tree
         env:
+          YUKIORI_METADATA_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.verify.outputs.source }}
           VERIFIED: ${{ needs.verify.outputs.digest }}
         run: python3 -I -B -X utf8 .github/sync.py publish "$RUNNER_TEMP/kit"

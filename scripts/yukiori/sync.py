@@ -2,15 +2,16 @@
 """Project immutable MDA blobs. Only the installed target copy runs in CI."""
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import posixpath
 import re
 import subprocess
-import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+API_TOKEN = None
 REPO = "Project-Yukiori/miku-dance-advance"
 URL = "https://github.com/" + REPO
 MODULES = ["Yukiori." + n for n in ("Core", "Physics", "Animation", "Formats", "Application")]
@@ -87,6 +88,7 @@ REQUIRED = NOTICES | ENGINE_NOTICES | set(TEMPLATES) | set(FIXTURES) | {
     "scripts/setup-dxc.ps1", "tools/dxc/manifest.json", "third_party/nuget-notices/manifest.json",
     "tests/Mda.Integration.Tests/Support/MdaWorkRoot.cs",
     "tests/Yukiori.Application.Tests/Fixtures/original-camera-main.json",
+    "tests/native/soft_input.cpp", "native/Mmd.Modern.Bullet.SoftBody/mmd_soft_input.h",
     "tests/native/soft_cluster_plane_probe.cpp", "tests/native/soft_shared_cluster_probe.cpp",
     "docs/development/plugins.md", "docs/development/background-video-decoding.md",
     *(f"examples/{n}/mda-plugin.json" for n in EXAMPLES),
@@ -255,10 +257,18 @@ def project(repo, commit, run):
 
 
 def api(path):
-    request = urllib.request.Request("https://api.github.com/repos/" + REPO + "/" + path,
-                                     headers={"Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
+    # One fixed TLS origin. Never follow a redirect or retry with different credentials.
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Yukiori-sync"}
+    if API_TOKEN:
+        headers["Authorization"] = "Bearer " + API_TOKEN
+    connection = http.client.HTTPSConnection("api.github.com", timeout=60)
+    try:
+        connection.request("GET", f"/repos/{REPO}/{path}", headers=headers)
+        with connection.getresponse() as response:
+            require(response.status == 200, f"GitHub metadata HTTP {response.status}")
+            return json.load(response)
+    finally:
+        connection.close()
 
 
 def ancestor(old, new):
@@ -384,6 +394,8 @@ if __name__ == "__main__":
     parser.add_argument("--source")
     parser.add_argument("--run")
     args = parser.parse_args()
+    # Remove the step credential before spawning any Git subprocess.
+    API_TOKEN = os.environ.pop("YUKIORI_METADATA_TOKEN", None)
     if args.action == "export":
         write(args.output, project(args.repo, args.source, args.run))
     else:

@@ -172,6 +172,20 @@ public sealed class PmxHeader
     public required int RigidBodyIndexSize { get; init; }
 
     public bool IsVersion21 => Version >= 2.1f;
+
+    internal PmxHeader CopyWithVersion(float version) => new()
+    {
+        Version = version,
+        HeaderDataSize = HeaderDataSize,
+        TextEncoding = TextEncoding,
+        AdditionalUvCount = AdditionalUvCount,
+        VertexIndexSize = VertexIndexSize,
+        TextureIndexSize = TextureIndexSize,
+        MaterialIndexSize = MaterialIndexSize,
+        BoneIndexSize = BoneIndexSize,
+        MorphIndexSize = MorphIndexSize,
+        RigidBodyIndexSize = RigidBodyIndexSize,
+    };
 }
 
 /// <summary>A parsed PMX file (model information plus every section of the file).</summary>

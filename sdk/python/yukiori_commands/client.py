@@ -988,6 +988,17 @@ class YukioriCommandClient:
 
     # ==================== 6. Export Domain (2 commands) ====================
 
+    def preview_frames(
+        self, frames: Sequence[int], width: int, height: int, destination: str, *,
+        physics_mode: str = "off", pre_roll_frames: int = 0, **call_opts: Any,
+    ) -> CommandReceipt:
+        """Publish a new preview directory beneath the host-configured root."""
+        return self.submit("export.preview_frames", {
+            "frames": list(frames), "width": width, "height": height,
+            "physicsMode": physics_mode, "preRollFrames": pre_roll_frames,
+            "destination": destination,
+        }, **call_opts)
+
     def validate_export(
         self,
         media_kind: str,

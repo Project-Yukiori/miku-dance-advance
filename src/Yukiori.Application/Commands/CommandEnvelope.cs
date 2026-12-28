@@ -92,6 +92,7 @@ public static class CommandScopes
     public const string MediaWrite = "media.write";
     public const string LookRead = "look.read";
     public const string LookWrite = "look.write";
+    public const string ExportPreview = "export.preview";
     public const string ExportRun = "export.run";
 }
 

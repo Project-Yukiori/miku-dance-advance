@@ -31,6 +31,7 @@ public static class CommandDomainScopes
     public const string SceneRead = CommandScopes.SceneRead;
     public const string SceneWrite = CommandScopes.SceneWrite;
 
+    public const string ExportPreview = CommandScopes.ExportPreview;
     public const string ExportRun = CommandScopes.ExportRun;
 
     internal static CommandScopeSet LegacyDefaults { get; } = CommandScopeSet.Of(
@@ -44,6 +45,7 @@ public static class CommandDomainScopes
         LightingWrite,
         SceneRead,
         SceneWrite,
+        ExportPreview,
         ExportRun);
 
     public static CommandScopeSet All { get; } = CommandScopeSet.Of(

@@ -74,11 +74,21 @@ public sealed partial class SceneProjectSession
     /// <summary>Captures a detached request with cancellation during deferred visual completion.</summary>
     public ScenePosePreviewRequest CapturePosePreviewRequestWithCancellation(IReadOnlyDictionary<Guid, VmdMotion> draftMotions,
         CancellationToken cancellationToken)
+        => CapturePreview(draftMotions, false, cancellationToken);
+
+    /// <summary>Freeze the project for offline output, optionally suppressing simulation on the copy only.</summary>
+    public ScenePosePreviewRequest CaptureOfflinePreviewRequest(bool disablePhysics, CancellationToken cancellationToken)
+        => CapturePreview(new Dictionary<Guid, VmdMotion>(), disablePhysics, cancellationToken);
+
+    private ScenePosePreviewRequest CapturePreview(IReadOnlyDictionary<Guid, VmdMotion> draftMotions,
+        bool disablePhysics, CancellationToken cancellationToken)
     {
         RequireIdle();
         if (animation.IsFaulted) throw new InvalidOperationException("Recover the project before previewing an edited pose.", animation.FaultCause);
         cancellationToken.ThrowIfCancellationRequested();
         var next = PosePreviewContent(content, SnapshotPosePreviewMotions(draftMotions));
+        if (disablePhysics)
+            next = next with { Motions = next.Motions.Select(m => m with { PhysicsEnabled = false }).ToArray() };
         var sourceContent = content;
         var sourceAnimation = animation;
         var sourceFrame = animation.GetFrame(cancellationToken);

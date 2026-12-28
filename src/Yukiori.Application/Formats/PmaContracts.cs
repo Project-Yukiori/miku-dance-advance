@@ -19,7 +19,12 @@ public sealed record PmaPackageMetadataSummary(
     Guid ProjectId,
     string Producer,
     int FileCount,
-    IReadOnlyList<string> ModelOriginalSourcePaths);
+    IReadOnlyList<string> ModelOriginalSourcePaths)
+{
+    /// <summary>Opaque manifest metadata. Inspection alone does not verify payload digests.</summary>
+    public IReadOnlyDictionary<string, JsonElement> OptionalExtensions { get; init; } =
+        new Dictionary<string, JsonElement>();
+}
 
 /// <summary>Full represented PMX sections are serialized with PmxWriter, never a render-material-only override.
 /// Texture paths in an override are resolved relative to that actor's source model.</summary>
@@ -57,6 +62,9 @@ public sealed record PmaSaveOptions
     /// as outside-folder references already are, instead of failing the save. False by default: autosave and
     /// recovery must never set it, so they keep the last good package rather than silently dropping a texture.</summary>
     public bool LeaveMissingModelDependenciesEmpty { get; init; }
+    /// <summary>Include a path-free snapshot of skipped texture slots in this new package.
+    /// Only for fresh imports, not for resaving a retained package.</summary>
+    public bool ReportSkippedTextures { get; init; }
     public string CacheDirectory { get; init; } = Path.Combine(Path.GetTempPath(), "Mda", "pma");
     /// <summary>Limits for validating this save. Use matching load options for packages above the default budgets.
     /// ZIP64 has no 4 GiB format limit; the defaults deliberately bound input and expanded resource costs.</summary>

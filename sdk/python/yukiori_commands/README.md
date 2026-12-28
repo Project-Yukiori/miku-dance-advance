@@ -26,6 +26,11 @@ Read `get_look()` and update with `set_look(default_style_id="star-rail", model_
 Each bone key dictionary accepts a 64-element VMD `interpolation` array. For registered camera keys pass
 `interpolation` with 24 integers. Each value must be within 0–127.
 
+For previews, add `export.preview` to the granted scopes and pass `--preview-output-root` with an existing
+absolute directory to the host. Call `client.preview_frames([12, 0, 12], 320, 180, "review", **target)`
+to publish frames 0 and 12 in a new `preview-review` directory. For independent physics pre-roll,
+pass `physics_mode="preroll", pre_roll_frames=4`. Publishing does not advance the project revision.
+
 ## Quick Usage
 
 ```python

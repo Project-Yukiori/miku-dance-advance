@@ -63,6 +63,7 @@ public static class McpScopes
     public const string CameraWrite = CommandScopes.CameraWrite;
     public const string LightingRead = CommandScopes.LightingRead;
     public const string LightingWrite = CommandScopes.LightingWrite;
+    public const string ExportPreview = CommandScopes.ExportPreview;
     public const string ExportRun = CommandScopes.ExportRun;
     public const string SceneRead = CommandScopes.SceneRead;
     public const string TimelineRead = "timeline.read";
@@ -87,7 +88,7 @@ public static class McpScopes
 
     public static CommandScopeSet FullControlSet { get; } = CommandScopeSet.Of(
         [.. AssistedAuthoringSet.Scopes, CommandScopes.MotionImport, CommandScopes.CameraImport,
-            CommandScopes.ProjectIo, CommandScopes.MediaWrite, ProjectManage, ExportExecute, SceneDelete, ExportRun]);
+            CommandScopes.ProjectIo, CommandScopes.MediaWrite, ProjectManage, ExportExecute, SceneDelete, ExportRun, ExportPreview]);
 }
 
 /// <summary>

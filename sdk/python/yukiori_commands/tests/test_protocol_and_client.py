@@ -475,6 +475,10 @@ class ProtocolAndClientTests(unittest.TestCase):
         check(cls.add_audio, "media.audio.add", {"path": "a.wav"}, "a.wav")
         check(cls.open_scene, "scene.open", {"path": "a.pma"}, "a.pma")
         check(cls.save_scene_as, "scene.save_as", {"path": "b.pma"}, "b.pma")
+        check(cls.preview_frames, "export.preview_frames", {
+            "frames": [12, 0, 12], "width": 320, "height": 180, "destination": "review",
+            "physicsMode": "preroll", "preRollFrames": 4,
+        }, [12, 0, 12], 320, 180, "review", physics_mode="preroll", pre_roll_frames=4)
         check(cls.get_look, "look.get", {})
         check(cls.set_look, "look.set", {"modelOverrides": {"a": None}, "postProcessStack": []},
               model_overrides={"a": None}, post_process_stack=[])

@@ -24,6 +24,7 @@ internal static class LocalCommandHost
 
             var scopes = CommandScopeSet.From(CommandDomainScopes.All.Scopes.Where(McpScopes.ReadOnlySet.Contains));
             string? approvalInput = null, approvalOutput = null;
+            string? previewRoot = null;
             bool explicitScopes = false;
             for (int i = start; i < args.Length; i++)
             {
@@ -32,6 +33,12 @@ internal static class LocalCommandHost
                     scopes = CommandScopeSet.From(args[++i].Split(','));
                     if (!CommandDomainScopes.All.Covers(scopes)) return 2;
                     explicitScopes = true;
+                }
+                else if (args[i] == "--preview-output-root" && previewRoot is null && i + 1 < args.Length)
+                {
+                    var root = args[++i];
+                    if (!Path.IsPathFullyQualified(root) || !Directory.Exists(root)) return 2;
+                    previewRoot = Path.GetFullPath(root);
                 }
                 else if (!pipe && args[i] == "--approval-handles" && approvalInput is null && i + 2 < args.Length)
                 {
@@ -50,7 +57,7 @@ internal static class LocalCommandHost
                 Environment.SetEnvironmentVariable("MDA_COMMAND_TOKEN", null, EnvironmentVariableTarget.Process);
                 await using var endpoint = new NamedPipeCommandTransportListener(args[1]);
                 await using var service = HostCommandIpcService.CreateForWorkspace(workspace, endpoint,
-                    new() { DefaultGrantedScopes = scopes, PrimarySessionToken = token });
+                    new() { DefaultGrantedScopes = scopes, PrimarySessionToken = token, PreviewOutputRoot = previewRoot });
                 await service.StartAsync().ConfigureAwait(false);
                 await endpoint.Ready.ConfigureAwait(false);
                 await Console.Out.WriteLineAsync("ready").ConfigureAwait(false);
@@ -60,7 +67,7 @@ internal static class LocalCommandHost
 
             await using var listener = new InMemoryCommandTransportListener();
             await using var host = HostCommandIpcService.CreateForWorkspace(workspace, listener,
-                new() { DefaultGrantedScopes = CommandScopeSet.Empty });
+                new() { DefaultGrantedScopes = CommandScopeSet.Empty, PreviewOutputRoot = previewRoot });
             await host.StartAsync().ConfigureAwait(false);
             await using var peer = new MdaMcpHostBridge(host, Console.OpenStandardInput(), Console.OpenStandardOutput(),
                 "local-mcp", McpAuthorizationPolicy.CreateCustom(allowedScopes: scopes));

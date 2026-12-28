@@ -27,6 +27,7 @@ public sealed class HostCommandIpcServiceOptions
     public PluginHostInfo? PluginHostInfo { get; init; }
     /// <summary>Absent by default. The trusted host approves each request and selects its target.</summary>
     public Func<PluginPngRequest, CancellationToken, ValueTask<PluginPngApproval?>>? ApprovePluginPngAsync { get; init; }
+    public string? PreviewOutputRoot { get; init; }
     public IExportCommandRunner? ExportRunner { get; init; }
 }
 
@@ -87,7 +88,7 @@ public sealed class HostCommandIpcService : IAsyncDisposable
         var hostAdapter = new EditorWorkspaceCommandHostAdapter(
             workspace,
             effective.PluginHostInfo,
-            effective.ExportRunner);
+            effective.ExportRunner) { PreviewOutputRoot = effective.PreviewOutputRoot };
         UnifiedCommandCoordinator coordinator = HostCommandDispatcher.CreateCoordinator(
             hostAdapter,
             effective.Ledger,

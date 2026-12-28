@@ -47,37 +47,40 @@ public sealed class D3D12StarMcHairBindingTests
         }
     }
 
-    public static IEnumerable<object[]> InvalidScalars()
-    {
-        foreach (float value in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
-        {
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, highlightCoefficient: value)];
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, highlightBrightness: value)];
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, shadowCoefficient: value)];
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, shadowSoftness: value)];
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, intensity: value)];
-        }
-        foreach (float value in new[] { -.01f, 1.01f })
-        {
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, highlightCoefficient: value)];
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, shadowCoefficient: value)];
-        }
-        foreach (float value in new[] { -1.01f, 10.01f })
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, highlightBrightness: value)];
-        foreach (float value in new[] { .099f, 1.01f })
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, shadowSoftness: value)];
-        foreach (float value in new[] { -.01f, 16.01f })
-            yield return [T8cTestHelpers.StarMcHairBinding(T8cTestHelpers.StarRailStyleId, 0, 1, intensity: value)];
-    }
-
-    [Theory, MemberData(nameof(InvalidScalars))]
-    public void NonFiniteAndOutOfDomainScalarsAreRejected(StyleMaterialBindingData binding)
+    public static IEnumerable<TheoryDataRow<string, string, float>> InvalidScalars()
     {
         foreach (var family in new[] { T8cTestHelpers.StarRailStyleId, T8cTestHelpers.WutheringStyleId })
         {
-            var styled = binding with { StyleId = family };
-            Assert.False(T8cTestHelpers.ValidateMaterialBinding(family, styled, D3D12CharacterMaterialRole.Hair).IsValid);
+            foreach (float value in InvalidRange(-.01f, 1.01f))
+            {
+                yield return new(family, "highlightCoefficient", value);
+                yield return new(family, "shadowCoefficient", value);
+            }
+            foreach (float value in InvalidRange(-1.01f, 10.01f))
+                yield return new(family, "highlightBrightness", value);
+            foreach (float value in InvalidRange(.099f, 1.01f))
+                yield return new(family, "shadowSoftness", value);
+            foreach (float value in InvalidRange(-.01f, 16.01f))
+                yield return new(family, "intensity", value);
         }
+
+        static float[] InvalidRange(float below, float above) =>
+            [float.NaN, float.PositiveInfinity, float.NegativeInfinity, below, above];
+    }
+
+    [Theory, MemberData(nameof(InvalidScalars))]
+    public void NonFiniteAndOutOfDomainScalarsAreRejected(string family, string field, float value)
+    {
+        var binding = field switch
+        {
+            "highlightCoefficient" => T8cTestHelpers.StarMcHairBinding(family, 0, 1, highlightCoefficient: value),
+            "highlightBrightness" => T8cTestHelpers.StarMcHairBinding(family, 0, 1, highlightBrightness: value),
+            "shadowCoefficient" => T8cTestHelpers.StarMcHairBinding(family, 0, 1, shadowCoefficient: value),
+            "shadowSoftness" => T8cTestHelpers.StarMcHairBinding(family, 0, 1, shadowSoftness: value),
+            "intensity" => T8cTestHelpers.StarMcHairBinding(family, 0, 1, intensity: value),
+            _ => throw new ArgumentOutOfRangeException(nameof(field)),
+        };
+        Assert.False(T8cTestHelpers.ValidateMaterialBinding(family, binding, D3D12CharacterMaterialRole.Hair).IsValid);
     }
 
     [Fact]

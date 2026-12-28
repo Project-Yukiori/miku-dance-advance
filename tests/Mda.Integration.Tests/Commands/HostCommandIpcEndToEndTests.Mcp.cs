@@ -119,10 +119,10 @@ public sealed partial class HostCommandIpcEndToEndTests
         await peer.CallAsync("scene.settings.update", new { width = 1080, unknown = 1 }, write, McpErrorCode.InvalidParams);
         peer.Bridge.Session.UpdatePolicy(McpAuthorizationPolicy.FullControl);
         var all = await peer.ListAsync();
-        Assert.Equal(41, all.Count);
+        Assert.Equal(42, all.Count);
         Assert.True(all["mda.scene.settings.update"].GetProperty("inputSchema").GetProperty("properties")
             .TryGetProperty("width", out _));
-        Assert.Equal(["mda.camera.vmd.import", "mda.character.remove", "mda.export.run", "mda.lighting.group.remove", "mda.lighting.native.remove",
+        Assert.Equal(["mda.camera.vmd.import", "mda.character.remove", "mda.export.preview_frames", "mda.export.run", "mda.lighting.group.remove", "mda.lighting.native.remove",
                 "mda.media.audio.add", "mda.motion.bone.remove", "mda.motion.morph.remove", "mda.motion.vmd.import",
                 "mda.scene.new", "mda.scene.open", "mda.scene.save_as"],
             all.Where(p => p.Value.GetProperty("annotations").GetProperty("requiresConfirmation").GetBoolean())

@@ -4,7 +4,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-using System.Buffers.Binary;
 using Yukiori.Application;
 
 namespace Yukiori.ViewOutput;
@@ -36,50 +35,9 @@ public sealed class ScenePcmAudio
     public static ScenePcmAudio FromAsset(SceneMediaAsset asset)
     {
         ArgumentNullException.ThrowIfNull(asset);
-        byte[] source = asset.CopyBytes();
-        ReadOnlySpan<byte> bytes = source;
-        if (bytes.Length < 12 || !bytes[..4].SequenceEqual("RIFF"u8) || !bytes.Slice(8, 4).SequenceEqual("WAVE"u8))
-            throw new InvalidDataException("Audio requires a bounded RIFF WAVE file; RF64 and other containers are unsupported.");
-        long end = 8L + BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(4, 4));
-        if (end != bytes.Length) throw new InvalidDataException("WAV RIFF length does not match the frozen payload.");
-        int sampleRate = 0, channels = 0, bits = 0, blockAlign = 0, dataOffset = -1, dataLength = 0;
-        bool haveFormat = false;
-        for (long position = 12; position < end;)
-        {
-            if (end - position < 8) throw new InvalidDataException("WAV has a truncated chunk header.");
-            int header = (int)position;
-            uint length = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(header + 4, 4));
-            long body = position + 8, next = body + length + (length & 1);
-            if (next > end) throw new InvalidDataException("WAV chunk data or word padding is truncated.");
-            ReadOnlySpan<byte> id = bytes.Slice(header, 4);
-            if (id.SequenceEqual("fmt "u8))
-            {
-                if (haveFormat || length < 16 || length == 17) throw new InvalidDataException("WAV requires one complete PCM format chunk.");
-                ReadOnlySpan<byte> format = bytes.Slice((int)body, (int)length);
-                ushort tag = BinaryPrimitives.ReadUInt16LittleEndian(format);
-                channels = BinaryPrimitives.ReadUInt16LittleEndian(format[2..]);
-                uint rate = BinaryPrimitives.ReadUInt32LittleEndian(format[4..]);
-                uint average = BinaryPrimitives.ReadUInt32LittleEndian(format[8..]);
-                blockAlign = BinaryPrimitives.ReadUInt16LittleEndian(format[12..]);
-                bits = BinaryPrimitives.ReadUInt16LittleEndian(format[14..]);
-                if (tag != 1 || channels is not (1 or 2) || rate is < 8000 or > 192000 || bits is not (8 or 16 or 24 or 32))
-                    throw new InvalidDataException("Supported audio is mono/stereo integer PCM WAV (8/16/24/32 bit, 8–192 kHz); float, extensible and compressed formats are unsupported.");
-                if (blockAlign != channels * (bits / 8) || average != rate * blockAlign)
-                    throw new InvalidDataException("WAV block alignment or average byte rate is inconsistent with PCM format.");
-                if (length >= 18 && BinaryPrimitives.ReadUInt16LittleEndian(format[16..]) != length - 18)
-                    throw new InvalidDataException("WAV extended format size does not match its chunk.");
-                sampleRate = (int)rate; haveFormat = true;
-            }
-            else if (id.SequenceEqual("data"u8))
-            {
-                if (dataOffset >= 0) throw new InvalidDataException("Multiple WAV data chunks are unsupported.");
-                dataOffset = (int)body; dataLength = (int)length;
-            }
-            position = next;
-        }
-        if (!haveFormat || dataOffset < 0 || dataLength % blockAlign != 0)
-            throw new InvalidDataException("WAV requires a PCM format and a whole-frame data chunk.");
-        return new(source, dataOffset, dataLength, sampleRate, channels, bits, blockAlign, asset.Sha256);
+        var info = PcmWaveInfo.Read(asset);
+        return new(asset.CopyBytes(), info.DataOffset, info.DataLength, info.SampleRate,
+            info.Channels, info.BitsPerSample, info.BlockAlign, asset.Sha256);
     }
 
     /// <summary>Returns an independent copy; project bytes cannot be changed through this API.</summary>

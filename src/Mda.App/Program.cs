@@ -16,6 +16,8 @@ internal static class Program
     {
         if (IsolatedPluginWorkerHost.TryRunFromArgs(args, out int workerExitCode))
             return workerExitCode;
+        if (args is ["--preview-frames", ..])
+            return PreviewFrames.RunCommandLine(args);
         if (Commands.LocalCommandHost.IsRequested(args))
             return Commands.LocalCommandHost.RunAsync(args).GetAwaiter().GetResult();
 

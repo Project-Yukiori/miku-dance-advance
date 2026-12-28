@@ -17,6 +17,7 @@ namespace Mda.App.Commands;
 /// </summary>
 public sealed class EditorWorkspaceCommandHostAdapter : ICommandHostAdapter
 {
+    public string? PreviewOutputRoot { get; init; }
     private readonly EditorProjectWorkspace _workspace;
     private readonly PluginHostInfo _hostInfo;
     private readonly IExportCommandRunner? _exportRunner;
@@ -27,7 +28,7 @@ public sealed class EditorWorkspaceCommandHostAdapter : ICommandHostAdapter
 
     // Keep the target on this execution, including when UI dispatch is delayed or loses ExecutionContext.
     internal EditorWorkspaceCommandHostAdapter ForRevision(ProjectRevisionState state, CommandEnvelope envelope) =>
-        new(_workspace, _hostInfo, _exportRunner) { EditOrigin = EditOrigin, RevisionGuard = (state, envelope.ExpectedRevision), Envelope = envelope };
+        new(_workspace, _hostInfo, _exportRunner) { PreviewOutputRoot = PreviewOutputRoot, EditOrigin = EditOrigin, RevisionGuard = (state, envelope.ExpectedRevision), Envelope = envelope };
 
     public EditorWorkspaceCommandHostAdapter(
         EditorProjectWorkspace workspace,

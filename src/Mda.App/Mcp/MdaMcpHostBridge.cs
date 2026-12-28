@@ -99,7 +99,7 @@ public sealed class MdaMcpHostBridge : IAsyncDisposable
         CharacterCommandHandler.RemoveCommand or MotionCommandHandler.BoneRemoveCommand or
         MotionCommandHandler.MorphRemoveCommand or LightingCommandHandler.NativeRemoveCommand or
         LightingCommandHandler.GroupRemoveCommand or SceneCommandHandler.NewCommand or
-        ExportCommandHandler.RunCommand => McpToolRiskLevel.Sensitive,
+        ExportCommandHandler.PreviewCommand or ExportCommandHandler.RunCommand => McpToolRiskLevel.Sensitive,
 
         AuthoringCommandHandler.LookSet or CharacterCommandHandler.AddCommand or CharacterCommandHandler.TransformCommand or
         CharacterCommandHandler.RenameCommand or CharacterCommandHandler.VisibilityCommand or

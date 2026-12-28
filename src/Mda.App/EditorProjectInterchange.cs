@@ -64,13 +64,10 @@ public static class EditorProjectInterchange
         var issues = new List<string>();
         if (source.Models.Count == 0) issues.Add(EditorLocalization.Text("此 PMM 没有模型；当前工程宿主需要至少一个模型。"));
         if (source.Version != 2) issues.Add(EditorLocalization.Text("PMM 0001 尚不能完整接入正式工程的控制与保存边界。请先在原工具另存为 PMM 0002。"));
-        int ordinaryAccessories = source.Accessories.Count(accessory => !IsMmeHelper(accessory));
+        int ordinaryAccessories = plan.OrdinaryAccessoryCount;
         if (ordinaryAccessories != 0)
             issues.Add(EditorLocalization.Format("Mda.Text.PmmOrdinaryAccessoriesUnsupported", ordinaryAccessories));
-        if (source.Settings.VideoOffsetX != 0 || source.Settings.VideoOffsetY != 0
-            || source.Settings.VideoScale is not (0 or 1)
-            || source.Settings.ImageOffsetX != 0 || source.Settings.ImageOffsetY != 0
-            || source.Settings.ImageScale is not (0 or 1))
+        if (plan.HasBackgroundTransform)
             issues.Add(EditorLocalization.Text("此 PMM 含背景视频或图片的位移／缩放；正式工程尚不能完整表示这些媒体布局。"));
         return issues.AsReadOnly();
     }
@@ -80,7 +77,7 @@ public static class EditorProjectInterchange
     {
         ArgumentNullException.ThrowIfNull(plan);
         var notices = new List<string>();
-        int helpers = plan.Document.Accessories.Count(IsMmeHelper);
+        int helpers = plan.Document.Accessories.Count - plan.OrdinaryAccessoryCount;
         if (helpers != 0)
             notices.Add(EditorLocalization.Format("Mda.Text.PmmMmeNotice", helpers));
         notices.AddRange(InspectPmmUnregisteredOutsideParentNotices(plan));
@@ -131,17 +128,6 @@ public static class EditorProjectInterchange
         if (source.Models.Count == 0) issues.Add(EditorLocalization.Text("此 PMM 没有模型；当前工程宿主需要至少一个模型。"));
         if (source.Version != 2) issues.Add(EditorLocalization.Text("PMM 0001 尚不能完整接入正式工程的控制与保存边界。请先在原工具另存为 PMM 0002。"));
         return issues.AsReadOnly();
-    }
-
-    // Exact, established helper package/file pairs only. A generic .x mesh or an arbitrary file
-    // with a nearby effect is not evidence that its visible geometry can be omitted.
-    private static bool IsMmeHelper(PmmAccessory accessory)
-    {
-        string reference = accessory.Path.Value.Replace('\\', '/').TrimEnd('/');
-        string[] pairs = ["ExcellentShadow2/ExcellentShadow.x", "SvSSAO/SvSSAO.x", "Diffusion7/Diffusion.x",
-            "LightBloom/LightBloom.x", "AutoLuminous4/AutoLuminous.x"];
-        return pairs.Any(pair => reference.Equals(pair, StringComparison.OrdinalIgnoreCase)
-            || reference.EndsWith("/" + pair, StringComparison.OrdinalIgnoreCase));
     }
 
     public static EditorPmmCandidate CreatePmmCandidate(PmmProjectImportPlan plan,
@@ -219,15 +205,7 @@ public static class EditorProjectInterchange
                     CastSelfShadow = flags.CastSelfShadow && prepared.Source.SelfShadowEnabled,
                     ReceiveSelfShadow = flags.ReceiveSelfShadow && prepared.Source.SelfShadowEnabled
                 }), source.Lighting, source.EditorOverlay);
-            var display = PmmNameResolver.ResolveDisplay(prepared.Source.Name, [prepared.Model.Name, prepared.Model.EnglishName]);
-            string name = display.BoundName ?? prepared.Source.Name.Value;
-            if (displayNameOverrides?.TryGetValue(prepared.Source.Index, out var selectedName) == true)
-            {
-                if (!display.Candidates.Any(candidate => candidate.Value == selectedName))
-                    throw new ArgumentException("A display-name override must select an original PMM encoding interpretation.", nameof(displayNameOverrides));
-                name = selectedName;
-            }
-            if (string.IsNullOrWhiteSpace(name)) name = Path.GetFileNameWithoutExtension(prepared.Path);
+            string name = prepared.ResolveDisplayName(displayNameOverrides);
             var item = composition.Add(name, prepared.Path, prepared.Purpose.Role, source);
             lighting.SetModelRole(item.Key, prepared.Purpose.Role, prepared.Purpose.EnvironmentIndoor, prepared.Purpose.PhysicalStage);
             if (classicEngine is null && prepared.Purpose is { Role: ModelRole.Environment, EnvironmentIndoor: true })
@@ -399,61 +377,10 @@ public static class EditorProjectInterchange
 
     /// <summary>Only layout conversion; samplers and authored curve semantics remain the existing core's responsibility.</summary>
     public static VmdMotion SceneMotionFromPmm(PmmDocument document)
-    {
-        ArgumentNullException.ThrowIfNull(document);
-        byte[] CameraCurve(IReadOnlyList<byte> raw)
-        {
-            if (raw.Count != 24) throw new InvalidDataException(EditorLocalization.Text("PMM 相机插值需要 24 字节。"));
-            var result = raw.ToArray();
-            // Inverse of PmmSceneMotionExporter.CameraInterpolation: PMM x1,y1,x2,y2 -> VMD x1,x2,y1,y2.
-            for (int index = 0; index < result.Length; index += 4)
-                (result[index + 1], result[index + 2]) = (result[index + 2], result[index + 1]);
-            return result;
-        }
-        return new()
-        {
-            ModelName = "カメラ・照明",
-            CameraKeyframes = new[] { document.Camera.InitialKeyframe }.Concat(document.Camera.Keyframes).Select(key => new VmdCameraKeyframe
-            {
-                Frame = checked((uint)key.Frame), Distance = key.Distance, Interest = key.LookAt,
-                Rotation = key.Angle, ViewAngle = checked((uint)key.Fov), Perspective = key.Perspective,
-                Interpolation = CameraCurve(key.Interpolation)
-            }).ToArray(),
-            LightKeyframes = new[] { document.Light.InitialKeyframe }.Concat(document.Light.Keyframes).Select(key => new VmdLightKeyframe
-            { Frame = checked((uint)key.Frame), Color = key.Color, Direction = key.Direction }).ToArray(),
-            SelfShadowKeyframes = new[] { document.SelfShadow.InitialKeyframe }.Concat(document.SelfShadow.Keyframes).Select(key => new VmdSelfShadowKeyframe
-            { Frame = checked((uint)key.Frame), Mode = key.Mode, Distance = key.Distance }).ToArray()
-        };
-    }
+        => PmmProjectImport.SceneMotionFromPmm(document, EditorLocalization.Text);
 
     private static ProjectSettings SettingsFromPmm(PmmProjectImportPlan plan)
-    {
-        float fps = plan.Document.Settings.PreferredFps;
-        if (!float.IsFinite(fps) || fps <= 0) throw new InvalidDataException(EditorLocalization.Text("PMM 的输出帧率必须大于 0。"));
-        // Decimal UI timing uses the same rational conversion as the output settings editor.
-        decimal rate = (decimal)fps;
-        int denominator = 1;
-        while (rate != decimal.Truncate(rate) && denominator <= 100_000_000)
-        { rate *= 10; denominator *= 10; }
-        if (rate > int.MaxValue || rate != decimal.Truncate(rate))
-            throw new NotSupportedException(EditorLocalization.Text("PMM 的帧率超出当前精确输出计时范围。"));
-        int numerator = checked((int)rate);
-        int a = numerator, b = denominator;
-        while (b != 0) (a, b) = (b, a % b);
-        var gravity = plan.EffectivePhysics.Gravity;
-        bool black = plan.Document.Settings.BlackBackgroundEnabled;
-        return new()
-        {
-            Width = plan.OutputWidth, Height = plan.OutputHeight, FpsNumerator = numerator / a, FpsDenominator = denominator / a,
-            BackgroundRed = black ? 0 : 1, BackgroundGreen = black ? 0 : 1, BackgroundBlue = black ? 0 : 1,
-            GroundShadowEnabled = plan.Document.Settings.GroundShadowShown,
-            Physics = new()
-            {
-                Backend = ProjectPhysicsBackend.Bullet, GroundEnabled = plan.EffectivePhysics.GroundEnabled,
-                GravityX = gravity.X, GravityY = gravity.Y, GravityZ = gravity.Z
-            }
-        };
-    }
+        => PmmProjectImport.SettingsFromPmm(plan, EditorLocalization.Text);
 
     private static IReadOnlyList<SceneMediaTrack> LoadPmmMedia(PmmProjectImportPlan plan, PmmImportOptions? options, CancellationToken token)
     {

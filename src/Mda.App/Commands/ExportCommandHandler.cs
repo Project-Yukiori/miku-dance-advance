@@ -22,11 +22,13 @@ namespace Mda.App.Commands;
 public sealed class ExportCommandHandler : IHostCommandDomainHandler
 {
     public const string ValidateCommand = "export.validate";
+    public const string PreviewCommand = "export.preview_frames";
     public const string RunCommand = "export.run";
 
     public IReadOnlyList<HostCommandRegistration> GetRegistrations() =>
     [
         new(ValidateCommand, CommandDomainScopes.ExportRun, HandleValidateAsync) { PayloadType = typeof(ExportPayload) },
+        new(PreviewCommand, CommandDomainScopes.ExportPreview, HandlePreviewAsync) { PayloadType = typeof(PreviewFramesRequest) },
         new(RunCommand, CommandDomainScopes.ExportRun, HandleRunAsync) { PayloadType = typeof(ExportPayload) }
     ];
 
@@ -59,6 +61,24 @@ public sealed class ExportCommandHandler : IHostCommandDomainHandler
         });
 
         return new CommandTargetOutcome(resultJson, AdvancesRevision: false, EmitEvent: false);
+    }
+
+    private static async ValueTask<CommandTargetOutcome> HandlePreviewAsync(
+        CommandExecutionContext context, HostCommandExecution execution, CancellationToken token)
+    {
+        var payload = HostCommandJson.Deserialize<PreviewFramesRequest>(context.CanonicalPayloadJson);
+        var document = execution.RequireExpectedDocumentGuid();
+        var snapshot = await execution.CaptureVerifiedSnapshotAsync(context.Envelope.CallerId, token).ConfigureAwait(false);
+        if (!snapshot.HasProject)
+            throw HostCommandJson.RejectInvalidPayload("Preview requires a loaded project.");
+        var root = execution.Host.PreviewOutputRoot ??
+            throw HostCommandJson.RejectInvalidPayload("The host has not enabled a preview output directory.");
+
+        var receipt = await PreviewFrames.RunAsync(payload, root, snapshot.Playback.DurationFrames,
+            snapshot.Settings.BackgroundColor, (draft, cancellation) =>
+                execution.Host.RunExportAsync(document, draft, null, null, cancellation), token).ConfigureAwait(false);
+        return new CommandTargetOutcome(HostCommandJson.Serialize(receipt),
+            MutationKind: RevisionMutationKind.Apply, AdvancesRevision: false, EmitEvent: true, IrreversibleCommit: true);
     }
 
     private static async ValueTask<CommandTargetOutcome> HandleRunAsync(

@@ -74,7 +74,9 @@ public static partial class EditorExportService
                     var preparedRequest = capturedBinding.PrepareExport(requested);
                     diagnostics.ReportEffectiveRequest(preparedRequest);
                     diagnostics.ReportPhase("snapshot.freeze");
-                    var capturedSnapshot = source.CapturePosePreviewRequestWithCancellation(new Dictionary<Guid, Yukiori.Formats.VmdMotion>(), token);
+                    if (draft.PreviewPhysicsEnabled.HasValue && workspace.ProjectFormat != EditorProjectFormat.Modern)
+                        throw new NotSupportedException("Discrete previews require a Modern project.");
+                    var capturedSnapshot = source.CaptureOfflinePreviewRequest(draft.PreviewPhysicsEnabled == false, token);
                     // Freeze the immutable selected track on its UI owner. PCM parsing and the private
                     // range crop stay on the export worker; PNG outputs never consume audio.
                     var capturedAudio = draft.MediaKind == OutputMediaKind.Video
@@ -125,6 +127,8 @@ public static partial class EditorExportService
                         if (renderer is IViewRendererDeviceInfoProvider provider)
                         {
                             var device = provider.DeviceInfo;
+                            if (draft.PreviewPhysicsEnabled.HasValue && device.IsSoftware)
+                                throw new NotSupportedException("Preview requires a hardware D3D12 device.");
                             diagnostics.ReportDevice(device);
                             devices?.Report(device);
                         }

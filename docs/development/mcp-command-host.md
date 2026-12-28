@@ -14,6 +14,8 @@ title: 在命令宿主中接入 MCP
 
 需要人工确认时，可信启动器可额外传入 `--approval-handles <读句柄> <写句柄>`，对应两个仅由宿主子进程继承的匿名管道客户端句柄。授权端必须与 MCP 调用方隔离。先独立核对原请求、规范化参数摘要、目标工程、修订号和路径，再向控制管道写一行 `approve <challengeId> <argumentsHash>` 或 `deny <challengeId>`。响应是一行 JSON，只有批准成功时 `token` 才非空。按下文步骤仅交给原调用者。控制管道关闭会结束服务。没有独立确认通道时，敏感请求停在挑战阶段。
 
+需要[离散帧预览](preview-frames.md)时，另行指定 `--preview-output-root`，授予 `export.preview` 并对 `mda.export.preview_frames` 作单次确认。宿主未指定目录时拒绝输出。
+
 ## 让宿主接入一个客户端
 
 1. 在宿主中准备 `EditorProjectWorkspace` 和 `ICommandTransportListener`。演练写入时，打开一个尺寸与目标不同的工程副本，保留原件。

@@ -26,8 +26,7 @@ public static class RightsRuleAnalyzer
     private sealed record DimensionRule(
         UsageTermDimension Dimension,
         Regex ProhibitedRegex,
-        Regex ConditionalOrAllowRegex,
-        bool AllowFreeTextAllowedState);
+        Regex ConditionalOrAllowRegex);
 
     private static readonly DimensionRule[] DimensionRules =
     [
@@ -40,8 +39,7 @@ public static class RightsRuleAnalyzer
             new Regex(
                 @"改造後(?:の)?再配布可|改変後(?:の)?再配布可|条件付き(?:で)?再配布可|仅限改模后配布|允许改模后配布|改模后可配布|改造后可再配布|再配布可|\bredistribution\s+(?:only\s+)?(?:with|after)\s+(?:modification|edit)\b|\ballow(?:ed|s)?\s+redistribution\b|\bredistribution\s+allowed\b",
                 SafeRegexOptions,
-                RegexTimeout),
-            AllowFreeTextAllowedState: false),
+                RegexTimeout)),
         new(
             UsageTermDimension.Modification,
             new Regex(
@@ -51,8 +49,7 @@ public static class RightsRuleAnalyzer
             new Regex(
                 @"一部改造可|一部改変可|仅限微调|部分改造可|改造可|改変可|允许改模|允许改造|\ballow(?:ed|s)?\s+(?:partial\s+)?modif(?:ication|y)\b|\bedit(?:ing)?\s+allowed\b|\bmodification\s+allowed\b",
                 SafeRegexOptions,
-                RegexTimeout),
-            AllowFreeTextAllowedState: false),
+                RegexTimeout)),
         new(
             UsageTermDimension.CommercialUse,
             new Regex(
@@ -62,8 +59,7 @@ public static class RightsRuleAnalyzer
             new Regex(
                 @"収益化可|営利利用要相談|商用(?:利用)?要相談|商用需联系|商用请咨询|商用可|允许商用|\bcommercial\s+(?:use\s+)?(?:with\s+permission|requires\s+permission|allowed|by\s+contact)\b",
                 SafeRegexOptions,
-                RegexTimeout),
-            AllowFreeTextAllowedState: false),
+                RegexTimeout)),
         new(
             UsageTermDimension.AdultOrSexualUse,
             new Regex(
@@ -73,8 +69,7 @@ public static class RightsRuleAnalyzer
             new Regex(
                 @"R[\s-]*18可|成人向可|\bnsfw\s+allowed\b|\br[\s-]*18\s+allowed\b",
                 SafeRegexOptions,
-                RegexTimeout),
-            AllowFreeTextAllowedState: false),
+                RegexTimeout)),
         new(
             UsageTermDimension.ViolentOrGoreUse,
             new Regex(
@@ -84,8 +79,7 @@ public static class RightsRuleAnalyzer
             new Regex(
                 @"R[\s-]*18G可|暴力表現可|\bviolence\s+allowed\b|\bgore\s+allowed\b",
                 SafeRegexOptions,
-                RegexTimeout),
-            AllowFreeTextAllowedState: false),
+                RegexTimeout)),
         new(
             UsageTermDimension.PoliticalOrReligiousUse,
             new Regex(
@@ -95,8 +89,7 @@ public static class RightsRuleAnalyzer
             new Regex(
                 @"政治[・･/／、,\s]*宗教(?:利用)?可|\bpolitical\s+use\s+allowed\b",
                 SafeRegexOptions,
-                RegexTimeout),
-            AllowFreeTextAllowedState: false),
+                RegexTimeout)),
         new(
             UsageTermDimension.AiTrainingUse,
             new Regex(
@@ -106,19 +99,7 @@ public static class RightsRuleAnalyzer
             new Regex(
                 @"AI学習可|允许AI训练|\bai\s+training\s+allowed\b",
                 SafeRegexOptions,
-                RegexTimeout),
-            AllowFreeTextAllowedState: false),
-        new(
-            UsageTermDimension.CreditRequired,
-            new Regex(
-                @"クレジット表記必須|クレジット必須|クレジット記載必須|作者名(?:の)?記載必須|必須署名|必须署名|借物表必写|请标注作者|需署名|\bcredit\s*(?:notation\s*)?required\b|\bmust\s+credit\b|\battribution\s+required\b",
-                SafeRegexOptions,
-                RegexTimeout),
-            new Regex(
-                @"クレジット(?:表記)?任意|クレジット不要|署名任意|无需署名|\bcredit\s*(?:is\s*)?(?:optional|unnecessary|not\s+required)\b",
-                SafeRegexOptions,
-                RegexTimeout),
-            AllowFreeTextAllowedState: true),
+                RegexTimeout)),
     ];
 
     private static readonly Regex HttpUrlCandidateRegex = new(
@@ -372,6 +353,11 @@ public static class RightsRuleAnalyzer
             AutomaticSnapshot: null);
     }
 
+    internal static AssetRightsNotice CreditRequiredReminder { get; } = new(
+        RightsNoticeCodes.CreditRequired,
+        RightsNoticeSeverity.Reminder,
+        "Asset metadata indicates creator credit attribution is required.");
+
     internal static List<AssetRightsNotice> BuildTermNotices(AssetUsageTerms terms)
     {
         var result = new List<AssetRightsNotice>();
@@ -433,10 +419,7 @@ public static class RightsRuleAnalyzer
 
         if (terms.CreditRequired == TermPolicyState.Conditional)
         {
-            result.Add(new AssetRightsNotice(
-                RightsNoticeCodes.CreditRequired,
-                RightsNoticeSeverity.Reminder,
-                "Asset metadata indicates creator credit attribution is required."));
+            result.Add(CreditRequiredReminder);
         }
 
         if (terms.AreAllUnknown)
@@ -603,50 +586,26 @@ public static class RightsRuleAnalyzer
             TermPolicyState detected;
             bool conflicted = false;
 
-            if (rule.AllowFreeTextAllowedState)
+            if (prohibitedMatch.Success && conditionalOrAllowMatch.Success)
             {
-                // CreditRequired: ProhibitedRegex matches "required" (-> Conditional), ConditionalOrAllowRegex matches "optional" (-> Allowed).
-                if (prohibitedMatch.Success && conditionalOrAllowMatch.Success)
-                {
-                    detected = TermPolicyState.Conditional;
-                    conflicted = true;
-                }
-                else if (prohibitedMatch.Success)
-                {
-                    detected = TermPolicyState.Conditional;
-                }
-                else if (conditionalOrAllowMatch.Success)
-                {
-                    detected = TermPolicyState.Allowed;
-                }
-                else
-                {
-                    continue;
-                }
+                detected = TermPolicyState.Conditional;
+                conflicted = true;
+            }
+            else if (prohibitedMatch.Success)
+            {
+                detected = TermPolicyState.Prohibited;
+            }
+            else if (conditionalOrAllowMatch.Success)
+            {
+                // Conservative policy: free-text conditional/allow mentions never promote to Allowed.
+                detected = IsExplicitConditionalCue(conditionalOrAllowMatch.Value)
+                    ? TermPolicyState.Conditional
+                    : TermPolicyState.Unknown;
+                if (detected == TermPolicyState.Unknown) continue;
             }
             else
             {
-                if (prohibitedMatch.Success && conditionalOrAllowMatch.Success)
-                {
-                    detected = TermPolicyState.Conditional;
-                    conflicted = true;
-                }
-                else if (prohibitedMatch.Success)
-                {
-                    detected = TermPolicyState.Prohibited;
-                }
-                else if (conditionalOrAllowMatch.Success)
-                {
-                    // Conservative policy: free-text conditional/allow mentions never promote to Allowed.
-                    detected = IsExplicitConditionalCue(conditionalOrAllowMatch.Value)
-                        ? TermPolicyState.Conditional
-                        : TermPolicyState.Unknown;
-                    if (detected == TermPolicyState.Unknown) continue;
-                }
-                else
-                {
-                    continue;
-                }
+                continue;
             }
 
             if (prohibitedMatch.Success)
@@ -659,31 +618,49 @@ public static class RightsRuleAnalyzer
                 AddMatchExcerpt(text, conditionalOrAllowMatch.Index, excerpts, excerptSeen, ref redactedPathCount);
             }
 
-            if (freeTextStates.TryGetValue(rule.Dimension, out TermPolicyState existing) && existing != detected)
+            hasAmbiguousClause |= Merge(rule.Dimension, detected, conflicted);
+        }
+
+        if (structuredTerms.CreditRequired != TermPolicyState.Unknown) return;
+        var (required, optional) = CreditClauseMatcher.Find(text);
+        if (required < 0 && optional < 0) return;
+
+        if (required >= 0) AddMatchExcerpt(text, required, excerpts, excerptSeen, ref redactedPathCount);
+        if (optional >= 0) AddMatchExcerpt(text, optional, excerpts, excerptSeen, ref redactedPathCount);
+
+        // Only this dimension can infer Allowed (credit is optional) from plain text.
+        hasAmbiguousClause |= Merge(
+            UsageTermDimension.CreditRequired,
+            required >= 0 ? TermPolicyState.Conditional : TermPolicyState.Allowed,
+            required >= 0 && optional >= 0);
+
+        bool Merge(UsageTermDimension dimension, TermPolicyState detected, bool conflicted)
+        {
+            if (freeTextStates.TryGetValue(dimension, out TermPolicyState existing) && existing != detected)
             {
-                freeTextStates[rule.Dimension] = TermPolicyState.Conditional;
+                freeTextStates[dimension] = TermPolicyState.Conditional;
                 conflicted = true;
             }
             else
             {
-                freeTextStates[rule.Dimension] = detected;
-                if (!freeTextOrigins.TryGetValue(rule.Dimension, out RightsExtractionOrigin prevOrigin) || origin > prevOrigin)
+                freeTextStates[dimension] = detected;
+                if (!freeTextOrigins.TryGetValue(dimension, out RightsExtractionOrigin prevOrigin) || origin > prevOrigin)
                 {
-                    freeTextOrigins[rule.Dimension] = origin;
+                    freeTextOrigins[dimension] = origin;
                 }
             }
 
             if (conflicted)
             {
-                hasAmbiguousClause = true;
                 AddNotice(
                     notices,
                     noticeSeen,
                     new AssetRightsNotice(
                         RightsNoticeCodes.AmbiguousClause,
                         RightsNoticeSeverity.Reminder,
-                        $"Conflicting or conditional clauses were detected for {rule.Dimension}; downgraded to Conditional for manual review."));
+                        $"Conflicting or conditional clauses were detected for {dimension}; downgraded to Conditional for manual review."));
             }
+            return conflicted;
         }
     }
 

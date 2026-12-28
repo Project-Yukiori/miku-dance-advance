@@ -36,13 +36,13 @@ public sealed class FfmpegSceneVideoDecoder : ISceneVideoDecoder
         if (!Path.IsPathFullyQualified(absoluteScratchRoot))
             throw new ArgumentException("Media decoding requires an explicit absolute scratch directory.", nameof(absoluteScratchRoot));
         string directory = Path.Combine(Path.GetFullPath(absoluteScratchRoot), "media-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "source" + Path.GetExtension(asset.Name));
+        var scratch = new FfmpegVideoScratch(directory, path);
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(operationTimeout);
-            await File.WriteAllBytesAsync(path, asset.CopyBytes(), timeout.Token).ConfigureAwait(false);
+            await scratch.WriteAsync(asset.CopyBytes(), timeout.Token).ConfigureAwait(false);
             string json = await tools.RunProbeAsync(
                 ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,color_transfer,color_primaries,color_space",
                     "-of", "json", path], timeout.Token).ConfigureAwait(false);
@@ -55,18 +55,17 @@ public sealed class FfmpegSceneVideoDecoder : ISceneVideoDecoder
                 throw new InvalidDataException("Decoded media dimensions exceed the configured frame budget.");
             static string? Metadata(JsonElement stream, string name)
                 => stream.TryGetProperty(name, out var value) ? value.GetString() : null;
-            return new Session(tools.FfmpegPath, directory, path, asset.Sha256, width, height, operationTimeout,
+            return new Session(tools.FfmpegPath, scratch, asset.Sha256, width, height, operationTimeout,
                 Metadata(stream, "color_transfer"), Metadata(stream, "color_primaries"), Metadata(stream, "color_space"));
         }
-        catch
+        catch (Exception error)
         {
-            File.Delete(path);
-            Directory.Delete(directory);
+            await scratch.CleanupFailedOpenAsync(error).ConfigureAwait(false);
             throw;
         }
     }
 
-    private sealed class Session(string executable, string directory, string path, string sha256, int width, int height,
+    private sealed class Session(string executable, FfmpegVideoScratch scratch, string sha256, int width, int height,
         TimeSpan operationTimeout, string? transfer, string? primaries, string? colorSpace) : ISceneVideoDecodeSession
     {
         private readonly SemaphoreSlim gate = new(1, 1);
@@ -89,7 +88,7 @@ public sealed class FfmpegSceneVideoDecoder : ISceneVideoDecoder
                 try
                 {
                     if (cursor?.NeedsRestart(mediaTicks) == true) await ResetAsync().ConfigureAwait(false);
-                    pipe ??= FfmpegVideoDecodePipe.Start(executable, path, width, height);
+                    pipe ??= FfmpegVideoDecodePipe.Start(executable, scratch.SourcePath, width, height);
                     cursor ??= new FfmpegVideoCursor(pipe.ReadAsync, operationTimeout);
                     var frame = await cursor.AdvanceAsync(mediaTicks, timeout.Token).ConfigureAwait(false);
                     return new(width, height, frame.Pixels, frame.PresentationTicks, cursor.Ended, transfer, primaries, colorSpace);
@@ -123,9 +122,7 @@ public sealed class FfmpegSceneVideoDecoder : ISceneVideoDecoder
             {
                 disposed = true;
                 await ResetAsync().ConfigureAwait(false);
-                // Keep failed cleanup retryable. This removes only this session's generated file and directory.
-                File.Delete(path);
-                if (Directory.Exists(directory)) Directory.Delete(directory);
+                await scratch.CleanupAsync().ConfigureAwait(false);
             }
             finally { gate.Release(); }
         }

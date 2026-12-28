@@ -1394,6 +1394,7 @@
   "Mda.Text.Classic.Import.EffectsPrompt": "选择这个工程的 EMM，或只使用模型与配件自身的效果。",
   "Mda.Text.Classic.Import.EffectsTitle": "传统效果配置",
   "Mda.Text.Classic.Import.ImplicitEffects": "只使用自身效果",
+  "Mda.Text.Texture.DecodedBudgetExceeded": "模型贴图解码后的总像素字节数超过了读取上限。",
   "Mda.Text.Classic.Resources.BudgetExceeded": "所选 MMD 色阶贴图的文件字节或解码后占用超出了读取容量上限。",
   "Mda.Text.Classic.Resources.InvalidEmbeddedImage": "MMD 内嵌贴图已损坏或格式不受支持：{0}",
   "Mda.Text.Classic.Resources.InvalidEmbeddedSize": "MMD 内嵌贴图的字节长度无效：{0}",

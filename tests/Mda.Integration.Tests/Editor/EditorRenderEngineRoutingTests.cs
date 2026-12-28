@@ -12,6 +12,7 @@ using Yukiori.Application;
 using Yukiori.Core;
 using Yukiori.Formats;
 using Yukiori.ViewOutput;
+using Yukiori.ViewOutput.D3D12;
 using Xunit;
 
 namespace Mda.Integration.Tests;
@@ -21,6 +22,70 @@ public sealed class EditorRenderEngineRoutingTests : IAsyncDisposable
 {
     private readonly HeadlessUnitTestSession session = HeadlessTestHost.Start(QualityLoadingAppBuilder.BuildAvaloniaApp);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData(ViewTemporalUpscalingMode.Fsr, FrameAntialiasing.Off, ViewUpscalingMode.Off, FrameAlphaOutput.LegacyMax)]
+    [InlineData(ViewTemporalUpscalingMode.XeSs, FrameAntialiasing.Off, ViewUpscalingMode.Off, FrameAlphaOutput.LegacyMax)]
+    [InlineData(ViewTemporalUpscalingMode.Off, FrameAntialiasing.Taa, ViewUpscalingMode.Off, FrameAlphaOutput.LegacyMax)]
+    [InlineData(ViewTemporalUpscalingMode.Off, FrameAntialiasing.Off, ViewUpscalingMode.Fsr1, FrameAlphaOutput.Straight)]
+    [InlineData(ViewTemporalUpscalingMode.Off, FrameAntialiasing.Off, ViewUpscalingMode.Off, FrameAlphaOutput.Straight)]
+    public async Task CaptureAndPreflightAgreeOnAlphaForInheritedQuality(ViewTemporalUpscalingMode temporal,
+        FrameAntialiasing aa, ViewUpscalingMode spatial, FrameAlphaOutput expected)
+    {
+        var quality = new ViewQualityOptions(Antialiasing: aa, Upscaling: new() { Mode = spatial },
+            TemporalUpscaling: new() { Mode = temporal });
+        foreach (float opacity in new[] { 1f, .5f, 0f })
+        {
+            var background = new Vector4(.2f, .3f, .4f, opacity);
+            var sink = System.Reflection.DispatchProxy.Create<IViewPluginCaptureRenderer, CaptureProbe>();
+            var probe = (CaptureProbe)sink;
+            await using var wrapper = new EditorModernRenderEngine.OutputRenderer(sink, background, D3D12ViewStyleCatalog.Empty, quality);
+            OriginalFrameScene scene = new(new(SceneSnapshot.CreateEmpty(), []));
+            wrapper.ValidateRenderingStyles(scene, []);
+            wrapper.ValidateSceneInputs(new(2, 2, 0, scene, null, null, null));
+            var frame = new OfflineFrame(new OfflineFramePlan(2, 2, new(30), 0, 0).GetSample(0), 2, 2, scene, null, null, null);
+            await Assert.ThrowsAsync<EndOfStreamException>(() => wrapper.CaptureAsync(frame, Token).AsTask());
+            Assert.Equal(3, probe.Scenes.Count);
+            foreach (var actual in probe.Scenes)
+            {
+                Assert.Equal(background, actual.Options!.BackgroundColor);
+                Assert.Equal(opacity == 1 ? expected : FrameAlphaOutput.Straight, actual.Options.AlphaOutput);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(null, FrameAlphaOutput.LegacyMax)]
+    [InlineData(FrameAntialiasing.Off, FrameAlphaOutput.Straight)]
+    public async Task ExplicitCaptureAaOverridesSceneTaa(FrameAntialiasing? requested, FrameAlphaOutput expected)
+    {
+        var sink = System.Reflection.DispatchProxy.Create<IViewPluginCaptureRenderer, CaptureProbe>();
+        await using var wrapper = new EditorModernRenderEngine.OutputRenderer(sink, Vector4.One,
+            D3D12ViewStyleCatalog.Empty, new(Antialiasing: requested));
+        var options = new OriginalFrameOptions(OriginalAlphaBlendMode.Normal, true, false) { Antialiasing = FrameAntialiasing.Taa };
+        wrapper.ValidateRenderingStyles(new(new(SceneSnapshot.CreateEmpty(), []), options: options), []);
+        Assert.Equal(expected, Assert.Single(((CaptureProbe)sink).Scenes).Options!.AlphaOutput);
+    }
+
+    public class CaptureProbe : System.Reflection.DispatchProxy
+    {
+        internal List<OriginalFrameScene> Scenes { get; } = [];
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == nameof(IAsyncDisposable.DisposeAsync)) return ValueTask.CompletedTask;
+            Scenes.Add(args![0] switch
+            {
+                OriginalFrameScene scene => scene,
+                PreviewFrame preview => preview.Scene,
+                OfflineFrame capture => capture.Scene,
+                _ => throw new NotSupportedException(method.Name)
+            });
+            if (args[0] is OfflineFrame)
+                return ValueTask.FromException<FrameBufferLease>(new EndOfStreamException());
+            return null;
+        }
+    }
 
     [Fact]
     public void ModernCaptureRetainsOptionalDeviceIdentityAcrossTheEditorBinding()

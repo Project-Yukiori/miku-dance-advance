@@ -20,6 +20,9 @@ public static class EditorTextureLoader
     private const int MaximumDimension = 4096;
 
     public static SceneTexture? Load(string modelDirectory, string relative, CancellationToken token = default)
+        => Load(modelDirectory, relative, token, null);
+
+    internal static SceneTexture? Load(string modelDirectory, string relative, CancellationToken token, EditorTextureBudget? budget)
     {
         token.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(relative)) return null;
@@ -27,7 +30,7 @@ public static class EditorTextureLoader
         if (!File.Exists(path)) return null;
 
         using var input = File.OpenRead(path);
-        return Decode(input, relative, token);
+        return Decode(input, relative, token, budget);
     }
 
     internal static SceneTexture Decode(ReadOnlyMemory<byte> bytes, string authoredToken, CancellationToken token = default)
@@ -48,22 +51,34 @@ public static class EditorTextureLoader
             : "贴图路径必须是模型目录内的相对路径：{0}", relative);
     }
 
-    internal static SceneTexture Decode(Stream input, string relative, CancellationToken token = default)
+    internal static SceneTexture Decode(Stream input, string relative, CancellationToken token = default,
+        EditorTextureBudget? budget = null)
+    {
+        using var reservation = budget is null ? null : new EditorTextureBudget.Reservation(budget);
+        var result = DecodeCore(input, relative, token, reservation);
+        token.ThrowIfCancellationRequested();
+        reservation?.Commit();
+        return result;
+    }
+
+    private static SceneTexture DecodeCore(Stream input, string relative, CancellationToken token,
+        EditorTextureBudget.Reservation? reservation)
     {
         try
         {
             string extension = Path.GetExtension(relative).ToLowerInvariant();
-            if (extension is ".tga" or ".dds") return LoadPfim(input, relative, extension == ".dds", token);
+            if (extension is ".tga" or ".dds") return LoadPfim(input, relative, extension == ".dds", token, reservation);
             // Probe before handing the stream to Skia, whose failed codec creation may close it.
             // Sphere maps can carry DDS bytes under .sph/.spa rather than a codec extension.
             Span<byte> magic = stackalloc byte[4];
             bool dds = input.Read(magic) == magic.Length && magic.SequenceEqual("DDS "u8);
             input.Position = 0;
-            if (dds) return LoadPfim(input, relative, true, token);
+            if (dds) return LoadPfim(input, relative, true, token, reservation);
             using var codec = SKCodec.Create(input);
             if (codec is null)
                 throw EditorLocalization.NotSupported("无法识别贴图格式：{0}", relative);
             ValidateDimensions(codec.Info.Width, codec.Info.Height);
+            reservation?.Reserve(codec.Info.Width, codec.Info.Height);
             var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
             using var bitmap = new SKBitmap(info);
             if (bitmap.GetPixels() == IntPtr.Zero) throw EditorLocalization.InvalidData("无法分配贴图像素。");
@@ -85,11 +100,12 @@ public static class EditorTextureLoader
         }
     }
 
-    private static SceneTexture LoadPfim(Stream input, string name, bool dds, CancellationToken token)
+    private static SceneTexture LoadPfim(Stream input, string name, bool dds, CancellationToken token,
+        EditorTextureBudget.Reservation? reservation)
     {
         var config = new PfimConfig(decompress: true, applyColorMap: true);
         bool flipX = false, flipY = false, opaque = false, checkZeroAlphaTga = false;
-        if (dds) opaque = ValidateDds(input);
+        if (dds) opaque = ValidateDds(input, reservation);
         else
         {
             // Pfim treats right-hand origins as BottomLeft, and its TopLeft RLE decoder
@@ -112,6 +128,7 @@ public static class EditorTextureLoader
             bool compressed = header.ImageType is TargaHeader.TargaImageType.RunLengthBW
                 or TargaHeader.TargaImageType.RunLengthColorMap or TargaHeader.TargaImageType.RunLengthTrueColor;
             ValidateTargaPayload(input, header.Width, header.Height, header.PixelDepthBytes, compressed, token);
+            reservation?.Reserve(header.Width, header.Height);
             flipX = header.Orientation is TargaHeader.TargaOrientation.BottomRight or TargaHeader.TargaOrientation.TopRight;
             flipY = header.Orientation is TargaHeader.TargaOrientation.TopLeft or TargaHeader.TargaOrientation.TopRight;
             checkZeroAlphaTga = !indexed && header.PixelDepthBits == 32 && (descriptor & 15) == 0;
@@ -165,7 +182,7 @@ public static class EditorTextureLoader
         return new(name, image.Width, image.Height, rgba);
     }
 
-    private static bool ValidateDds(Stream input)
+    private static bool ValidateDds(Stream input, EditorTextureBudget.Reservation? reservation)
     {
         var header = new DdsHeader(input);
         ValidateDimensions(header.Width, header.Height);
@@ -220,6 +237,7 @@ public static class EditorTextureLoader
             width = Math.Max(1, width / 2); height = Math.Max(1, height / 2);
         }
         if (input.Length - input.Position < payload) throw EditorLocalization.EndOfStream("DDS 像素或 mipmap 数据不完整。");
+        reservation?.Reserve(header.Width, header.Height);
         return opaque;
     }
 

@@ -12,6 +12,30 @@ namespace Mda.Integration.Tests;
 
 public sealed class SharedPhysicsFailureTests
 {
+    [Fact]
+    public void SingleActorRequiresCompleteResetAfterFailedBackendStep()
+    {
+        var backend = new FaultInjectingBackend();
+        using var session = new CharacterPhysicsSession(Definition(), backend);
+        Matrix4x4[] pose = [Matrix4x4.Identity];
+        void Tick() => session.Advance(CharacterPhysicsSession.FixedStepSeconds, pose);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.Advance(-1, pose));
+        Tick();
+        backend.FailNextStep = true;
+        Assert.Throws<IOException>(Tick);
+        Assert.Throws<InvalidOperationException>(Tick);
+        Assert.Throws<InvalidOperationException>(Tick);
+        backend.FailNextInitialize = true;
+        Assert.Throws<IOException>(() => session.Reset(pose));
+        Assert.Throws<InvalidOperationException>(Tick);
+        Assert.Equal(2, backend.StepCalls);
+
+        session.Reset(pose);
+        Tick();
+        Assert.Equal(3, backend.StepCalls);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -185,12 +209,19 @@ public sealed class SharedPhysicsFailureTests
         public bool FailNextRemoveJoint { get; set; }
         public bool FailNextAddJoint { get; set; }
         public int InitializationCount { get; private set; }
+        public bool FailNextStep { get; set; }
+        public bool FailNextInitialize { get; set; }
         public int StepCalls { get; private set; }
         public int LiveBodyCount => bodies.Count;
         public int LiveJointCount => joints.Count;
 
         public void Initialize(CharacterPhysicsDefinition definition, ReadOnlySpan<Matrix4x4> transforms)
         {
+            if (FailNextInitialize)
+            {
+                FailNextInitialize = false;
+                throw new IOException("Injected initialization failure.");
+            }
             bodies.Clear(); joints.Clear(); nextBody = nextJoint = 0; InitializationCount++;
             for (int i = 0; i < definition.Bodies.Count; i++) AddBody(definition.Bodies[i], transforms[i]);
             for (int i = 0; i < definition.Joints.Count; i++)
@@ -222,7 +253,13 @@ public sealed class SharedPhysicsFailureTests
         public void SetBodyKinematic(int index, bool kinematic) => _ = bodies[index];
         public void ApplyImpulse(int index, Vector3 linear, Vector3 angular) => _ = bodies[index];
         public void SetGravity(Vector3 gravity) { }
-        public void Step(float seconds) => StepCalls++;
+        public void Step(float seconds)
+        {
+            StepCalls++;
+            if (!FailNextStep) return;
+            FailNextStep = false;
+            throw new IOException("Injected step failure.");
+        }
         public void Dispose() { bodies.Clear(); joints.Clear(); }
     }
 }

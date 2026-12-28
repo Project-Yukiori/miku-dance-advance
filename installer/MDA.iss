@@ -181,8 +181,9 @@ english.SetupOccupied=Setup cannot establish ownership. Go back and choose a new
 english.SetupChanged=An installed file has changed. Check the old installation and backup. Changing the destination alone will not help.
 english.SetupDenied=Access denied. Check the path and your account permissions.
 english.SetupBusy=A file is in use. Save your work and close the application using it before retrying.
-english.SetupPreviousFolder=The registered installation folder is missing. Check the original drive. For a fresh install, select a separate empty folder and confirm when asked.
-english.SetupFresh=Keep the moved files and backups untouched and install a new copy in the empty destination? Setup will update the uninstall registration for this account. The moved copy will no longer be managed. If shortcuts or associations conflict, go back, select a new Start Menu folder and clear the conflicting options.
+english.SetupPreviousFolder=Check the original drive. Reinstall at the original location or confirm installation in a separate empty folder.
+english.SetupSkipped=MDA is installed. Some shortcuts or file associations could not be verified. Check these items before changing them.
+english.SetupFresh=Keep the moved files and install in this empty folder? This account will manage only the new installation.
 english.SetupPreviousManifest=The previous folder lacks its manifest. Do not mix files or overwrite existing content. Check the complete original backup or seek help.
 english.SetupDrive=A required drive is unavailable. Reconnect it and verify its original drive letter before retrying.
 english.SetupMissing=A required file or folder is missing. Check the registered location, original folder and installer.
@@ -247,8 +248,9 @@ chinesesimplified.SetupOccupied=无法确认下列项目归安装程序管理。
 chinesesimplified.SetupChanged=旧版文件已更改。请核对原安装和备份。仅更换目标目录无法解决。
 chinesesimplified.SetupDenied=访问被拒绝。请检查路径和当前用户的权限。
 chinesesimplified.SetupBusy=文件正在使用。请保存工作并正常退出占用它的程序后重试。
-chinesesimplified.SetupPreviousFolder=找不到登记的旧安装目录。请确认原盘符。如需全新安装，请另选独立的空目录，并在提示时确认。
-chinesesimplified.SetupFresh=是否保留移走的旧文件和备份，在下方空目录全新安装？本账户的卸载登记将指向新安装，不再管理移走的副本。若快捷方式或关联冲突，请返回另选开始菜单文件夹并取消有冲突的选项。
+chinesesimplified.SetupPreviousFolder=请检查原驱动器。可以直接在原位置重装，也可另选独立的空目录并确认全新安装。
+chinesesimplified.SetupSkipped=MDA 已安装。以下快捷方式或文件关联无法确认，请核对后再调整。
+chinesesimplified.SetupFresh=是否保留移走的文件，在下方空目录全新安装？本账户将只管理新安装。
 chinesesimplified.SetupPreviousManifest=旧目录中缺少安装清单。不要拼接文件或覆盖现有内容。请核对原版完整备份或寻求帮助。
 chinesesimplified.SetupDrive=无法访问安装所需的驱动器。请重新连接并确认原盘符后重试。
 chinesesimplified.SetupMissing=找不到安装所需的文件或目录。请核对旧版登记位置、原目录与安装包。
@@ -289,8 +291,9 @@ japanese.SetupOccupied=次の項目の所有元を確認できません。元の
 japanese.SetupChanged=以前のファイルが変更されています。元のインストールとバックアップを確認してください。保存先の変更だけでは解決しません。
 japanese.SetupDenied=アクセスが拒否されました。パスと現在のユーザーの権限を確認してください。
 japanese.SetupBusy=ファイルは使用中です。作業を保存し、使用中のアプリを終了してから再試行してください。
-japanese.SetupPreviousFolder=登録済みの旧フォルダーがありません。元のドライブを確認してください。新規インストールする場合は別の空フォルダーを選び、確認画面で同意してください。
-japanese.SetupFresh=移動したファイルとバックアップを残して、下記の空フォルダーに新規インストールしますか？このアカウントのアンインストール登録は新しいコピーを指し、移動したコピーは管理対象外になります。競合時は戻って別のスタートメニューフォルダーを選び、競合する項目の選択を解除してください。
+japanese.SetupPreviousFolder=元のドライブを確認してください。元の場所で再インストールするか、別の空フォルダーを選んで新規インストールを確認してください。
+japanese.SetupSkipped=MDA をインストールしました。確認できなかったショートカットや関連付けがあります。変更する前に次の項目を確認してください。
+japanese.SetupFresh=移動したファイルを残し、下記の空フォルダーに新規インストールしますか？このアカウントでは新しいインストールのみを管理します。
 japanese.SetupPreviousManifest=以前のフォルダーにマニフェストがありません。ファイルを混在、上書きせず、元の完全なバックアップを確認するかサポートにご相談ください。
 japanese.SetupDrive=必要なドライブを利用できません。再接続し、元のドライブ文字を確認してから再試行してください。
 japanese.SetupMissing=必要なファイルまたはフォルダーがありません。登録先、元のフォルダー、インストーラーを確認してください。
@@ -362,6 +365,7 @@ const
   CheckShell = 0;
   ApplyShell = 1;
   RemoveShell = 2;
+  CheckRetiring = 3;
   CP_UTF8 = 65001;
   MB_ERR_INVALID_CHARS = $00000008;
 
@@ -369,7 +373,8 @@ var
   UserDataPage: TInputDirWizardPage;
   OriginalUserDataRoot, OriginalPreviousUserDataRoot: String;
   DeletePersonalFiles: Boolean;
-  PreviousEntry: String;
+  PreviousEntry, SkippedDetails: String;
+  SkipGroup, SkipDesktop, SkipAssociations: Boolean;
   Prepared, TransferComplete, AllowCurrent: Boolean;
   TransferAttempt: Integer;
   UninstallUserDataRoot: String;
@@ -467,7 +472,7 @@ end;
 
 function NeedsDefaultAppsSettings: Boolean;
 begin
-  if not TransferComplete then
+  if not TransferComplete or SkipAssociations then
   begin
     Result := False;
     Exit;
@@ -795,7 +800,10 @@ end;
 function EditorPathMatches(Exe: String): Boolean;
 begin
   Result := (AllowCurrent and (CompareText(Exe, ExpandConstant('{app}\Mda.App.exe')) = 0)) or
-    ((PreviousEntry <> '') and (CompareText(Exe, PreviousEntry) = 0));
+    ((PreviousEntry <> '') and ((CompareText(Exe, PreviousEntry) = 0) or
+      (SameUserDataPath(ExtractFileDir(PreviousEntry), ExpandConstant('{app}')) and
+       ((CompareText(Exe, ExpandConstant('{app}\Mda.App.exe')) = 0) or
+        (CompareText(Exe, AddBackslash(ExpandConstant('{app}')) + LegacyEditor) = 0)))));
 end;
 
 function ManagedCommand(Key: String; var Exe: String): Boolean;
@@ -853,12 +861,31 @@ begin
   RegDeleteKeyIfEmpty(HKCU, Key);
 end;
 
+function RetiresPreviousEntry: Boolean;
+begin
+  Result := (PreviousEntry <> '') and
+    (CompareText(PreviousEntry, ExpandConstant('{app}\Mda.App.exe')) <> 0);
+end;
+
+procedure CheckRetiringCommand(Key: String);
+var
+  Exe: String;
+begin
+  if ManagedCommand(Key, Exe) and (CompareText(Exe, PreviousEntry) = 0) then
+    RaiseException(Problem('Association', Key + OpenVerb + #13#10 + Exe) + SkippedDetails);
+end;
+
 procedure ReconcileType(Extension, ProgId, Description, Task: String; Mode: Integer);
 var
   Key, Exe, AppKey, LegacyKey, DefaultKey, Candidates, Icon, Current: String;
   Owned, Selected: Boolean;
 begin
   Key := Classes + ProgId;
+  if Mode = CheckRetiring then
+  begin
+    CheckRetiringCommand(Key);
+    Exit;
+  end;
   DefaultKey := Classes + Extension;
   Candidates := DefaultKey + '\OpenWithProgids';
   AppKey := Classes + 'Applications\Mda.App.exe';
@@ -906,6 +933,17 @@ begin
   end;
 end;
 
+procedure ReconcileTypes(Mode: Integer);
+begin
+  ReconcileType('.pma', 'MDA.AdvanceProject', 'MDA Advance project', 'associatepma', Mode);
+  ReconcileType('.pmc', 'MDA.ClassicProject', 'MDA Classic project', 'associatepmc', Mode);
+  ReconcileType('.pmm', 'MDA.MmdProject', 'MMD project', 'associatepmm', Mode);
+  ReconcileType('.pmx', 'MDA.PmxModel', 'MMD PMX model', 'associatemodels', Mode);
+  ReconcileType('.pmd', 'MDA.PmdModel', 'MMD PMD model', 'associatemodels', Mode);
+  ReconcileType('.vmd', 'MDA.VmdMotion', 'MMD motion', 'associatemotions', Mode);
+  ReconcileType('.vpd', 'MDA.VpdPose', 'MMD pose', 'associateposes', Mode);
+end;
+
 procedure ReconcileShell(Mode: Integer);
 var
   AppKey, LegacyKey, Exe, Current, Value: String;
@@ -913,6 +951,13 @@ var
 begin
   AppKey := Classes + 'Applications\Mda.App.exe';
   LegacyKey := Classes + 'Applications\' + LegacyEditor;
+  if Mode = CheckRetiring then
+  begin
+    CheckRetiringCommand(AppKey);
+    CheckRetiringCommand(LegacyKey);
+    ReconcileTypes(Mode);
+    Exit;
+  end;
   Current := ExpandConstant('{app}\Mda.App.exe');
   Selected := False;
   if Mode <> RemoveShell then Selected := HasFileAssociationTasks;
@@ -932,13 +977,7 @@ begin
     WriteSetupValue(Capabilities, 'ApplicationIcon', IconValue(Current));
   end;
 
-  ReconcileType('.pma', 'MDA.AdvanceProject', 'MDA Advance project', 'associatepma', Mode);
-  ReconcileType('.pmc', 'MDA.ClassicProject', 'MDA Classic project', 'associatepmc', Mode);
-  ReconcileType('.pmm', 'MDA.MmdProject', 'MMD project', 'associatepmm', Mode);
-  ReconcileType('.pmx', 'MDA.PmxModel', 'MMD PMX model', 'associatemodels', Mode);
-  ReconcileType('.pmd', 'MDA.PmdModel', 'MMD PMD model', 'associatemodels', Mode);
-  ReconcileType('.vmd', 'MDA.VmdMotion', 'MMD motion', 'associatemotions', Mode);
-  ReconcileType('.vpd', 'MDA.VpdPose', 'MMD pose', 'associateposes', Mode);
+  ReconcileTypes(Mode);
   if Mode = CheckShell then Exit;
   if Selected then
   begin
@@ -994,7 +1033,11 @@ end;
 function CanWriteLink(Path: String): Boolean;
 begin
   Path := ExpandConstant(Path);
-  Result := HasNoUserDataReparsePoints(Path) and not DirExists(Path) and
+  if SameUserDataPath(Path, ExpandConstant('{group}\MDA.lnk')) then
+    Result := not SkipGroup
+  else
+    Result := not SkipDesktop;
+  Result := Result and HasNoUserDataReparsePoints(Path) and not DirExists(Path) and
     (not FileExists(Path) or OwnedLink(Path, False));
 end;
 
@@ -1004,14 +1047,41 @@ begin
     RaiseException(Problem('Shortcut', Path));
 end;
 
-procedure CheckInstallLink(Path: String; Installed: Boolean);
+procedure SkipIntegration(Detail: String);
+begin
+  Log(Detail);
+  SkippedDetails := SkippedDetails + #13#10 + Detail;
+end;
+
+procedure CheckInstallLink(Path: String; Installed: Boolean; var Skip: Boolean);
 begin
   if Installed then
   begin
     if OwnedLink(ExpandConstant(Path), True) then Exit;
+    if RetiresPreviousEntry and OwnedLink(ExpandConstant(Path), False) then
+      RaiseException(Problem('Shortcut', ExpandConstant(Path)));
   end
   else if CanWriteLink(Path) then Exit;
-  RaiseException(Problem('Shortcut', ExpandConstant(Path)));
+  if Skip then Exit;
+  Skip := True;
+  SkipIntegration(ExpandConstant(Path));
+end;
+
+procedure CheckAssociations;
+begin
+  if not SkipAssociations then
+  begin
+    try
+      ReconcileShell(CheckShell);
+    except
+      SkipAssociations := True;
+      SkipIntegration(GetExceptionMessage);
+    end;
+  end;
+  { Check the entire set even if the first conflict stopped CheckShell.
+    Before copying, an exception restores the staged editor. After copying,
+    leave the journal for retry instead of committing broken commands. }
+  if SkipAssociations and RetiresPreviousEntry then ReconcileShell(CheckRetiring);
 end;
 
 function RunTransfer(Phase, FreshFrom: String): String;
@@ -1054,7 +1124,7 @@ begin
     begin
       Prepared := False;
       if (FreshFrom = '') and not WizardSilent and IsPlainLocalUserDataPath(Lines[1]) and
-        not PathsOverlap(Lines[1], WizardDirValue) then
+        (SameUserDataPath(Lines[1], WizardDirValue) or not PathsOverlap(Lines[1], WizardDirValue)) then
       begin
         if MsgBox(CustomMessage('SetupPreviousFolder') + #13#10 + Lines[1] + #13#10#13#10 +
           CustomMessage('SetupFresh') + #13#10 + WizardDirValue + #13#10 + LogLocation,
@@ -1145,6 +1215,10 @@ begin
     ExtractTemporaryFile('transfer.ps1');
     ExtractTemporaryFile('mda-incoming.json');
   end;
+  SkipGroup := False;
+  SkipDesktop := False;
+  SkipAssociations := False;
+  SkippedDetails := '';
   Prepared := True;
   try
     Result := Transfer('Prepare');
@@ -1153,9 +1227,9 @@ begin
       ReadPreviousEntry;
       if (PreviousEntry <> '') and PathsOverlap(ExtractFileDir(PreviousEntry), UserDataPage.Values[0]) then
         RaiseException(Problem('DataOverlap', PreviousEntry + #13#10 + UserDataPage.Values[0]));
-      CheckInstallLink('{group}\MDA.lnk', False);
-      if WizardIsTaskSelected('desktopicon') then CheckInstallLink('{autodesktop}\MDA.lnk', False);
-      ReconcileShell(CheckShell);
+      CheckInstallLink('{group}\MDA.lnk', False, SkipGroup);
+      if WizardIsTaskSelected('desktopicon') then CheckInstallLink('{autodesktop}\MDA.lnk', False, SkipDesktop);
+      CheckAssociations;
     end;
   except
     Result := GetExceptionMessage;
@@ -1181,14 +1255,15 @@ begin
     AllowCurrent := True;
     Failure := Transfer('Verify');
     if Failure <> '' then RaiseException(Failure);
-    CheckInstallLink('{group}\MDA.lnk', True);
-    if WizardIsTaskSelected('desktopicon') then CheckInstallLink('{autodesktop}\MDA.lnk', True);
-    ReconcileShell(ApplyShell);
-    if WizardIsTaskSelected('desktopicon') then
+    CheckInstallLink('{group}\MDA.lnk', True, SkipGroup);
+    if WizardIsTaskSelected('desktopicon') then CheckInstallLink('{autodesktop}\MDA.lnk', True, SkipDesktop);
+    CheckAssociations;
+    if not SkipAssociations then ReconcileShell(ApplyShell);
+    if WizardIsTaskSelected('desktopicon') and not SkipDesktop then
       WriteSetupValue(UninstallKey, 'MdaDesktopTarget', ExpandConstant('{app}\Mda.App.exe'))
     else
     begin
-      if PreviousEntry <> '' then RemoveLink(ExpandConstant('{autodesktop}\MDA.lnk'));
+      if not SkipDesktop and (PreviousEntry <> '') then RemoveLink(ExpandConstant('{autodesktop}\MDA.lnk'));
       if RegValueExists(HKCU, UninstallKey, 'MdaDesktopTarget') then
         RegDeleteValue(HKCU, UninstallKey, 'MdaDesktopTarget');
     end;
@@ -1196,6 +1271,8 @@ begin
     Failure := Transfer('Commit');
     if Failure <> '' then RaiseException(Failure);
     TransferComplete := True;
+    if (SkippedDetails <> '') and not WizardSilent then
+      MsgBox(CustomMessage('SetupSkipped') + SkippedDetails, mbInformation, MB_OK);
   end;
 end;
 
@@ -1393,6 +1470,8 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    { A skipped repair may leave working commands from an earlier install.
+      Recheck each command, value and link against the current editor. }
     AllowCurrent := True;
     ReconcileShell(RemoveShell);
     RemoveLink(ExpandConstant('{group}\MDA.lnk'));

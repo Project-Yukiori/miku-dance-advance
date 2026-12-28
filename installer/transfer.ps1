@@ -35,7 +35,7 @@ function Assert-LocalPath([string]$Path) {
         }
         catch { $_.Exception.GetBaseException().Data['Path'] = $item; throw }
         if ($attributes -band [IO.FileAttributes]::ReparsePoint) { Stop-Transfer 'Unsafe' $item "Redirected path: $item" }
-        if ($item -ne $Path -and !($attributes -band [IO.FileAttributes]::Directory)) { throw "Not a directory: $item" }
+        if ($item -ne $Path -and !($attributes -band [IO.FileAttributes]::Directory)) { Stop-Transfer 'Occupied' $item "Not a directory: $item" }
     }
 }
 
@@ -45,7 +45,7 @@ function Get-PayloadPath([string]$Root, [string]$Name) {
     }
     $path = $Root + '\' + $Name.Replace('/', '\')
     Assert-LocalPath $path
-    if ([IO.Directory]::Exists($path)) { throw "File expected: $path" }
+    if ([IO.Directory]::Exists($path)) { Stop-Transfer 'Occupied' $path "File expected: $path" }
     return $path
 }
 
@@ -61,15 +61,44 @@ function Get-Digest([string]$Path) {
     } finally { $stream.Dispose() }
 }
 
-function Read-Payload([string]$Manifest, [string]$Version, [bool]$Incoming, [bool]$WithClassic) {
-    $data = [IO.File]::ReadAllText($Manifest) | ConvertFrom-Json
-    if ($data.schemaVersion -ne 1 -or $data.product -cne 'MDA' -or $data.runtime -ne 'win-x64' -or
-        !$Version -or $data.version -ne $Version -or !$data.selfContained) { throw 'Invalid package identity' }
+# Both PowerShell versions report malformed JSON as ArgumentException.
+# Only an unfinished object is eligible. Reject recognizable foreign headers
+# even when cut short. Never recover file names or hashes from the fragment.
+function Test-InterruptedReceipt([string]$Text, [string]$Version) {
+    if ($Text -notmatch '^\s*\{\s*("|$)') { return $false }
+    $tokens = $Text -replace '"(?:[^"\\]|\\.)*(?:"|$)', ''
+    if ([regex]::Matches($tokens, '\{').Count -le [regex]::Matches($tokens, '\}').Count) { return $false }
+    $expected = @{ product = '"MDA"'; schemaVersion = '1'; runtime = '"win-x64"'; version = '"' + $Version + '"'; selfContained = 'true' }
+    foreach ($field in $expected.Keys) {
+        foreach ($match in [regex]::Matches($Text, '(?i)"' + $field + '"\s*:\s*("[^"]*"|[^"\s,}\]]+)(?=\s*(?:[,}\]]|$))')) {
+            if ($match.Groups[1].Value -cne $expected[$field]) { return $false }
+        }
+    }
+    return $true
+}
+
+function Read-Receipt([string]$Manifest, [string]$Version, [bool]$Repair) {
+    $text = [IO.File]::ReadAllText($Manifest)
+    if ($Repair -and [string]::IsNullOrWhiteSpace($text)) { return $null }
+    try { $data = ConvertFrom-Json -InputObject $text }
+    catch [ArgumentException] {
+        if ($Repair -and (Test-InterruptedReceipt $text $Version)) { return $null }
+        throw
+    }
+    if (!$data -or $data.schemaVersion -ne 1 -or $data.product -cne 'MDA' -or $data.runtime -ne 'win-x64' -or
+        !$data.version -or ($Version -and $data.version -ne $Version) -or !$data.selfContained) { throw 'Invalid package identity' }
+    return $data
+}
+
+function Read-Payload([string]$Manifest, [string]$Version, [bool]$Incoming, [bool]$WithClassic, [switch]$Partial) {
+    if (!$Version) { throw 'Invalid package identity' }
+    $data = Read-Receipt $Manifest $Version ($Partial -and !$Incoming)
+    if ($null -eq $data) { return @{} }
     $files = @{}
     foreach ($file in $data.files) {
         $name = $file.path
         if ($name -isnot [string] -or $file.sha256 -isnot [string] -or $file.sha256 -notmatch '^[a-f0-9]{64}$' -or
-            $name -match '(^|/)(unins\d+\.(exe|dat|msg)|package-manifest\.json)$|\.(pma|pmc|pmx|pmd|pmm|vmd|vpd|lnk)$') {
+            $name -match '^\.mda-(backup|preserved)-|(^|/)(unins\d+\.(exe|dat|msg)|package-manifest\.json)$|\.(pma|pmc|pmx|pmd|pmm|vmd|vpd|lnk)$') {
             throw "Invalid file identity: $name"
         }
         if ($Incoming -and $name -match '(^|/)Mmd\.Modern\..*\.(exe|dll|deps\.json|runtimeconfig\.json)$') {
@@ -80,7 +109,7 @@ function Read-Payload([string]$Manifest, [string]$Version, [bool]$Incoming, [boo
     }
     $prefix = if ($files.ContainsKey('Mmd.Modern.App.exe')) { 'Mmd.Modern.App' } else { 'Mda.App' }
     foreach ($suffix in '.exe','.dll','.deps.json','.runtimeconfig.json') {
-        if (!$files.ContainsKey($prefix + $suffix) -or
+        if ((!$Partial -and !$files.ContainsKey($prefix + $suffix)) -or
             ($prefix -eq 'Mmd.Modern.App' -and $files.ContainsKey('Mda.App' + $suffix))) { throw 'Ambiguous editor payload' }
     }
     $files.Add('package-manifest.json', (Get-Digest $Manifest))
@@ -222,33 +251,128 @@ function Get-OldPayload($Registration, [string]$root) {
     return $old
 }
 
-function New-Transfer($Registration, [string]$Target, [string]$PackageHash, [string]$Selection, [string]$ConfirmedMissing) {
-    Assert-LocalPath $Target
+# Only migrate from a different root when the complete original can be
+# verified. In place, the new package determines the write set. A partial
+# old receipt can identify retired binaries, never arbitrary files to delete.
+function Get-RepairPayload($Registration, [string]$Root, $Incoming) {
+    $known = @{}
+    $retire = @{}
+    if ($Registration) {
+        $base = Get-UninstallerName $Registration $Root
+        $manifest = Get-PayloadPath $Root 'package-manifest.json'
+        if ([IO.File]::Exists($manifest)) {
+            try { $known = Read-Payload $manifest $Registration.DisplayVersion $false $false -Partial }
+            catch { $_.Exception.GetBaseException().Data['Path'] = $manifest; throw }
+        }
+        $hasUninstaller = [IO.File]::Exists((Get-PayloadPath $Root ($base + '.exe'))) -or
+            [IO.File]::Exists((Get-PayloadPath $Root ($base + '.dat')))
+        foreach ($suffix in '.exe','.dat','.msg') {
+            if (!$hasUninstaller) { break }
+            $name = $base + $suffix
+            $path = Get-PayloadPath $Root $name
+            if ($suffix -eq '.msg' -and ![IO.File]::Exists($path)) { continue }
+            if (![IO.File]::Exists($path)) { Stop-Transfer 'Registration' $path 'Incomplete previous uninstaller' }
+            $known.Add($name, (Get-Digest $path))
+            $retire[$name] = $true
+        }
+        foreach ($name in $known.Keys) {
+            if ($name -match '^(classic-host/|tools/classic/|Mmd\.Modern\..+\.(exe|dll|deps\.json|runtimeconfig\.json)$)') {
+                $retire[$name] = $true
+            }
+        }
+        # The retired bundled style shipped exactly these three files.
+        # Neither a plugin directory nor an assembly prefix proves ownership.
+        foreach ($leaf in 'Mda.StylePlugin.Genshin.dll','Mda.StylePlugin.Genshin.deps.json','mda-plugin.json') {
+            $name = 'plugins/mda.style.genshin/' + $leaf
+            if ($known.ContainsKey($name)) { $retire[$name] = $true }
+        }
+        foreach ($file in $classicHostFiles) {
+            foreach ($name in $file, "runtimes/win-x64/native/$file") {
+                if ($known.ContainsKey($name)) { $retire[$name] = $true }
+            }
+        }
+    }
+    foreach ($name in (@($Incoming.Keys) + @($retire.Keys) | Sort-Object -Unique)) {
+        $path = Get-PayloadPath $Root $name
+        if (![IO.File]::Exists($path)) { continue }
+        if (!$Registration -and $name -eq 'package-manifest.json') {
+            # A destination receipt without a matching registration confers
+            # no ownership. In particular, never repair an unreadable one.
+            try { [void](Read-Receipt $path '' $false) }
+            catch [ArgumentException] { Stop-Transfer 'Occupied' $path 'Invalid unregistered receipt' }
+            catch { $_.Exception.GetBaseException().Data['Path'] = $path; throw }
+        }
+        $digest = Get-Digest $path
+        $keep = !$known.ContainsKey($name) -or $known[$name] -ne $digest
+        if ($keep -and !$Incoming.ContainsKey($name)) {
+            Stop-Transfer 'Changed' $path "Previous file changed: $name"
+        }
+        [pscustomobject]@{ name = $name; hash = $digest; keep = $keep }
+    }
+}
+
+function New-Transfer($Registration, [string]$Target, $Incoming, [string]$Selection, [string]$ConfirmedMissing) {
+    $exists = Test-SetupDirectory $Target
     $root = ''
+    $entry = ''
     $files = @()
-    if ($null -ne $Registration) {
+    if ($Registration) {
         $root = Get-RegisteredRoot $Registration
         if ($root -ne $Target -and (($root + '\').StartsWith($Target + '\', [StringComparison]::OrdinalIgnoreCase) -or
-            ($Target + '\').StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase))) { Stop-Transfer 'Overlap' "$root / $Target" 'Overlapping installations' }
-        if (!$ConfirmedMissing) {
-            $files = @(Get-OldPayload $Registration $root)
-        } else {
-            if ($root -ne $ConfirmedMissing) { Stop-Transfer 'Registration' $root 'Registration changed' }
-            if ($root -eq $Target) { Stop-Transfer 'Overlap' $Target 'Choose a separate empty folder' }
-            Assert-MissingSource $Registration $root
-            if ((Test-SetupDirectory $Target) -and [IO.Directory]::GetFileSystemEntries($Target).Length) {
-                Stop-Transfer 'Occupied' $Target 'Fresh installation needs an empty folder'
-            }
-            # No previous entry, shell ownership, file moves or backup to retire.
-            $root = ''
+            ($Target + '\').StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase))) {
+            Stop-Transfer 'Overlap' "$root / $Target" 'Overlapping installations'
         }
-    } elseif ($ConfirmedMissing) {
-        Stop-Transfer 'Registration' $ConfirmedMissing 'Registration disappeared'
+        if ($Registration.DisplayVersion -isnot [string] -or [string]::IsNullOrWhiteSpace($Registration.DisplayVersion)) {
+            Stop-Transfer 'Registration' $root 'Missing installation version'
+        }
+        [void](Get-UninstallerName $Registration $root)
+    }
+    if ($ConfirmedMissing) {
+        if ($root -ne $ConfirmedMissing) { Stop-Transfer 'Registration' $ConfirmedMissing 'Registration changed' }
+        if ($root -ne $Target) { Assert-MissingSource $Registration $root }
+        if ($exists -and [IO.Directory]::GetFileSystemEntries($Target).Length) {
+            Stop-Transfer 'Occupied' $Target 'Fresh installation needs an empty folder'
+        }
+    }
+    if ($root -and $root -ne $Target) {
+        if ($ConfirmedMissing) { $root = '' }
+        else {
+            $files = @(Get-OldPayload $Registration $root)
+            foreach ($file in $files) {
+                if ($file.name -in 'Mda.App.exe','Mmd.Modern.App.exe') { $entry = $root + '\' + $file.name }
+            }
+            if ($exists) {
+                $files += @(foreach ($item in Get-RepairPayload $null $Target $Incoming) {
+                    $item | Add-Member NoteProperty destination $true -PassThru
+                })
+            }
+        }
+    } elseif ($Registration -and (!$exists -or ![IO.Directory]::GetFileSystemEntries($Target).Length)) {
+        # Same registered path on a ready drive. No source files to retire.
+        $entry = $Target + '\Mda.App.exe'
+        $root = ''
+    } elseif ($exists) {
+        $files = @(Get-RepairPayload $Registration $Target $Incoming)
+        if ($files.Count) { $root = $Target }
+        if ($Registration) {
+            $entry = $Target + '\Mda.App.exe'
+            if ([IO.File]::Exists((Get-PayloadPath $Target 'Mmd.Modern.App.exe'))) { $entry = $Target + '\Mmd.Modern.App.exe' }
+        }
+    }
+    if ($exists) {
+        foreach ($path in [IO.Directory]::EnumerateFileSystemEntries($Target)) {
+            $name = [IO.Path]::GetFileName($path)
+            if ($name -match '^\.mda-backup-') { Stop-Transfer 'Recovery' $path 'Unresolved backup' }
+            if ($name -match '^unins\d+\.(exe|dat|msg)$' -and
+                (!$Registration -or $root -ne $Target -or $name -notin @($files | ForEach-Object { $_.name }))) {
+                Stop-Transfer 'Occupied' $path 'Unrecognized uninstaller'
+            }
+        }
     }
     return [pscustomobject]@{
-        source = $root; target = $Target; package = $PackageHash; selection = $Selection
+        source = $root; target = $Target; package = $Incoming['package-manifest.json']; selection = $Selection
         folder = '.mda-backup-' + [guid]::NewGuid().ToString('N')
-        files = $files; committed = $false
+        files = $files; committed = $false; entry = $entry
     }
 }
 
@@ -258,9 +382,15 @@ function Get-Moves($State) {
     if ($State.folder -notmatch '^\.mda-backup-[a-f0-9]{32}$') { throw 'Unknown backup' }
     $i = 0
     foreach ($file in $State.files) {
-        $path = Get-PayloadPath $State.source $file.name
-        $backup = Get-PayloadPath $State.source ($State.folder + '/' + $i + '.bak')
-        [pscustomobject]@{ path = $path; backup = $backup; hash = $file.hash }
+        $origin = if ($file.PSObject.Properties['destination']) { $State.target } else { $State.source }
+        $path = Get-PayloadPath $origin $file.name
+        # Old pending records have no keep flag. Retain unknown originals
+        # under their relative names, outside Inno's uninstall file list.
+        $keep = $file.PSObject.Properties['keep'] -and $file.keep
+        $relative = if ($keep) { $State.folder.Replace('-backup-', '-preserved-') + '/' + $file.name + '.bak' }
+                    else { $State.folder + '/' + $i + '.bak' }
+        $backup = Get-PayloadPath $origin $relative
+        [pscustomobject]@{ path = $path; backup = $backup; hash = $file.hash; keep = $keep; origin = $origin }
         $i++
     }
 }
@@ -322,13 +452,15 @@ function Assert-Destination($State, $Incoming, [bool]$Resume, [bool]$Installed) 
 function Move-PreviousPayload($State) {
     if (!$State.files.Count) { return }
     $moves = @(Get-Moves $State)
-    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($moves[0].backup))
     foreach ($move in $moves) {
         if ([IO.File]::Exists($move.backup)) {
             if ((Get-Digest $move.backup) -ne $move.hash) { Stop-Transfer 'Recovery' $move.backup 'Backup changed' }
         } else {
             if ((Get-Digest $move.path) -ne $move.hash) { Stop-Transfer 'Changed' $move.path 'Source changed' }
-            try { [IO.File]::Move($move.path, $move.backup) }
+            try {
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($move.backup))
+                [IO.File]::Move($move.path, $move.backup)
+            }
             catch { $_.Exception.GetBaseException().Data['Path'] = $move.path; throw }
         }
     }
@@ -337,15 +469,23 @@ function Move-PreviousPayload($State) {
 function Close-Transfer($State) {
     foreach ($move in Get-Moves $State) {
         if (![IO.File]::Exists($move.backup)) {
+            if ($State.committed -and $move.keep) { Stop-Transfer 'Recovery' $move.backup 'Missing preserved file' }
             if (!$State.committed -and (Get-Digest $move.path) -ne $move.hash) { throw 'Cannot locate original' }
             continue
         }
         if ((Get-Digest $move.backup) -ne $move.hash) { Stop-Transfer 'Recovery' $move.backup 'Backup changed' }
         if ($State.committed) {
-            [IO.File]::Delete($move.backup)
+            if (!$move.keep) { [IO.File]::Delete($move.backup) }
         } else {
             # Never replace a file left by a partial install. The same package can resume.
             [IO.File]::Move($move.backup, $move.path)
+            if ($move.keep) {
+                $dir = [IO.Path]::GetDirectoryName($move.backup)
+                while ($dir -ne $move.origin -and ![IO.Directory]::GetFileSystemEntries($dir).Length) {
+                    [IO.Directory]::Delete($dir, $false)
+                    $dir = [IO.Path]::GetDirectoryName($dir)
+                }
+            }
         }
     }
     if ($State.committed) {
@@ -353,6 +493,7 @@ function Close-Transfer($State) {
         # consider parents of files that were actually accounted for.
         $parents = @{}
         foreach ($file in $State.files) {
+            if ($file.PSObject.Properties['destination']) { continue }
             $parent = [IO.Path]::GetDirectoryName((Get-PayloadPath $State.source $file.name))
             while ($parent -ne $State.source) {
                 $parents[$parent] = $true
@@ -393,11 +534,17 @@ function Invoke-Transfer($Store, $Registration, [string]$Action, [string]$Target
     $hash = $incoming['package-manifest.json']
     $resume = $null -ne $state
     if ($resume) {
+        if ($state.PSObject.Properties['entry'] -and $state.entry) {
+            $registered = if ($state.source) { $state.source } else { $state.target }
+            if ($state.entry -notin ($registered + '\Mda.App.exe'), ($registered + '\Mmd.Modern.App.exe')) {
+                Stop-Transfer 'Retry' $state.target 'Invalid pending entry'
+            }
+        }
         if ($state.target -ne $Target -or $state.selection -ne $Selection -or $state.package -ne $hash) {
             Stop-Transfer 'Retry' $state.target 'Retry with the original installer, destination and component selection'
         }
     } elseif ($Action -eq 'Prepare') {
-        $state = New-Transfer $Registration $Target $hash $Selection $ConfirmedMissing
+        $state = New-Transfer $Registration $Target $incoming $Selection $ConfirmedMissing
     } else { throw 'Missing upgrade receipt' }
 
     if ($Action -in 'Verify','Commit') {
@@ -411,12 +558,28 @@ function Invoke-Transfer($Store, $Registration, [string]$Action, [string]$Target
     switch ($Action) {
         'Prepare' {
             Assert-Destination $state $incoming $resume $false
-            if (!$resume) { $Store.SetValue($key, ($state | ConvertTo-Json -Depth 5 -Compress)) }
+            if (!$resume) {
+                foreach ($folder in $state.folder, $state.folder.Replace('-backup-', '-preserved-')) {
+                    foreach ($base in $state.source, $Target) {
+                        if (!$base) { continue }
+                        $path = $base + '\' + $folder
+                        Assert-LocalPath $path
+                        if ([IO.Directory]::Exists($path) -or [IO.File]::Exists($path)) {
+                            Stop-Transfer 'Recovery' $path 'Backup destination already exists'
+                        }
+                    }
+                }
+                $Store.SetValue($key, ($state | ConvertTo-Json -Depth 5 -Compress))
+            }
             Move-PreviousPayload $state
+            Assert-Destination $state $incoming $resume $false
             $previous = ''
-            foreach ($file in $state.files) {
-                if ($file.name -in 'Mda.App.exe','Mmd.Modern.App.exe') {
-                    $previous = $state.source + '\' + $file.name
+            if ($state.PSObject.Properties['entry']) {
+                $previous = $state.entry
+            } else {
+                # Resume a journal written before the shell target was separated.
+                foreach ($file in $state.files) {
+                    if ($file.name -in 'Mda.App.exe','Mmd.Modern.App.exe') { $previous = $state.source + '\' + $file.name }
                 }
             }
             return [pscustomobject]@{ Entry = $previous; Resume = $resume }

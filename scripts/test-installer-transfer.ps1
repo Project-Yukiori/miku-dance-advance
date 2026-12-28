@@ -31,8 +31,13 @@ function Write-Text([string]$Path, [string]$Text) {
 }
 
 function Write-Sample([string]$Root, [string]$Prefix, [string]$Version) {
-    $names = @('runtime.dll', "plugins/mda.style.test/$Prefix.Style.dll", 'plugins/mda.style.test/mda-plugin.json',
+    $names = @('runtime.dll', 'plugins/mda.style.star-rail/Mda.StylePlugin.StarRail.dll',
+        'plugins/mda.style.star-rail/Mda.StylePlugin.StarRail.deps.json', 'plugins/mda.style.star-rail/mda-plugin.json',
         "$Prefix.App.exe", "$Prefix.App.dll", "$Prefix.App.deps.json", "$Prefix.App.runtimeconfig.json")
+    if ($Prefix -eq 'Mmd.Modern') {
+        $names += @('plugins/mda.style.genshin/Mda.StylePlugin.Genshin.dll',
+            'plugins/mda.style.genshin/Mda.StylePlugin.Genshin.deps.json', 'plugins/mda.style.genshin/mda-plugin.json')
+    }
     foreach ($relative in $classicComponentRequiredFiles) { $names += $relative.Replace('Mda.', "$Prefix.") }
     if ($Prefix -eq 'Mda') { $names += 'release-acceptance.json' }
     $files = foreach ($name in $names) {
@@ -104,7 +109,7 @@ function Finish-Install([switch]$StageOnly) {
     Assert-That ([IO.File]::ReadAllText("$to\Mda.App.exe") -ceq 'Mda.App.exe-2.0.0') 'entry'
     foreach ($name in 'Mmd.Modern.App.exe','Mmd.Modern.App.dll','Mmd.Modern.App.runtimeconfig.json',
         'Mmd.Modern.App.deps.json','classic-host\Mmd.Modern.ViewOutput.D3D9.Compatibility.dll','tools\classic\Mmd.Modern.D3D9.Compatibility.dll',
-        'plugins\mda.style.test\Mmd.Modern.Style.dll') {
+        'plugins\mda.style.genshin\Mda.StylePlugin.Genshin.dll') {
         Assert-That (![IO.File]::Exists("$old\$name")) "retired $name"
     }
     Assert-ClassicPayload $to ($selection -eq 'yes')
@@ -190,15 +195,17 @@ foreach ($move in $false,$true) {
             $item = Get-PayloadPath $to $name
             $text = if ($identical) { 'package' } else { 'local' }
             Write-Text $item $text
-            Assert-Failure { Run-Step Prepare } Occupied $item
-            Assert-That (!$memory.value) 'journal for unowned file'
-            Assert-That ([IO.File]::Exists("$old\Mmd.Modern.App.exe") -eq $move) 'moved before approval'
-            $to = "$old-empty"
             Run-Step Prepare
+            Assert-That (![IO.File]::Exists($item)) 'not staged'
             Run-Step Rollback
+            Assert-That ([IO.File]::ReadAllText($item) -ceq $text) 'wrong rollback'
             Run-Step Prepare
             Finish-Install
-            Assert-That ([IO.File]::ReadAllText($item) -ceq $text) 'adopted foreign file'
+            Assert-That ([IO.File]::ReadAllText($item) -ceq 'package') 'wrong installed notice'
+            $kept = @(Get-ChildItem -LiteralPath $to -Force -Directory -Filter '.mda-preserved-*')
+            Assert-That ($kept.Count -eq 1) 'missing backup'
+            $copy = Get-PayloadPath $kept[0].FullName "$name.bak"
+            Assert-That ([IO.File]::ReadAllText($copy) -ceq $text) 'lost foreign file'
         }
     }
 
@@ -212,7 +219,8 @@ foreach ($move in $false,$true) {
         }
         $path = Get-PayloadPath $old $name
         Write-Text $path 'edited'
-        Assert-Failure { Run-Step Prepare } Changed $path
+        if ($move) { Assert-Failure { Run-Step Prepare } Changed $path }
+        else { Run-Step Prepare; Run-Step Rollback }
         Assert-That ([IO.File]::ReadAllText($path) -ceq 'edited') 'changed modified file'
         Write-Text $path 'original'
         Run-Step Prepare
@@ -329,7 +337,8 @@ foreach ($missing in $false,$true) {
         } else {
             $empty = $to
             $to = $old
-            Assert-Failure { Run-Step Prepare } Occupied (Get-PayloadPath $old $name)
+            Assert-Failure { Run-Step Prepare } Recovery "$old\.mda-backup-prior"
+            Assert-That ((Get-FixtureProof $saved) -ceq $proof) 'lost notice'
             $to = $empty
             Run-Step Prepare
         }
@@ -374,7 +383,12 @@ Test-Case freshRecheck {
     Write-Text "$to\unrelated.txt" 'keep'
     Assert-Failure { Confirm-Fresh } Occupied $to
     $to = $old
-    Assert-Failure { Confirm-Fresh } Overlap $old
+    $receipt = Confirm-Fresh
+    Assert-That ($receipt.Entry -eq "$old\Mda.App.exe" -and !$receipt.Resume) 'registered shell path'
+    Run-Step Rollback
+    Write-Text "$old\new.txt" 'unexpected'
+    Assert-Failure { Confirm-Fresh } Occupied $old
+    [IO.Directory]::Move($old, "$old-changed")
     $to = "$old\child"
     Assert-Failure { Confirm-Fresh } Overlap "$old / $to"
     $to = "$initial-other"
@@ -388,6 +402,222 @@ Test-Case freshRecheck {
     Assert-Failure { Run-Step Prepare } PreviousManifest "$old\package-manifest.json"
     Assert-That (!$memory.value -and [IO.File]::ReadAllText("$initial\unrelated.txt") -ceq 'keep') 'changed target'
     Check-Private
+}
+
+foreach ($empty in $false,$true) {
+    Test-Case "reinstall-$empty" {
+        New-Fixture "reinstall-$empty" 'Mda'
+        $saved = "$old-moved"
+        [IO.Directory]::Move($old, $saved)
+        $proof = Get-FixtureProof $saved
+        if ($empty) { [void][IO.Directory]::CreateDirectory($old) }
+        $receipt = Invoke-Transfer $memory $registration Prepare $to $selection $manifestPath '2.0.0'
+        $state = $memory.value | ConvertFrom-Json
+        Assert-That ($receipt.Entry -eq "$old\Mda.App.exe" -and !$receipt.Resume) 'missing shell target'
+        Assert-That (!$state.source -and !$state.files.Count) 'unexpected source'
+        Run-Step Rollback
+        Run-Step Prepare
+        Finish-Install -StageOnly
+        Run-Step Verify
+        Run-Step Commit
+        Write-Text "$to\unins000.exe" 'new'
+        Write-Text "$to\unins000.dat" 'new log'
+        $registration.DisplayVersion = '2.0.0'
+        Run-Step Prepare
+        Finish-Install -StageOnly
+        Run-Step Verify
+        Run-Step Commit
+        Write-Text "$to\unins000.exe" 'next'
+        Write-Text "$to\unins000.dat" 'next log'
+        foreach ($file in @(Get-OldPayload $registration $to)) { [IO.File]::Delete((Get-PayloadPath $to $file.name)) }
+        Assert-That (!(Get-FixtureProof $to) -and (Get-FixtureProof $saved) -ceq $proof) 'reinstall ownership'
+    }
+}
+
+foreach ($receipt in 'missing','partial','complete') {
+    Test-Case "repair-$receipt" {
+        New-Fixture "repair-$receipt" 'Mda'
+        $path = "$old\package-manifest.json"
+        if ($receipt -eq 'missing') { [IO.File]::Delete($path) }
+        if ($receipt -eq 'partial') {
+            $data = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+            $data.files = @($data.files | Where-Object path -ne 'Mda.App.dll')
+            Write-Text $path ($data | ConvertTo-Json -Depth 5)
+        }
+        [IO.File]::Delete("$old\Mda.App.exe")
+        Write-Text "$old\runtime.dll" 'custom'
+        $before = Get-FixtureProof $old
+        Run-Step Prepare
+        Run-Step Rollback
+        Assert-That ((Get-FixtureProof $old) -ceq $before) 'repair rollback'
+        Run-Step Prepare
+        Finish-Install -StageOnly
+        Expect-Error { Run-Step Rollback } 'Occupied rollback path'
+        Run-Step Prepare
+        Finish-Install
+        $dir = @(Get-ChildItem -LiteralPath $old -Directory -Force -Filter '.mda-preserved-*')
+        Assert-That ($dir.Count -eq 1) 'backup count'
+        $backup = Get-FixtureProof $dir[0].FullName
+        Assert-That ([IO.File]::ReadAllText($dir[0].FullName + '\runtime.dll.bak') -ceq 'custom') 'lost modified runtime'
+        $registration.DisplayVersion = '2.0.0'
+        Write-Text "$old\unins000.exe" 'new'
+        Write-Text "$old\unins000.dat" 'new log'
+        Run-Step Prepare
+        Finish-Install
+        Write-Text "$old\unins000.exe" 'next'
+        Write-Text "$old\unins000.dat" 'next log'
+        foreach ($file in @(Get-OldPayload $registration $old)) { [IO.File]::Delete((Get-PayloadPath $old $file.name)) }
+        Assert-That ((Get-FixtureProof $dir[0].FullName) -ceq $backup) 'backup lost on uninstall'
+        Check-Private
+    }
+}
+
+foreach ($kind in 'empty','blank','cut','unfinished') {
+    Test-Case "receipt-$kind" {
+        New-Fixture "receipt-$kind" 'Mda'
+        $path = "$old\package-manifest.json"
+        $fragment = switch ($kind) {
+            empty { '' }
+            blank { '   ' }
+            cut { '{"schemaVersion":1,"product":"MDA","files":[' }
+            unfinished { '{"files":[{"path":"runtime.dll","sha256":"' + (Get-Digest "$old\runtime.dll") + '"}' }
+        }
+        Write-Text $path $fragment
+        $original = Get-FixtureProof $old
+        Run-Step Prepare
+        Run-Step Rollback
+        Assert-That ((Get-FixtureProof $old) -ceq $original) 'fragment rollback'
+        Run-Step Prepare
+        Finish-Install
+        $dir = @(Get-ChildItem -LiteralPath $old -Directory -Force -Filter '.mda-preserved-*')
+        Assert-That ($dir.Count -eq 1) 'missing retained files'
+        $root = $dir[0].FullName
+        Assert-That ([IO.File]::ReadAllText("$root\package-manifest.json.bak") -ceq $fragment) 'lost fragment'
+        Assert-That ([IO.File]::ReadAllText("$root\runtime.dll.bak") -ceq 'runtime.dll-1.0.0') 'trusted fragment'
+        Assert-That ((Get-Digest $path) -eq (Get-Digest $manifestPath)) 'wrong installed receipt'
+    }
+}
+
+Test-Case receiptBoundaries {
+    New-Fixture receiptBoundaries 'Mda'
+    $path = "$old\package-manifest.json"
+    $cut = '{"schemaVersion":1,"product":"MDA","files":['
+    $full = [IO.File]::ReadAllText($path)
+    foreach ($bad in $full.Replace('"MDA"','"Other"'), $full.Replace('"win-x64"','"other"'),
+        $cut.Replace('"MDA"','"Other"'), '{"product":"Other"', '{"schemaVersion":2,"files":[', '{bad}', '{}') {
+        Write-Text $path $bad
+        $before = Get-FixtureProof $old
+        Expect-Error { Run-Step Prepare } '.+'
+        Assert-That (!$memory.value -and (Get-FixtureProof $old) -ceq $before) 'accepted invalid identity'
+    }
+    Write-Text $path $cut
+    $lock = [IO.File]::Open($path, 'Open', 'Read', 'None')
+    try { Assert-Failure { Run-Step Prepare } Busy $path } finally { $lock.Dispose() }
+    $to = "$old-other"
+    Expect-Error { Run-Step Prepare } '.+'
+    $to = $old
+    Write-Text "$old\plugins\other.dll" 'private'
+    Assert-Failure { Run-Step Prepare } Occupied "$old\plugins\other.dll"
+    Assert-That (!$memory.value -and [IO.File]::ReadAllText($path) -ceq $cut) 'staged invalid source'
+    New-Fixture noRegistration ''
+    $to = $old
+    Write-Text "$old\package-manifest.json" $cut
+    Assert-Failure { Run-Step Prepare } Occupied "$old\package-manifest.json"
+    New-Fixture badIncoming 'Mda'
+    $to = $old
+    Write-Text $manifestPath $cut
+    Expect-Error { Run-Step Prepare } '.+'
+    Assert-That (!$memory.value) 'accepted broken package'
+}
+
+Test-Case preservedConflict {
+    New-Fixture preservedConflict 'Mda'
+    Write-Text "$old\runtime.dll" 'edited'
+    Run-Step Prepare
+    $moves = @(Get-Moves ($memory.value | ConvertFrom-Json) | Where-Object keep)
+    Assert-That ($moves.Count -eq 1) 'wrong retention set'
+    Write-Text $moves[0].backup 'conflict'
+    Assert-Failure { Run-Step Prepare } Recovery $moves[0].backup
+    Assert-Failure { Run-Step Rollback } Recovery $moves[0].backup
+    Assert-That ([IO.File]::ReadAllText($moves[0].backup) -ceq 'conflict') 'backup overwritten'
+    Write-Text $moves[0].backup 'edited'
+    Run-Step Rollback
+    Assert-That ([IO.File]::ReadAllText("$old\runtime.dll") -ceq 'edited') 'lost original'
+}
+
+Test-Case oldJournal {
+    New-Fixture oldJournal 'Mda'
+    Run-Step Prepare
+    $state = $memory.value | ConvertFrom-Json
+    $state.PSObject.Properties.Remove('entry')
+    foreach ($file in $state.files) { $file.PSObject.Properties.Remove('keep') }
+    $memory.value = $state | ConvertTo-Json -Depth 5 -Compress
+    $retry = Invoke-Transfer $memory $registration Prepare $to $selection $manifestPath '2.0.0'
+    Assert-That ($retry.Entry -ceq "$old\Mda.App.exe" -and $retry.Resume) 'lost original pending entry'
+    Finish-Install
+}
+
+Test-Case uninstallerConflict {
+    New-Fixture uninstallerConflict 'Mda'
+    [IO.File]::Move("$old\unins000.dat", "$old\saved")
+    Assert-Failure { Run-Step Prepare } Registration "$old\unins000.dat"
+    [IO.File]::Move("$old\saved", "$old\unins000.dat")
+    Write-Text "$old\unins001.exe" 'other'
+    Assert-Failure { Run-Step Prepare } Occupied "$old\unins001.exe"
+    Assert-That (!$memory.value -and [IO.File]::ReadAllText("$old\unins001.exe") -ceq 'other') 'adopted other installer'
+}
+
+foreach ($prefix in 'Mda','Mmd.Modern') {
+    Test-Case "associationRollback-$prefix" {
+        New-Fixture "associationRollback-$prefix" $prefix -Move
+        $proof = Get-FixtureProof $old
+        $entry = "$old\$prefix.App.exe"
+        $command = '"' + $entry + '" --open "%1"'
+        $shell = @{ pma = $command; application = $command; pmcIcon = 'other' }
+        $plan = Invoke-Transfer $memory $registration Prepare $to $selection $manifestPath '2.0.0'
+        Assert-That ($plan.Entry -ceq $entry -and ![IO.File]::Exists($entry)) 'entry not staged'
+        # Model Inno declining to skip associations that would lose their target.
+        if ($shell.pmcIcon -eq 'other' -and $shell.pma -ceq ('"' + $plan.Entry + '" --open "%1"')) {
+            Run-Step Rollback
+        }
+        Assert-That (!$memory.value -and (Get-FixtureProof $old) -ceq $proof) 'association rollback'
+        Assert-That ($shell.application -ceq $command -and [IO.File]::Exists($entry)) 'broken command'
+        Run-Step Prepare
+        Finish-Install
+    }
+}
+
+Test-Case shellContract {
+    $iss = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../installer/MDA.iss'))
+    foreach ($rule in @(
+        "SameUserDataPath(ExtractFileDir(PreviousEntry), ExpandConstant('{app}'))",
+        "CompareText(Exe, AddBackslash(ExpandConstant('{app}')) + LegacyEditor) = 0",
+        "EditorPathMatches(Target) and (Arguments = '')",
+        "CompareText(WorkingDir, ExtractFileDir(Target)) = 0",
+        "EditorPathMatches(Exe) and (CompareText(Command, OpenCommand(Exe)) = 0)",
+        "EditorPathMatches(Exe) and (CompareText(Value, IconValue(Exe)) = 0)",
+        "if SkipAssociations and RetiresPreviousEntry then ReconcileShell(CheckRetiring);",
+        "if ManagedCommand(Key, Exe) and (CompareText(Exe, PreviousEntry) = 0) then",
+        "CheckRetiringCommand(AppKey);",
+        "CheckRetiringCommand(LegacyKey);",
+        "if Mode = CheckRetiring then",
+        "CheckRetiringCommand(Key);",
+        "if not SkipAssociations then ReconcileShell(ApplyShell)",
+        "else if Owned and (Mode <> CheckShell) then",
+        "RemoveMatching(Key + '\DefaultIcon', '', IconValue(Exe));",
+        "RemoveMatching(Key + OpenVerb, '', OpenCommand(Exe));",
+        "if ManagedCommand(AppKey, Exe) then",
+        "if OwnedLink(Path, False) and not DeleteFile(Path) then",
+        "if not TransferComplete then Result := 1;"
+    )) { Assert-That ($iss.Contains($rule)) $rule }
+}
+
+Test-Case uninstallAfterConflict {
+    $iss = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../installer/MDA.iss'))
+    $remove = $iss.Substring($iss.IndexOf('procedure CurUninstallStepChanged'))
+    Assert-That ($iss -notmatch 'MdaSkip(Associations|Group)') 'installation conflict suppressed uninstall'
+    Assert-That ($remove -match 'AllowCurrent := True;\s+ReconcileShell\(RemoveShell\);\s+RemoveLink\(ExpandConstant\(''\{group\}\\MDA\.lnk''\)\);') 'live shell cleanup'
+    Assert-That ($remove.Contains("EditorPathMatches(DesktopTarget) then RemoveLink(ExpandConstant('{autodesktop}\MDA.lnk'))")) 'desktop ownership'
 }
 
 Test-Case setupDiagnostics {
@@ -405,7 +635,7 @@ Test-Case setupDiagnostics {
     Assert-That ($iss.Contains("Result := RunTransfer('Prepare', Lines[1]);")) 'recheck registered path'
     foreach ($language in 'english','chinesesimplified','japanese') {
         foreach ($reason in 'Occupied','Changed','Busy','Denied','Missing','Registration','Overlap','Unsafe',
-            'PreviousFolder','Fresh','PreviousManifest','Drive','DataOverlap','Retry','Incomplete','Recovery','Launch','Shortcut','Association','Registry',
+            'PreviousFolder','Fresh','Skipped','PreviousManifest','Drive','DataOverlap','Retry','Incomplete','Recovery','Launch','Shortcut','Association','Registry',
             'Transfer','Receipt','Log','NoLog','Keep') {
             $lines = [regex]::Matches($iss, "(?m)^$language\.Setup$reason=(.+)$")
             Assert-That ($lines.Count -eq 1) "$language $reason"
@@ -453,7 +683,7 @@ Test-Case changed {
 Test-Case unregistered {
     New-Fixture unregistered
     $registration = $null
-    Expect-Error { Run-Step Prepare } 'Occupied target'
+    Expect-Error { Run-Step Prepare } 'Unrecognized uninstaller'
 }
 Test-Case wrongCommand {
     New-Fixture wrongCommand
@@ -462,9 +692,48 @@ Test-Case wrongCommand {
 }
 Test-Case plugin {
     New-Fixture plugin
-    Write-Text "$old\plugins\mda.style.test\Mmd.Modern.Style.dll" 'different'
+    Write-Text "$old\plugins\mda.style.genshin\Mda.StylePlugin.Genshin.dll" 'different'
     Expect-Error { Run-Step Prepare } 'Previous file changed'
     Check-Private
+}
+Test-Case retiredStyle {
+    New-Fixture retiredStyle
+    $dir = "$old\plugins\mda.style.genshin"
+    $proof = Get-FixtureProof $old
+    Run-Step Prepare
+    Assert-That (![IO.Directory]::GetFileSystemEntries($dir).Length) 'retired plugin still active'
+    Run-Step Rollback
+    Assert-That ((Get-FixtureProof $old) -ceq $proof) 'retired plugin rollback'
+    Run-Step Prepare
+    Finish-Install
+    Assert-That (![IO.Directory]::Exists($dir)) 'retired plugin directory'
+    $active = 'plugins/mda.style.star-rail/Mda.StylePlugin.StarRail.dll'
+    Assert-That ((Get-Digest "$old\$active") -eq (Get-Digest "$package\$active")) 'missing active style'
+}
+foreach ($leaf in 'Mda.StylePlugin.Genshin.dll','Mda.StylePlugin.Genshin.deps.json','mda-plugin.json') {
+    Test-Case "retiredGuard-$leaf" {
+        New-Fixture "guard-$leaf"
+        $name = "plugins/mda.style.genshin/$leaf"
+        $path = Get-PayloadPath $old $name
+        Write-Text $path 'modified'
+        Assert-Failure { Run-Step Prepare } Changed $path
+        $receipt = "$old\package-manifest.json"
+        $payload = [IO.File]::ReadAllText($receipt) | ConvertFrom-Json
+        $payload.files = @($payload.files | Where-Object path -ne $name)
+        Write-Text $receipt ($payload | ConvertTo-Json -Depth 5)
+        Assert-Failure { Run-Step Prepare } Occupied $path
+        Assert-That (!$memory.value -and [IO.File]::ReadAllText($path) -ceq 'modified') 'claimed edited file'
+    }
+}
+Test-Case trackedForeignStyle {
+    foreach ($name in 'plugins/mda.style.genshin/extra.dll','plugins/mda.style.genshin/Mmd.Modern.User.dll',
+        'plugins/mda.style.test/Mmd.Modern.Style.dll','plugins/other/Mda.StylePlugin.Genshin.dll') {
+        New-Fixture ('foreign-' + [IO.Path]::GetFileName($name))
+        Add-Notice $old $name 'private'
+        $path = Get-PayloadPath $old $name
+        Assert-Failure { Run-Step Prepare } Occupied $path
+        Assert-That (!$memory.value -and [IO.File]::ReadAllText($path) -ceq 'private') 'claimed private file'
+    }
 }
 Test-Case stray {
     New-Fixture stray
@@ -501,11 +770,11 @@ Test-Case retryConflict {
 }
 Test-Case interruptedMove {
     New-Fixture interruptedMove
-    $state = New-Transfer $registration $to (Get-FileHash $manifestPath).Hash $selection
+    $state = New-Transfer $registration $to (Read-Payload $manifestPath '2.0.0' $true $true) $selection
     $memory.value = $state | ConvertTo-Json -Depth 5 -Compress
     $moves = @(Get-Moves $state)
-    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($moves[0].backup))
     foreach ($move in $moves) {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($move.backup))
         [IO.File]::Move($move.path, $move.backup)
         Assert-Destination ($memory.value | ConvertFrom-Json) (Read-Payload $manifestPath '2.0.0' $true $true) $true $false
     }
@@ -636,7 +905,7 @@ Test-Case trackedClassic {
     Write-Text "$old\release-acceptance.json" ('{"mode":"ci-prerelease","status":"passed","payload":{"fileCount":' + $manifest.files.Count + '}}')
     # Interrupt before the first move. A journal alone cannot establish
     # ownership if one of the pending files has since been replaced.
-    $state = New-Transfer $registration $to (Get-FileHash $manifestPath).Hash $selection
+    $state = New-Transfer $registration $to (Read-Payload $manifestPath '2.0.0' $true $true) $selection
     $memory.value = $state | ConvertTo-Json -Depth 5 -Compress
     $changed = "$old\runtimes\win-x64\native\$($classicHostFiles[0])"
     Write-Text $changed 'replacement'

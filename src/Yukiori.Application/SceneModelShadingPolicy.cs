@@ -46,6 +46,10 @@ public static class SceneModelShadingPolicy
         => Apply(frame, new ModelPurpose(role));
 
     public static OriginalFrameScene Apply(OriginalFrameScene frame, ModelPurpose purpose)
+        => Apply(frame, purpose, null);
+
+    // Placement also binds the receiver. Apply both changes to the same immutable copy.
+    internal static OriginalFrameScene Apply(OriginalFrameScene frame, ModelPurpose purpose, Guid? receiverId)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(purpose);
@@ -61,30 +65,33 @@ public static class SceneModelShadingPolicy
             ModelRole.Environment => RayGiToonResponse.Continuous,
             _ => null,
         };
-        if (response is null)
-            return !frame.UsesSceneLighting
-                && frame.Materials.All(flags => !flags.PhysicalStage && !flags.PreserveDirectLightPalette && flags.UseMipmaps == useMipmaps) ? frame
-                : new(frame.Surface, frame.Outline, frame.OutlineOptions, frame.Options,
-                    frame.Materials.Select(flags => flags with
-                    {
-                        UseSceneLighting = false,
-                        PhysicalStage = false,
-                        PreserveDirectLightPalette = false,
-                        UseMipmaps = useMipmaps,
-                    }),
-                    frame.Lighting, frame.EditorOverlay);
-        // Role governs GI treatment, while the selected rendering style owns main-light and outline overrides.
-        CharacterToonResponse? MainLight(OriginalFrameMaterialFlags flags) => role == ModelRole.Character
-            ? flags.CharacterToonResponse : null;
-        CharacterOutlineStyle? Outline(OriginalFrameMaterialFlags flags) => role == ModelRole.Character
-            ? flags.CharacterOutlineStyle : null;
-        if (frame.Materials.All(flags => flags.GiToonResponseOverride == response
-            && flags.CharacterToonResponse == MainLight(flags) && flags.CharacterOutlineStyle == Outline(flags)
-            && flags.UseSceneLighting == sceneLighting && flags.PreserveDirectLightPalette == directPalette
-            && flags.PhysicalStage == purpose.PhysicalStage && flags.UseMipmaps == useMipmaps)) return frame;
-        return new(frame.Surface, frame.Outline, frame.OutlineOptions, frame.Options,
-            frame.Materials.Select(flags => flags with { GiToonResponseOverride = response, CharacterToonResponse = MainLight(flags),
-                CharacterOutlineStyle = Outline(flags), UseSceneLighting = sceneLighting,
-                PhysicalStage = purpose.PhysicalStage, PreserveDirectLightPalette = directPalette, UseMipmaps = useMipmaps }), frame.Lighting, frame.EditorOverlay);
+        bool clearStyle = role == ModelRole.Environment;
+        OriginalFrameMaterialFlags[]? adjusted = null;
+        for (int i = 0; i < frame.Materials.Count; i++)
+        {
+            var flags = frame.Materials[i];
+            var receiver = receiverId ?? flags.LightReceiverObjectId;
+            var gi = response ?? flags.GiToonResponseOverride;
+            if (flags.LightReceiverObjectId == receiver && flags.GiToonResponseOverride == gi
+                && (!clearStyle || (flags.CharacterToonResponse is null && flags.CharacterOutlineStyle is null))
+                && flags.UseSceneLighting == sceneLighting && flags.PreserveDirectLightPalette == directPalette
+                && flags.PhysicalStage == purpose.PhysicalStage && flags.UseMipmaps == useMipmaps)
+                continue;
+
+            adjusted ??= frame.Materials.ToArray();
+            adjusted[i] = flags with
+            {
+                LightReceiverObjectId = receiver,
+                GiToonResponseOverride = gi,
+                CharacterToonResponse = clearStyle ? null : flags.CharacterToonResponse,
+                CharacterOutlineStyle = clearStyle ? null : flags.CharacterOutlineStyle,
+                UseSceneLighting = sceneLighting,
+                PhysicalStage = purpose.PhysicalStage,
+                PreserveDirectLightPalette = directPalette,
+                UseMipmaps = useMipmaps,
+            };
+        }
+        return adjusted is null ? frame : new(frame.Surface, frame.Outline, frame.OutlineOptions,
+            frame.Options, adjusted, frame.Lighting, frame.EditorOverlay);
     }
 }

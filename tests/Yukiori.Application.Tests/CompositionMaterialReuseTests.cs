@@ -372,6 +372,45 @@ public sealed class CompositionMaterialReuseTests
 
     private static SceneTexture Tex(string name, byte tag) => new(name, 1, 1, [tag, (byte)(tag + 1), (byte)(tag + 2), 255]);
 
+    [Fact]
+    public void MixedPurposeChangesRetainMatchingMaterialsAndBindEachActorIndependently()
+    {
+        var raw = BuildActorFrame("mixed", 9, 3, [], false, false, false, Matrix4x4.Identity, 0);
+        var first = raw.Materials[0] with
+        {
+            GiToonResponseOverride = RayGiToonResponse.PreservePaletteBands,
+            PreserveDirectLightPalette = true,
+            CharacterToonResponse = new(.6f, .2f),
+            LightReceiverObjectId = Guid.NewGuid(),
+        };
+        var second = first with { CharacterToonResponse = new(.6f, .2f), PreserveDirectLightPalette = false };
+        var source = new OriginalFrameScene(raw.Surface, raw.Outline, raw.OutlineOptions, materials: [first, second, raw.Materials[2]]);
+        var actor = SceneModelShadingPolicy.Apply(source, ModelRole.Character);
+        Assert.Same(first, actor.Materials[0]);
+        Assert.Equal(second with { PreserveDirectLightPalette = true }, actor.Materials[1]);
+        Assert.Same(second.CharacterToonResponse, actor.Materials[1].CharacterToonResponse);
+        Assert.Same(actor, SceneModelShadingPolicy.Apply(actor, ModelRole.Character));
+
+        var layout = new SceneCompositionEditor();
+        var a = layout.Add("a", "a.pmx", ModelRole.Character, source);
+        var b = layout.Add("b", "b.pmx", ModelRole.Environment, source);
+        using var session = new SceneAnimationSession(layout.Objects, [],
+            _ => throw new InvalidOperationException("No physics in this fixture."), cancellationToken: TestContext.Current.CancellationToken);
+        var held = session.Frame;
+        Assert.Equal(6, held.Materials.Count);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(actor.Materials[i] with { LightReceiverObjectId = a.Id }, held.Materials[i]);
+            Assert.Equal(source.Materials[i] with
+            {
+                LightReceiverObjectId = b.Id, GiToonResponseOverride = RayGiToonResponse.Continuous,
+                CharacterToonResponse = null, PreserveDirectLightPalette = false, UseMipmaps = true,
+            }, held.Materials[i + 3]);
+        }
+        Assert.Same(second, source.Materials[1]);
+        Assert.False(second.PreserveDirectLightPalette);
+    }
+
     private static OriginalFrameScene BuildActorFrame(
         string prefix,
         int vertexCount,

@@ -186,6 +186,7 @@ public static class PerCharacterShadowProjection
         {
             var ranges = scene.DeformationRanges;
             var hitRanges = new HashSet<int>();
+            int lastStart = 0, lastEnd = 0;
             var staticView = scene.StaticVertexView;
             foreach (int matIndex in selected)
             {
@@ -194,10 +195,15 @@ public static class PerCharacterShadowProjection
                 for (int i = material.StartIndex; i < end; i++)
                 {
                     int vertex = (int)scene.Indices[i];
+                    // The last deferred range is already in the set. Static gaps still need every vertex.
+                    if (vertex >= lastStart && vertex < lastEnd) continue;
                     int rangeIdx = ModernDirectionalShadowProjection.FindDeformationRange(ranges, vertex);
                     if (rangeIdx >= 0)
                     {
                         hitRanges.Add(rangeIdx);
+                        var range = ranges[rangeIdx];
+                        lastStart = range.Start;
+                        lastEnd = range.Start + range.Count;
                     }
                     else
                     {

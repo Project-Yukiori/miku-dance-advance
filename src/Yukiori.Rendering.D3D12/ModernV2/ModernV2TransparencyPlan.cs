@@ -80,7 +80,8 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         D3D12RecordingDiagnostics? diagnostics = null)
     {
         scratch.Clear();
-        Split(new(0, 0, width, height));
+        var viewport = new Rect(0, 0, width, height);
+        Split(viewport);
         if (diagnostics is not null) diagnostics.Tiles += scratch.Count;
         return new(width, height, samples, scratch.ToArray());
 
@@ -88,12 +89,15 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         {
             long maxFragments = 0;
             // A rasterized triangle contributes at most one fragment to each covered pixel/sample.
-            long capacity = (MaximumBufferBytes - 4L - 4L * samples * rect.Area) / NodeBytes;
+            long tileArea = rect.Area;
+            long capacity = (MaximumBufferBytes - 4L - 4L * samples * tileArea) / NodeBytes;
             int visited = 0;
             while (visited < coverage.Count)
             {
                 var primitive = coverage[visited++];
-                maxFragments += rect.Intersect(primitive.Rect).Area * primitive.Count * samples;
+                // Every child lies inside the viewport. Keep each contribution and cutoff in input order.
+                long area = primitive.Rect == viewport ? tileArea : rect.Intersect(primitive.Rect).Area;
+                maxFragments += area * primitive.Count * samples;
                 if (maxFragments > capacity) break;
             }
             if (diagnostics is not null)

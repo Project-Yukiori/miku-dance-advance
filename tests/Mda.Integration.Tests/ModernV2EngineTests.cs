@@ -28,6 +28,35 @@ namespace Mda.Integration.Tests;
 public sealed class ModernV2EngineTests
 {
     [Fact]
+    public void EditorDepthCanOnlyConsumeTheImmediatelyPrecedingRecordingPositionsOnce()
+    {
+        var scene = SceneSnapshot.CreateEmpty();
+        var moved = scene.WithWorld(Matrix4x4.CreateTranslation(1, 0, 0));
+        var scratch = new Dictionary<int, Vector3> { [0] = Vector3.One };
+        var handoff = new TranslucentPositionHandoff();
+
+        handoff.Publish(scene, scratch);
+        Assert.True(handoff.BeginPrepare(scene, scratch, editorDepth: true));
+        Assert.False(handoff.BeginPrepare(scene, scratch, editorDepth: true));
+
+        handoff.Publish(scene, scratch);
+        Assert.False(handoff.BeginPrepare(moved, scratch, editorDepth: true));
+        Assert.False(handoff.BeginPrepare(scene, scratch, editorDepth: true));
+
+        handoff.Publish(scene, scratch);
+        Assert.False(handoff.BeginPrepare(scene, new Dictionary<int, Vector3>(scratch), editorDepth: true));
+
+        handoff.Publish(scene, scratch);
+        Assert.False(handoff.BeginPrepare(scene, scratch, editorDepth: false));
+        // Failure before publishing a new main pass leaves no permission to read old positions.
+        Assert.False(handoff.BeginPrepare(scene, scratch, editorDepth: true));
+
+        handoff.Publish(scene, scratch);
+        var nextRecording = new TranslucentPositionHandoff();
+        Assert.False(nextRecording.BeginPrepare(scene, scratch, editorDepth: true));
+    }
+
+    [Fact]
     public void V2EmbeddedShadersAreIsolatedFromV1EmbeddedShaderCount()
     {
         var v1Names = D3D12EmbeddedShaders.ListEmbeddedShaderNames();

@@ -510,7 +510,7 @@ internal sealed class ModernV2AuxiliaryModeRecorder
 
         bindless.BeginFrame(Math.Max(512, checked(scene.Textures.Count * 2 + scene.Materials.Count * 15 + 256)));
         var prepared = analyzer.Prepare(context, frame, options, bindless, width, height, surfaceStyles,
-            preparedSky: null, pluginStyles, cameraViewProjection: matrices.ViewProj);
+            preparedSky: null, pluginStyles, cameraViewProjection: matrices.ViewProj, editorDepth: true);
         var frameCb = ModernV2FrameConstantsBuilder.BuildFrameConstants(
             frame, options, prepared, camera, width, height,
             matrices.ViewProj, matrices.InvViewProj, matrices.ViewProj, matrices.View, matrices.Proj,
@@ -519,25 +519,27 @@ internal sealed class ModernV2AuxiliaryModeRecorder
 
         context.Commands.ClearDepthStencilView(dsv, ClearFlags.Depth, 1f, 0);
         bool fcc = D3D12RasterWinding.FrontCounterClockwise(frame);
+        int draws = 0;
         if (prepared.OpaqueDraws.Count > 0)
         {
-            geometryPasses.RecordShadowDepthPass(
+            draws += geometryPasses.RecordShadowDepthPass(
                 context, frame, prepared, prepared.OpaqueDraws, vertexBuffer, indexBuffer, dsv, width, height,
                 projectionMode: 4u, frontCounterClockwise: fcc, applyDepthBias: false,
                 frameCbv, options, scene.World, reverseZ: false);
         }
         if (prepared.TranslucentDraws.Count > 0)
         {
-            geometryPasses.RecordShadowDepthPass(
+            draws += geometryPasses.RecordShadowDepthPass(
                 context, frame, prepared, prepared.TranslucentDraws, vertexBuffer, indexBuffer, dsv, width, height,
                 projectionMode: 4u, frontCounterClockwise: fcc, applyDepthBias: false,
                 frameCbv, options, scene.World, reverseZ: false);
         }
         if (prepared.OutlineDraws.Count > 0)
         {
-            geometryPasses.RecordOutlineDepthPass(
+            draws += geometryPasses.RecordOutlineDepthPass(
                 context, frame, prepared, vertexBuffer, indexBuffer, dsv, width, height, frameCbv, options, scene.World);
         }
+        if (context.Diagnostics is { } diagnostics) diagnostics.DepthDraws += draws;
         target.Initialized = true;
         return target;
     }

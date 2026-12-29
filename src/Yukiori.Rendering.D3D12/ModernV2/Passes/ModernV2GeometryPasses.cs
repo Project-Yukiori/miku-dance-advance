@@ -581,6 +581,7 @@ internal sealed partial class ModernV2GeometryPasses(ModernV2ShaderLibrary shade
         }
 
         commands.UnsetRenderTargets();
+        if (context.Diagnostics is { } diagnostics) diagnostics.SortedDraws += draws;
         return draws;
     }
 

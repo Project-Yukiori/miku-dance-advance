@@ -245,7 +245,8 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         IModernV2PluginStyleProvider? pluginStyles = null,
         Matrix4x4? cameraViewProjection = null,
         bool excludePhysicalStage = false,
-        int transparentSamples = 0)
+        int transparentSamples = 0,
+        bool editorDepth = false)
     {
         var scene = frame.Surface.Snapshot;
         var shadowOpts = options.EffectiveShadow;
@@ -970,10 +971,15 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         ModernV2TransparencyPlan? transparencyPlan = null;
         if (transparentSamples > 0 && translucentDraws.Count > 1 && !scene.IsEmpty
             && (frame.Options?.BlendMode ?? OriginalAlphaBlendMode.Normal) == OriginalAlphaBlendMode.Normal)
+        {
+            using var measurement = context.Diagnostics?.Plan.Measure();
             transparencyPlan = PlanTransparency(scene, translucentDraws,
-                cameraViewProjection ?? activeCamera.ViewProjection(renderWidth, renderHeight), renderWidth, renderHeight, transparentSamples);
+                cameraViewProjection ?? activeCamera.ViewProjection(renderWidth, renderHeight), renderWidth, renderHeight, transparentSamples, context.Diagnostics);
+        }
         if (transparencyPlan is null && translucentDraws.Count >= 1 && !scene.IsEmpty)
         {
+            var sort = editorDepth ? context.Diagnostics?.DepthSort : context.Diagnostics?.SceneSort;
+            using var measurement = sort?.Measure();
             BuildSortedTranslucentDraws(
                 scene,
                 activeCamera,
@@ -982,6 +988,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
                 out translucentSortedIndices,
                 out translucentSortedPrimitiveIds,
                 out translucentNeedsCustomIb);
+            if (sort is not null) sort.Triangles += translucentTriScratch.Count;
         }
 
         // Fit M3 Per-Character Shadow Map (PCSM) around character materials ONLY (cached bounds on steady-state frames)
@@ -1740,7 +1747,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
     }
 
     private ModernV2TransparencyPlan? PlanTransparency(SceneSnapshot scene, List<int> draws,
-        Matrix4x4 viewProjection, int width, int height, int samples)
+        Matrix4x4 viewProjection, int width, int height, int samples, D3D12RecordingDiagnostics? diagnostics)
     {
         var localBounds = GetCachedSurfaceBounds(scene);
         var projection = scene.World * viewProjection;
@@ -1761,6 +1768,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
                 var min = new Vector3(float.PositiveInfinity);
                 var max = new Vector3(float.NegativeInfinity);
                 var mat = scene.Materials[i];
+                if (diagnostics is not null) diagnostics.BoundsIndices += mat.IndexCount;
                 for (int j = mat.StartIndex; j < mat.StartIndex + mat.IndexCount; j++)
                 {
                     var p = PosedWorldPosition((int)indices[j]);
@@ -1785,6 +1793,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         {
             var mat = scene.Materials[draws[d]];
             bool posed = scene.HasDeferredDeformation && !PerCharacterShadowProjection.Finite(localBounds[draws[d]].Minimum);
+            if (diagnostics is not null) diagnostics.ProjectedTriangles += mat.IndexCount / 3;
             int end = mat.StartIndex + mat.IndexCount - 2;
             for (int j = mat.StartIndex; j < end; j += 3)
             {
@@ -1796,7 +1805,8 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             }
         }
 
-        return ModernV2TransparencyPlan.Create(width, height, samples, translucentCoverageScratch, translucentTileScratch);
+        if (diagnostics is not null) diagnostics.Coverage += translucentCoverageScratch.Count;
+        return ModernV2TransparencyPlan.Create(width, height, samples, translucentCoverageScratch, translucentTileScratch, diagnostics);
 
         Vector3 PosedWorldPosition(int vertex)
         {

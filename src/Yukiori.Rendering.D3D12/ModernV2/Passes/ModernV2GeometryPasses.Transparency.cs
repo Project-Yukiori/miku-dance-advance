@@ -130,6 +130,7 @@ internal sealed partial class ModernV2GeometryPasses
             commands.ResourceBarrierTransition(scratch, ResourceStates.PixelShaderResource, ResourceStates.UnorderedAccess);
         }
 
+        int gatherDraws = draws;
         // The gather shader uses early depth tests for UAV writes, so it must not write stencil.
         // Preserve the discard-aware hair/eye stencil contract through the original surface PS.
         commands.RSSetScissorRect(new RawRect(0, 0, width, height));
@@ -144,6 +145,12 @@ internal sealed partial class ModernV2GeometryPasses
             draws++;
         }
         commands.UnsetRenderTargets();
+        if (context.Diagnostics is { } diagnostics)
+        {
+            diagnostics.GatherDraws += gatherDraws;
+            diagnostics.StencilDraws += draws - gatherDraws;
+            diagnostics.ResolveDraws += plan.Tiles.Length;
+        }
         return draws;
     }
 

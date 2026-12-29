@@ -4,6 +4,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using Yukiori.Rendering.D3D12;
 using System.Numerics;
 using Yukiori.Core;
 using Yukiori.Rendering.D3D12.ModernV2;
@@ -47,6 +48,97 @@ public sealed class ModernV2TransparencyPlanTests
         Assert.Same(runs, again);
         Assert.Same(indices, againIndices);
         Assert.Same(ids, againIds);
+    }
+
+    [Theory]
+    [InlineData(0, 898779, 786432)]
+    [InlineData(293, 898560, 786651)]
+    public void FullViewportRunsKeepTheFirstOverBudgetVisitAndChildIntersections(int x, int left, int right)
+    {
+        ModernV2TransparencyPlan.PrimitiveCoverage full = new(new(0, 0, 512, 512), 1);
+        var recording = D3D12RecordingDiagnostics.Create(true)!;
+        // Item six exactly fills the root (1,160,923 fragments). Item seven splits it.
+        var plan = ModernV2TransparencyPlan.Create(512, 512, 1,
+            [full, full, new(new(0, 0, 219, 512), 1), new(new(x, 0, x + 219, 1), 1),
+             full, full, full, full], [], recording);
+
+        Assert.Equal(3, recording.TileVisits);
+        Assert.Equal(7 + 2 * 8, recording.CoverageTests);
+        Assert.Collection(plan.Tiles,
+            tile => Assert.Equal(new ModernV2TransparencyPlan.Tile(new(0, 0, 256, 512), left), tile),
+            tile => Assert.Equal(new ModernV2TransparencyPlan.Tile(new(256, 0, 512, 512), right), tile));
+    }
+
+    [Fact]
+    public void EqualAreaOutsideTheViewportDoesNotCountAsFullCoverage()
+    {
+        var plan = ModernV2TransparencyPlan.Create(8, 4, 4,
+            [new(new(0, 0, 8, 4), 2), new(new(4, 0, 12, 4), 3), new(new(8, 0, 16, 4), 1)], []);
+        Assert.Equal((32 * 2 + 16 * 3) * 4, Assert.Single(plan.Tiles).MaxFragments);
+    }
+
+    [Theory]
+    [InlineData(513, 511, 1)]
+    [InlineData(513, 511, 4)]
+    [InlineData(2048, 1024, 4)] // Zero root capacity after truncation.
+    [InlineData(2049, 1024, 4)] // Negative root capacity.
+    public void FullRunsMatchScalarTraversalAtEveryCut(int width, int height, int samples)
+    {
+        ModernV2TransparencyPlan.Rect viewport = new(0, 0, width, height);
+        ModernV2TransparencyPlan.PrimitiveCoverage full = new(viewport, 1);
+        ModernV2TransparencyPlan.PrimitiveCoverage local = new(new(111, 42, 340, 500), 1);
+        if (width == 513) Check([]);
+        Check([local, local, local]);
+        Check([full, full, local, full, full, new(viewport, 0), new(viewport, 3)]);
+        for (int length = 1; length <= 17; length++)
+        {
+            var run = Enumerable.Repeat(full, length);
+            Check([.. run]);
+            Check([local, .. run, local, full, full, local]);
+        }
+
+        void Check(List<ModernV2TransparencyPlan.PrimitiveCoverage> input)
+        {
+            var original = input.ToArray();
+            var expected = new List<ModernV2TransparencyPlan.Tile>();
+            int visits = 0, tests = 0;
+            Visit(viewport);
+            var recording = D3D12RecordingDiagnostics.Create(true)!;
+            var plan = ModernV2TransparencyPlan.Create(viewport.Width, viewport.Height, samples, input, [], recording);
+            Assert.Equal(original, input);
+            Assert.Equal(expected, plan.Tiles);
+            Assert.Equal(visits, recording.TileVisits);
+            Assert.Equal(tests, recording.CoverageTests);
+            Assert.Equal(expected.Count, recording.Tiles);
+
+            void Visit(ModernV2TransparencyPlan.Rect rect)
+            {
+                visits++;
+                long capacity = (ModernV2TransparencyPlan.MaximumBufferBytes - 4 - 4 * rect.Area * samples) / ModernV2TransparencyPlan.NodeBytes;
+                long fragments = 0;
+                foreach (var item in original)
+                {
+                    tests++;
+                    fragments += rect.Intersect(item.Rect).Area * item.Count * samples;
+                    if (fragments <= capacity)
+                        continue;
+                    if (rect.Width >= rect.Height)
+                    {
+                        int x = rect.Left + rect.Width / 2;
+                        Visit(rect with { Right = x });
+                        Visit(rect with { Left = x });
+                    }
+                    else
+                    {
+                        int y = rect.Top + rect.Height / 2;
+                        Visit(rect with { Bottom = y });
+                        Visit(rect with { Top = y });
+                    }
+                    return;
+                }
+                if (fragments > 0) expected.Add(new(rect, checked((int)fragments)));
+            }
+        }
     }
 
     [Theory]

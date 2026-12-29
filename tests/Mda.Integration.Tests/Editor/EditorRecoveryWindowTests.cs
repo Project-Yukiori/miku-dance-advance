@@ -474,6 +474,59 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
     }, Token);
 
     [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en")]
+    [InlineData("ja")]
+    public async Task CollidingRowsKeepStableLabelsAndSelectTheOriginalCopy(string language) => await session.Dispatch(async () =>
+    {
+        EditorLocalization.SetLanguage(language);
+        var owner = new Window();
+        owner.Show();
+        using var state = JsonDocument.Parse("{}");
+        var time = new DateTimeOffset(2026, 6, 1, 12, 0, 10, TimeSpan.Zero);
+        var first = new EditorRecoveryCheckpoint(Guid.NewGuid(), Guid.NewGuid(), time, "private-a", 100,
+            new string('0', 64), "scene.pma", "scene.pma", 1, state.RootElement, 1);
+        var second = first with { SessionId = Guid.NewGuid(), CheckpointId = Guid.NewGuid(), PackagePath = "private-b" };
+        var later = first with { CheckpointId = Guid.NewGuid(), CreatedUtc = time.AddSeconds(5), PackagePath = "private-c" };
+        var other = first with { SessionId = Guid.NewGuid(), OriginalProjectPath = "other/scene.pma", CheckpointId = Guid.NewGuid() };
+        try
+        {
+            var labels = await Inspect([first, second, later, other], 1, first);
+            var reversed = await Inspect([second, first, later, other], 1, second);
+            Assert.Equal(labels[1], reversed[2]);
+            Assert.Equal(labels[2], reversed[1]);
+            Assert.Equal(labels, await Inspect([first, second, later, other], 2, null));
+        }
+        finally { owner.Close(); }
+        return true;
+
+        async Task<string[]> Inspect(EditorRecoveryCheckpoint[] input, int index, EditorRecoveryCheckpoint? expected)
+        {
+            var sessions = input.GroupBy(c => c.SessionId)
+                .Select(g => new EditorRecoverySessionInfo(g.Key, time, null, "scene.pma", g.ToArray())).ToArray();
+            var dialog = new EditorRecoveryWindow(owner, sessions) { Width = 520, Height = 400 };
+            var result = dialog.ShowDialog<EditorRecoveryChoice?>(owner);
+            dialog.UpdateLayout();
+            var list = dialog.GetVisualDescendants().OfType<ListBox>().Single();
+            var rows = list.Items.Cast<ListBoxItem>().Select(item =>
+                ((StackPanel)item.Content!).Children.OfType<TextBlock>().Select(block => block.Text!).ToArray()).ToArray();
+            Assert.All(rows, row => Assert.DoesNotContain("private-", string.Join(" ", row)));
+            var labels = rows.Select(row => row[1]).ToArray();
+            Assert.Equal(4, labels.Length);
+            Assert.Contains(later.CreatedUtc.ToLocalTime().ToString("G"), labels[0]);
+            Assert.Equal(3, labels.Take(3).Distinct().Count());
+            Assert.Equal(EditorLocalization.Format("Mda.Text.Recovery.Checkpoint",
+                time.ToLocalTime().ToString("g"), 0d.ToString("0.0")), labels[3]);
+            list.SelectedIndex = index;
+            var name = expected is null ? "DeferRecoveryButton" : "RestoreRecoveryButton";
+            dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(expected, (await result)?.Checkpoint);
+            return labels;
+        }
+    }, Token);
+
+    [Theory]
     [InlineData("zh-CN", false)] [InlineData("zh-CN", true)]
     [InlineData("en", false)] [InlineData("en", true)]
     [InlineData("ja", false)] [InlineData("ja", true)]

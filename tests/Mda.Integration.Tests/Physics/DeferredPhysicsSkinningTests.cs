@@ -14,6 +14,56 @@ namespace Mda.Integration.Tests;
 public sealed class DeferredPhysicsSkinningTests
 {
     [Theory]
+    [InlineData(SkinningKind.Bdef4)]
+    [InlineData(SkinningKind.Qdef)]
+    [InlineData(SkinningKind.Sdef)]
+    public void DeferredVerticesSurvivePaletteWritesAndReverseFirstReads(SkinningKind kind)
+    {
+        RigBone[] bones = [new("a", Vector3.Zero, -1), new("b", Vector3.UnitY, 0),
+            new("c", Vector3.UnitX, 0), new("d", Vector3.UnitZ, 0)];
+        SkinBinding[] bindings = [
+            new(SkinningKind.Bdef1, 0, -1, -1, -1, new(1, 0, 0, 0)),
+            new(SkinningKind.Bdef2, 0, 1, -1, -1, new(.4f, .6f, 0, 0)),
+            kind == SkinningKind.Sdef
+                ? new(kind, 0, 1, -1, -1, new(.3f, .7f, 0, 0), Vector3.One, Vector3.UnitX, Vector3.UnitY)
+                : new(kind, 0, 1, 2, 3, new(.1f, .2f, .3f, .4f))];
+        var rig = new CharacterRig(bones,
+            Enumerable.Repeat(new SceneVertex(Vector3.One, Vector3.UnitY, Vector2.One), bindings.Length), bindings);
+        var eager = new CharacterAnimator(rig, new([]));
+        var lazy = new CharacterAnimator(rig, new([])) { DeferVertexSkinning = true };
+        var morphs = new MorphPose(Enumerable.Repeat(new Vector3(.1f, .2f, .3f), bindings.Length),
+            new Vector3[bones.Length], Enumerable.Repeat(Quaternion.Identity, bones.Length),
+            Enumerable.Repeat(new Vector2(.3f, -.1f), bindings.Length));
+        var held = new Stack<(CharacterSample Expected, CharacterSample Pending)>();
+        foreach (float angle in new[] { .4f, -.6f })
+        {
+            Matrix4x4[] worlds = [Matrix4x4.CreateRotationZ(angle), Matrix4x4.CreateRotationY(-angle),
+                Matrix4x4.CreateTranslation(1, 2, 3), Matrix4x4.Identity];
+            var expected = eager.SkinWorldPose(worlds, morphs);
+            var pending = lazy.SkinWorldPose(worlds, morphs);
+            Array.Clear(worlds);
+            Array.Clear(pending.BoneWorldMatrices);
+            Array.Clear(pending.SkinMatrices);
+            held.Push((expected, pending));
+        }
+
+        foreach (var (expected, pending) in held)
+        {
+            var deformation = Assert.IsType<SceneDeformation>(pending.Deformation);
+            Assert.False(deformation.IsMaterialized);
+            Assert.Equal(expected.SkinMatrices, deformation.SkinMatrices.ToArray());
+            var copy = deformation.CopyReferenceVertices();
+            Assert.True(deformation.IsMaterialized);
+            Assert.Equal(expected.Vertices, copy);
+            Array.Clear(copy);
+            Assert.Equal(expected.Vertices, pending.Vertices);
+            Assert.Same(pending.Vertices, pending.Vertices);
+            Array.Clear(pending.Vertices);
+            Assert.Equal(expected.Vertices, deformation.CopyReferenceVertices());
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void StatelessBoneSamplingRetainsTheOrdinaryFastAndConstrainedArithmetic(bool constrained)

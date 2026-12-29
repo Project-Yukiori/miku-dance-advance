@@ -396,7 +396,8 @@ public sealed class CharacterAnimator
     }
 
     private CharacterSample Skin(Matrix4x4[] world, Matrix4x4[] skin, MorphPose? morphs)
-        => deferVertexSkinning ? Defer(world, skin, morphs) : SkinVertices(world, skin, morphs);
+        => deferVertexSkinning ? Defer(world, skin, morphs)
+            : new CharacterSample(SkinVertices(skin, SdefWorldRotations(world), morphs), world, skin);
 
     // The palettes are the reference skinning's own derived inputs. QDEF bones are validated now, in
     // the reference order, so a non-rigid QDEF palette still fails at the sample instead of at render.
@@ -410,9 +411,11 @@ public sealed class CharacterAnimator
             new QdefSkinning(skin).CopyPalette(rig.QdefBones, real, dual);
         }
         var deltas = morphs is { HasVertexEffects: true } or { HasUvEffects: true } ? morphDeltas.GetValue(morphs, BuildMorphDeltas) : null;
-        var ownedWorld = world.ToArray(); var ownedSkin = skin.ToArray();
-        var deformation = new SceneDeformation(model, skin, model.HasSdef ? SdefWorldRotations(world) : [], real, dual, deltas,
-            () => SkinVertices(ownedWorld, ownedSkin, morphs).Vertices);
+        // Sample matrices are caller-owned. Only SDEF needs world orientations for the lazy CPU read.
+        var ownedSkin = skin.ToArray();
+        var rotations = model.HasSdef ? SdefWorldRotations(world) : [];
+        var deformation = new SceneDeformation(model, skin, rotations, real, dual, deltas,
+            () => SkinVertices(ownedSkin, rotations, morphs));
         return new(deformation, world, skin);
     }
 
@@ -455,13 +458,11 @@ public sealed class CharacterAnimator
         return new(morphs.VertexCount, CollectionsMarshal.AsSpan(indices), CollectionsMarshal.AsSpan(p), CollectionsMarshal.AsSpan(t));
     }
 
-    private CharacterSample SkinVertices(Matrix4x4[] world, Matrix4x4[] skin, MorphPose? morphs)
+    private SceneVertex[] SkinVertices(Matrix4x4[] skin, Quaternion[] worldRotations, MorphPose? morphs)
     {
-        if (rig.HasCompactBdefBindings) return SkinBdef(world, skin, morphs);
-        var worldRotations = SdefWorldRotations(world);
         var vertices = new SceneVertex[rig.VertexArray.Length];
-        SkinRanges(skin, morphs, worldRotations, vertices, compactBdef: false);
-        return new(vertices, world, skin);
+        SkinRanges(skin, morphs, worldRotations, vertices, compactBdef: rig.HasCompactBdefBindings);
+        return vertices;
     }
 
     private int SkinningDegree(int vertexCount)
@@ -593,13 +594,6 @@ public sealed class CharacterAnimator
                 : vertex.Normal.LengthSquared() > 1e-12f ? Vector3.Normalize(vertex.Normal) : Vector3.Zero;
             vertices[i] = vertex with { Position = position, Normal = normal };
         }
-    }
-
-    private CharacterSample SkinBdef(Matrix4x4[] world, Matrix4x4[] skin, MorphPose? morphs)
-    {
-        var vertices = new SceneVertex[rig.VertexArray.Length];
-        SkinRanges(skin, morphs, [], vertices, compactBdef: true);
-        return new(vertices, world, skin);
     }
 
     private void SkinBdefRange(Matrix4x4[] skin, MorphPose? morphs, SceneVertex[] vertices, int start, int end)

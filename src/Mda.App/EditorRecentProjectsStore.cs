@@ -75,7 +75,7 @@ public sealed class EditorRecentProjectsStore
             {
                 if (!_loaded)
                 {
-                    _snapshot = LoadCore(out _);
+                    _snapshot = LoadCore(out _) ?? EditorRecentProjectsSnapshot.Empty;
                     _loaded = true;
                 }
                 return _snapshot;
@@ -96,7 +96,7 @@ public sealed class EditorRecentProjectsStore
                 _loaded = true;
                 return _snapshot;
             }
-            _snapshot = LoadCore(out recoveredFromCorruption);
+            _snapshot = LoadCore(out recoveredFromCorruption) ?? EditorRecentProjectsSnapshot.Empty;
             _loaded = true;
             return _snapshot;
         }
@@ -228,9 +228,8 @@ public sealed class EditorRecentProjectsStore
     {
         lock (_sync)
         {
-            EditorRecentProjectsSnapshot baseline = _persistToDisk
-                ? LoadCore(out _)
-                : _snapshot;
+            var baseline = LoadCore(out _);
+            if (baseline is null) return _snapshot;
             EditorRecentProjectsSnapshot updated = Sanitize(update(baseline));
             _snapshot = updated;
             _loaded = true;
@@ -240,7 +239,9 @@ public sealed class EditorRecentProjectsStore
         }
     }
 
-    private EditorRecentProjectsSnapshot LoadCore(out bool recoveredFromCorruption)
+    // Only missing or known-invalid content can be rebuilt from an empty history.
+    // A read failure may still allow atomic replacement, so mutations need a distinct signal.
+    private EditorRecentProjectsSnapshot? LoadCore(out bool recoveredFromCorruption)
     {
         recoveredFromCorruption = false;
         if (!_persistToDisk) return _snapshot;
@@ -267,7 +268,7 @@ public sealed class EditorRecentProjectsStore
         catch (Exception error) when (IsStorageFailure(error))
         {
             recoveredFromCorruption = true;
-            return EditorRecentProjectsSnapshot.Empty;
+            return error is InvalidDataException or JsonException ? EditorRecentProjectsSnapshot.Empty : null;
         }
     }
 

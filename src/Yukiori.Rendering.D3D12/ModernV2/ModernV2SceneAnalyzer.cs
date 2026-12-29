@@ -1770,7 +1770,6 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         var localBounds = GetCachedSurfaceBounds(scene);
         var projection = scene.World * viewProjection;
         var indices = scene.Indices;
-        var ranges = scene.DeformationRanges;
         var staticView = scene.StaticVertexView;
         var normalWorld = scene.HasDeferredDeformation && Matrix4x4.Invert(scene.World, out var inv)
             ? Matrix4x4.Transpose(inv) : scene.World;
@@ -1789,7 +1788,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
                 if (diagnostics is not null) diagnostics.BoundsIndices += mat.IndexCount;
                 for (int j = mat.StartIndex; j < mat.StartIndex + mat.IndexCount; j++)
                 {
-                    var p = PosedWorldPosition((int)indices[j]);
+                    var p = PosedWorldPosition((int)indices[j], scene, staticView, normalWorld);
                     min = Vector3.Min(min, p);
                     max = Vector3.Max(max, p);
                 }
@@ -1816,7 +1815,9 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             for (int j = mat.StartIndex; j < end; j += 3)
             {
                 for (int k = 0; k < corners.Length; k++)
-                    corners[k] = posed ? PosedWorldPosition((int)indices[j + k]) : staticView.GetVertex((int)indices[j + k]).Position;
+                    corners[k] = posed
+                        ? PosedWorldPosition((int)indices[j + k], scene, staticView, normalWorld)
+                        : staticView.GetVertex((int)indices[j + k]).Position;
                 var projected = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height);
                 if (!projected.Rect.IsEmpty)
                     translucentCoverageScratch.Add(new(projected.Rect, 1));
@@ -1825,15 +1826,28 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
 
         if (diagnostics is not null) diagnostics.Coverage += translucentCoverageScratch.Count;
         return ModernV2TransparencyPlan.Create(width, height, samples, translucentCoverageScratch, translucentTileScratch, diagnostics);
+    }
 
-        Vector3 PosedWorldPosition(int vertex)
+    private Vector3 PosedWorldPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView, in Matrix4x4 normalWorld)
+    {
+        ref var position = ref CollectionsMarshal.GetValueRefOrAddDefault(translucentPosedScratch, vertex, out bool found);
+        if (!found)
+            position = SkinNewPosition(vertex, scene, staticView, normalWorld);
+        return position;
+    }
+
+    private Vector3 SkinNewPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView, in Matrix4x4 normalWorld)
+    {
+        // The caller holds a dictionary entry by ref. Skinning reads only snapshot data.
+        try
         {
-            if (!translucentPosedScratch.TryGetValue(vertex, out var p))
-            {
-                p = SkinDeferredVertexWorld(vertex, ranges, staticView, scene.World, normalWorld).Pos;
-                translucentPosedScratch.Add(vertex, p);
-            }
-            return p;
+            return SkinDeferredVertexWorld(vertex, scene.DeformationRanges, staticView, scene.World, normalWorld).Pos;
+        }
+        catch
+        {
+            // Never leave the reserved zero position behind. The caller cannot use the ref after a throw.
+            translucentPosedScratch.Remove(vertex);
+            throw;
         }
     }
 

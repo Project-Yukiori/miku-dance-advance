@@ -227,6 +227,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
     private readonly List<TranslucentTriSortEntry> translucentTriScratch = new(64);
     private readonly List<ModernV2TranslucentDraw> translucentRunScratch = new(32);
     private readonly Dictionary<int, Vector3> translucentPosedScratch = [];
+    private TranslucentDepthIndex depthIndex;
     private readonly HashSet<int> translucentSeenScratch = [];
     private readonly List<int> translucentOrderScratch = [];
     private ModernV2TranslucentDraw[] lastTranslucentRuns = [];
@@ -1875,16 +1876,21 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             : Matrix4x4.Identity;
         var posedPosCache = deferred ? translucentPosedScratch : null;
         if (!reusePositions) posedPosCache?.Clear();
+        // Only the dictionary can be handed off. Each eligible depth sort starts empty.
+        bool useIndex = editorDepth && reusePositions && posedPosCache is not null
+            && depthIndex.TryBegin(scene.VertexCount, posedPosCache.Count);
 
         Vector3 GetWorldPos(int vi)
         {
             if (posedPosCache is not null)
             {
+                if (useIndex && depthIndex.TryGetValue(vi, out var indexed)) return indexed;
                 if (!posedPosCache.TryGetValue(vi, out var wp))
                 {
                     wp = SkinDeferredVertexWorld(vi, ranges, staticView, scene.World, normalWorld).Pos;
                     posedPosCache[vi] = wp;
                 }
+                if (useIndex) depthIndex.Store(vi, wp);
                 return wp;
             }
             return Vector3.Transform(scene.GetVertex(vi).Position, scene.World);

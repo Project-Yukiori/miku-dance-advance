@@ -35,6 +35,68 @@ public sealed class CompositionMaterialReuseTests
     }
 
     [Fact]
+    public void FrameFlagsAreCapturedOnceAndLightingIncludesTheLastMaterial()
+    {
+        var empty = new OriginalFrameScene(new OriginalStyleScene(SceneSnapshot.CreateEmpty(), []));
+        Assert.Empty(empty.Materials);
+        Assert.False(empty.UsesSceneLighting);
+
+        var surface = BuildActorFrame("flags", 6, 2, [], false, false, false, Matrix4x4.Identity, 0).Surface;
+        var defaults = new OriginalFrameScene(surface);
+        Assert.False(defaults.UsesSceneLighting);
+        Assert.Equal(2, defaults.Materials.Count);
+        var unlit = defaults.Materials[0];
+        var lit = unlit with { UseSceneLighting = true };
+        var input = new[] { unlit, lit };
+        int enumerations = 0;
+        IEnumerable<OriginalFrameMaterialFlags> ReadOnce()
+        {
+            Assert.Equal(1, ++enumerations);
+            yield return input[0];
+            yield return input[1];
+        }
+
+        var captured = new OriginalFrameScene(surface, materials: ReadOnce());
+        var copied = new OriginalFrameScene(surface, materials: input);
+        input[1] = unlit;
+        Assert.False(new OriginalFrameScene(surface, materials: input).UsesSceneLighting);
+        foreach (var frame in new[] { captured, copied })
+        {
+            Assert.True(frame.UsesSceneLighting);
+            Assert.Same(unlit, frame.Materials[0]);
+            Assert.Same(lit, frame.Materials[1]);
+            Assert.Throws<NotSupportedException>(() => ((IList<OriginalFrameMaterialFlags>)frame.Materials)[1] = unlit);
+        }
+    }
+
+    [Fact]
+    public void FrameFlagsValidateTheEntireCollectionBeforeIndividualStyles()
+    {
+        var source = BuildActorFrame("validation", 6, 2, [], false, false, false, Matrix4x4.Identity, 0);
+        var invalidStyle = source.Materials[0] with { CharacterOutlineStyle = new(-1) };
+        var invalidWidth = source.Materials[1] with { OutlineWidthScale = 5 };
+        var invalidGi = invalidWidth with { GiToonResponseOverride = (RayGiToonResponse)123 };
+        ArgumentException Reject(params OriginalFrameMaterialFlags[] flags) =>
+            Assert.Throws<ArgumentException>(() => new OriginalFrameScene(source.Surface, materials: flags));
+
+        Assert.Null(Reject(invalidGi).ParamName);
+        Assert.Null(Reject(invalidGi, null!).ParamName);
+        Assert.Equal("materials", Reject(invalidStyle, invalidGi).ParamName);
+        Assert.Equal("style", Reject(invalidStyle, invalidWidth).ParamName);
+        Assert.Equal("response", Reject(invalidStyle with { CharacterToonResponse = new(-1) }, invalidWidth).ParamName);
+        Assert.Contains("semantic role", Reject(invalidStyle with { SemanticRole = (MaterialSemanticRole)123 }, invalidWidth).Message);
+        Assert.Contains("Outline width scale", Reject(invalidWidth, invalidStyle).Message);
+
+        IEnumerable<OriginalFrameMaterialFlags> BrokenSource()
+        {
+            yield return null!;
+            throw new InvalidOperationException();
+        }
+        Assert.Throws<InvalidOperationException>(() => new OriginalFrameScene(source.Surface, materials: BrokenSource()));
+        Assert.Throws<ArgumentException>(() => new OriginalFrameScene(source.Surface, source.Outline, materials: BrokenSource()));
+    }
+
+    [Fact]
     public void ContinuousSkeletalAnimationReusesUnchangedMaterialsBindingsUvsSeedsAndFlagsAcrossMultiActorProps()
     {
         var cache = new Cache();

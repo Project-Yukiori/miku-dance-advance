@@ -30,12 +30,13 @@ public sealed class OriginalFrameScene
         if(outlineOptions is not null) OriginalOutlineMath.ValidateOptions(outlineOptions);
         Surface=surface; Outline=outline; OutlineOptions=outlineOptions;
         Options=options;Lighting=lighting;EditorOverlay=editorOverlay;
-        Materials=Array.AsReadOnly(materials?.ToArray()??Enumerable.Repeat(new OriginalFrameMaterialFlags(false,false,false),surface.Materials.Count).ToArray());
-        if(Materials.Count!=surface.Materials.Count || Materials.Any(m=>m is null)) throw new ArgumentException("One non-null frame flag set per surface material is required.");
-        UsesSceneLighting=Materials.Any(m=>m.UseSceneLighting);
-        if(Materials.Any(m=>m.GiToonResponseOverride is {} response&&!Enum.IsDefined(response)))
+        var materialFlags=materials?.ToArray()??Enumerable.Repeat(new OriginalFrameMaterialFlags(false,false,false),surface.Materials.Count).ToArray();
+        Materials=Array.AsReadOnly(materialFlags);
+        if(materialFlags.Length!=surface.Materials.Count || Array.Exists(materialFlags, static m=>m is null)) throw new ArgumentException("One non-null frame flag set per surface material is required.");
+        UsesSceneLighting=Array.Exists(materialFlags, static m=>m.UseSceneLighting);
+        if(Array.Exists(materialFlags, static m=>m.GiToonResponseOverride is {} response&&!Enum.IsDefined(response)))
             throw new ArgumentException("Unknown material GI toon response override.",nameof(materials));
-        foreach(var flags in Materials)
+        foreach(var flags in materialFlags)
         {
             if(!float.IsFinite(flags.OutlineWidthScale)||flags.OutlineWidthScale<0||flags.OutlineWidthScale>4)
                 throw new ArgumentException("Outline width scale must be finite and between zero and four.",nameof(materials));

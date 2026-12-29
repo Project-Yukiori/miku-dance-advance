@@ -79,6 +79,8 @@ public sealed class D3D12RealtimeViewRenderer : IViewRealtimeViewportRenderer, I
                 RecordCpuMilliseconds = frame.RecordCpuMilliseconds,
                 GeometryCacheMilliseconds = frame.GeometryCacheMilliseconds,
                 RecordAllocatedBytes = frame.RecordAllocatedBytes,
+                RecordingSamples = frame.RecordingSamples?.Select(sample => new ViewRecordingSample(
+                    sample.Stage, sample.ElapsedTicks, sample.AllocatedBytes, sample.Detail)).ToArray(),
                 LastSlotWaitMilliseconds = frame.LastSlotWaitMilliseconds,
                 SubmitCpuMilliseconds = frame.SubmitCpuMilliseconds,
                 SceneRecordCpu = frame.SceneRecordCpu is not { } sc ? null : new ViewSceneRecordTiming(

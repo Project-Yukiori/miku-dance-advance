@@ -72,6 +72,7 @@ public sealed record D3D12FrameStatistics(long FrameId,int SubmissionCount,int R
     long TotalSubmissions,long TotalReadbacks,long BufferUploads,long TextureUploads,long ShaderCompilations,long PipelineCreations,
     ulong SubmittedFence,ulong CompletedFence,int PendingFrames,int DescriptorHighWater,string DeviceIdentity,string CommandListIdentity)
 {
+    public IReadOnlyList<D3D12RecordingSample>? RecordingSamples { get; init; }
     public int LiveFrameResources {get;init;}
     public int CachedResources {get;init;}
     public double LastSlotWaitMilliseconds {get;init;}
@@ -349,6 +350,7 @@ internal sealed class D3D12GpuRuntime:IDisposable
 
 internal sealed class D3D12RecordingContext(D3D12GpuRuntime runtime)
 {
+    internal D3D12RecordingDiagnostics? Diagnostics { get; set; }
     internal D3D12GpuRuntime Runtime=>runtime;
     internal ID3D12Device Device=>runtime.Device;
     internal ID3D12GraphicsCommandList Commands=>runtime.Commands;

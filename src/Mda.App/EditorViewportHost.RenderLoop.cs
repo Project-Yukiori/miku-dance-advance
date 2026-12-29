@@ -461,6 +461,7 @@ public sealed partial class EditorViewportHost
                             elapsedTicks: (long)(milliseconds * Stopwatch.Frequency / 1000d), allocatedBytes: bytes);
                     if (statistics.Frame is { } gpu)
                     {
+                        RecordCpuSamples(gpu, work.InputSessionId, work.InputId, work.FrameId);
                         if (gpu.RecordCpuMilliseconds is { } record)
                             Stage("render.record", record, gpu.FrameId ?? 0, gpu.RecordAllocatedBytes ?? 0);
                         if (gpu.LastSlotWaitMilliseconds is { } slotWait) Stage("render.slot-fence-wait", slotWait);
@@ -479,6 +480,9 @@ public sealed partial class EditorViewportHost
                 long callbackPostedAt = InteractionDiagnostics.IsEnabled ? Stopwatch.GetTimestamp() : 0;
                 Dispatcher.UIThread.Post(() =>
                 {
+                    if (callbackPostedAt != 0 && statistics.Frame?.RecordingSamples is not null)
+                        RecordWorkStage("render.ui-queue", work, statistics.Frame.FrameId ?? -1,
+                            elapsedTicks: Stopwatch.GetTimestamp() - callbackPostedAt);
                     if (!IsCurrent(work.Revision) || work.RecordAhead && !IsCurrentRecordingEpoch(work.RecordingEpoch)) return;
                     backendRetryUsed = false; // A rebuilt device has recovered only after it presents a frame.
                     ObserveDiagnosticTimeline(); // UI-only clock refresh; this is not a scan-out observation.
@@ -577,6 +581,14 @@ public sealed partial class EditorViewportHost
             latestDiagnosticTimeline = observation;
             return observation;
         }
+    }
+
+    internal static void RecordCpuSamples(EditorViewportFrameStatistics frame, long session, long inputId, long workId)
+    {
+        if (frame.RecordingSamples is not { } samples || frame.FrameId is not { } frameId) return;
+        foreach (var sample in samples)
+            InteractionDiagnostics.RecordForSession(session, sample.Stage, inputId, workId,
+                frameId, sample.Detail, sample.ElapsedTicks, sample.AllocatedBytes);
     }
 
     private void RecordWorkStage(string stage, RenderWork work, long value = 0,

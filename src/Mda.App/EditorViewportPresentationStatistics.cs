@@ -28,6 +28,7 @@ public sealed record EditorViewportPresentationTiming(double RecordAndSubmitMill
 /// <summary>Common quality feedback and optional observed frame diagnostics. A backend need not expose fences.</summary>
 public sealed record EditorViewportFrameStatistics
 {
+    public IReadOnlyList<Yukiori.ViewOutput.ViewRecordingSample>? RecordingSamples { get; init; }
     public long? FrameId { get; init; }
     public int? SubmissionCount { get; init; }
     public ulong? SubmittedFence { get; init; }

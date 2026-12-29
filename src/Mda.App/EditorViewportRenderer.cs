@@ -97,6 +97,7 @@ internal sealed class EditorViewportRenderer(
             frame is null ? null : new EditorViewportFrameStatistics
             {
                 FrameId = frame.FrameId,
+                RecordingSamples = frame.RecordingSamples,
                 SubmissionCount = frame.SubmissionCount,
                 SubmittedFence = frame.SubmittedFence,
                 CompletedFence = frame.CompletedFence,

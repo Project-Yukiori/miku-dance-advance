@@ -76,10 +76,12 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             min.Z - 1e-5f, max.Z + 1e-5f);
     }
 
-    internal static ModernV2TransparencyPlan Create(int width, int height, int samples, List<PrimitiveCoverage> coverage, List<Tile> scratch)
+    internal static ModernV2TransparencyPlan Create(int width, int height, int samples, List<PrimitiveCoverage> coverage, List<Tile> scratch,
+        D3D12RecordingDiagnostics? diagnostics = null)
     {
         scratch.Clear();
         Split(new(0, 0, width, height));
+        if (diagnostics is not null) diagnostics.Tiles += scratch.Count;
         return new(width, height, samples, scratch.ToArray());
 
         void Split(Rect rect)
@@ -87,10 +89,17 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             long maxFragments = 0;
             // A rasterized triangle contributes at most one fragment to each covered pixel/sample.
             long capacity = (MaximumBufferBytes - 4L - 4L * samples * rect.Area) / NodeBytes;
-            foreach (var primitive in coverage)
+            int visited = 0;
+            while (visited < coverage.Count)
             {
+                var primitive = coverage[visited++];
                 maxFragments += rect.Intersect(primitive.Rect).Area * primitive.Count * samples;
                 if (maxFragments > capacity) break;
+            }
+            if (diagnostics is not null)
+            {
+                diagnostics.TileVisits++;
+                diagnostics.CoverageTests += visited;
             }
             if (maxFragments == 0 && capacity >= 0)
                 return;

@@ -453,6 +453,7 @@ public sealed partial class D3D12FrameRenderer
         state.RecordAllocatedStart = GC.GetAllocatedBytesForCurrentThread();
         state.RecordTimer = System.Diagnostics.Stopwatch.StartNew();
         state.Context = runtime.Begin();
+        state.Context.Diagnostics = D3D12RecordingDiagnostics.Start();
         NativeLightStatistics = null;
         state.BeginFrameMilliseconds = state.RecordTimer.Elapsed.TotalMilliseconds - runtime.LastSlotWaitMilliseconds;
         rendering = true;
@@ -542,10 +543,13 @@ public sealed partial class D3D12FrameRenderer
         state.FrameTargetMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(frameTargetStart).TotalMilliseconds;
 
         var stageTimer = System.Diagnostics.Stopwatch.StartNew();
+        var diagnostics = state.Context.Diagnostics;
+        long geometryStart = diagnostics is null ? 0 : GC.GetAllocatedBytesForCurrentThread();
         var geometry = state.EmptyScene ? null : GetGeometry(scene);
         state.Vb = geometry?.Vertex;
         state.Ib = geometry?.Index;
         state.GeometryMilliseconds = stageTimer.Elapsed.TotalMilliseconds;
+        if (diagnostics is not null) diagnostics.GeometryBytes = GC.GetAllocatedBytesForCurrentThread() - geometryStart;
         stageTimer.Restart();
         state.PreparedSky = state.SkyEnvironment is { IsActive: true } skyEnv
             ? (skyEnvironmentPass ??= new(runtime, cache)).Prepare(context, frame, skyEnv, state.UsesModernV2Surfaces)
@@ -1081,6 +1085,7 @@ public sealed partial class D3D12FrameRenderer
             D3D12GpuTarget? guideDepth = null;
             if (overlay.Lines.Any(line => line.DeviceDepth is not null))
             {
+                if (state.Context.Diagnostics is { } diagnostics) diagnostics.DepthRequested = true;
                 long visibilityAllocatedStart = GC.GetAllocatedBytesForCurrentThread();
                 long visibilityStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 // Scene depth can be render-sized or jittered by the final SSAA/temporal sample.
@@ -1120,6 +1125,7 @@ public sealed partial class D3D12FrameRenderer
         state.AppendPresentMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(appendPresentStart).TotalMilliseconds;
         if (D3D12RayGiRenderer.IsTemporalEnabled(state.RayGiOptions)) rayGiRenderer?.ValidatePendingFrame();
         double recordMilliseconds = state.RecordTimer.Elapsed.TotalMilliseconds - runtime.LastSlotWaitMilliseconds;
+        state.Context.Diagnostics?.EndRecording();
         long recordAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - state.RecordAllocatedStart;
         var submitTimer = System.Diagnostics.Stopwatch.StartNew(); var completion = runtime.Submit(); LastSubmissionCount++; state.SubmitMilliseconds = submitTimer.Elapsed.TotalMilliseconds;
         lastSubmittedSurfaceStyles = state.SurfaceStyles;
@@ -1159,7 +1165,7 @@ public sealed partial class D3D12FrameRenderer
             finally { readback.Unmap(0); }
             rayGiRenderer?.CompleteDiagnosticCapture();
         }
-        Statistics = runtime.Statistics(LastSceneDrawCalls, LastPassDrawCalls, LastReadbackCount, LastSubmissionCount) with
+        var statistics = runtime.Statistics(LastSceneDrawCalls, LastPassDrawCalls, LastReadbackCount, LastSubmissionCount) with
         {
             CachedResources = cache.LiveResourceCount,
             RecordCpuMilliseconds = recordMilliseconds,
@@ -1212,6 +1218,9 @@ public sealed partial class D3D12FrameRenderer
             PipelineMode = state.PipelineMode,
             PathTracing = PathTracingStatistics
         };
+        Statistics = state.Context.Diagnostics is { } diagnostics
+            ? statistics with { RecordingSamples = diagnostics.Snapshot(statistics) }
+            : statistics;
         LastTargets = targetRecorder.Commit();
         LastRecordings = state.RecordingRecords;
         // A pooled final image leaves the pool until the lease is disposed, so later frames cannot overwrite it.

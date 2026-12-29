@@ -55,8 +55,11 @@ public sealed record ViewPathTracingStatistics(
             Active, RequestedSamplesPerFrame, EffectiveSamplesPerFrame, HistoryResetReason);
 }
 
+public sealed record ViewRecordingSample(string Stage, long ElapsedTicks, long AllocatedBytes, string Detail);
+
 public sealed record ViewViewportFrameStatistics
 {
+    public IReadOnlyList<ViewRecordingSample>? RecordingSamples { get; init; }
     public long FrameId { get; init; }
     public int SubmissionCount { get; init; }
     public ulong SubmittedFence { get; init; }

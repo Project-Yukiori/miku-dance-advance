@@ -36,5 +36,7 @@
       url: /development/preview-frames.html
     - title: 背景视频的取帧与超时
       url: /development/background-video-decoding.html
+    - title: Modern 帧录制诊断
+      url: /development/recording-diagnostics.html
     - title: 从源码构建
       url: /development/build.html

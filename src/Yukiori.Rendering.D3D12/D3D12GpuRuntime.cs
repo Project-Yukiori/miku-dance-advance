@@ -351,6 +351,7 @@ internal sealed class D3D12GpuRuntime:IDisposable
 internal sealed class D3D12RecordingContext(D3D12GpuRuntime runtime)
 {
     internal D3D12RecordingDiagnostics? Diagnostics { get; set; }
+    internal ModernV2.TranslucentPositionHandoff TranslucentPositions;
     internal D3D12GpuRuntime Runtime=>runtime;
     internal ID3D12Device Device=>runtime.Device;
     internal ID3D12GraphicsCommandList Commands=>runtime.Commands;

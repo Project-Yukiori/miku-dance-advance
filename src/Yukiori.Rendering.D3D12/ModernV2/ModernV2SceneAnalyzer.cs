@@ -249,6 +249,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         bool editorDepth = false)
     {
         var scene = frame.Surface.Snapshot;
+        bool reusePositions = context.TranslucentPositions.BeginPrepare(scene, translucentPosedScratch, editorDepth);
         var shadowOpts = options.EffectiveShadow;
         var featureOpts = options.EffectiveFeatures;
         var lightOpts = options.EffectiveLightingFeedback;
@@ -987,7 +988,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
                 out translucentDrawRuns,
                 out translucentSortedIndices,
                 out translucentSortedPrimitiveIds,
-                out translucentNeedsCustomIb);
+                out translucentNeedsCustomIb, reusePositions);
             if (sort is not null) sort.Triangles += translucentTriScratch.Count;
         }
 
@@ -1099,7 +1100,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         bool allowCharacterSky = preparedSky?.Descriptor.AllowCharacterDiffuseAmbient ?? true;
         bool hasExplicitSkyOrEnvFill = preparedSky is not null || (frame.Lighting is { Settings.EnvironmentStrength: > 1e-6f });
 
-        return new ModernV2PreparedScene
+        var prepared = new ModernV2PreparedScene
         {
             Materials = resolvedMaterials,
             PcsmCasters = pcsmCasters,
@@ -1144,6 +1145,10 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             AllowCharacterSkyDiffuseAmbient = allowCharacterSky,
             HasExplicitSkyOrEnvFill = hasExplicitSkyOrEnvFill,
         };
+        // Both a successful plan and the fallback sort populate this scratch for deferred scenes.
+        if (!editorDepth && scene.HasDeferredDeformation && translucentDraws.Count > 0)
+            context.TranslucentPositions.Publish(scene, translucentPosedScratch);
+        return prepared;
     }
 
     internal static uint PackContributingNativeLights(
@@ -1826,7 +1831,8 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         out IReadOnlyList<ModernV2TranslucentDraw> drawRuns,
         out uint[]? sortedIndices,
         out uint[]? sortedPrimitiveIds,
-        out bool needsCustomIndexBuffer)
+        out bool needsCustomIndexBuffer,
+        bool reusePositions)
     {
         Vector3 camForward = SafeNormalizeOrZero(camera.Target - camera.Eye);
         if (camForward.LengthSquared() < 1e-6f)
@@ -1840,7 +1846,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             ? (Matrix4x4.Invert(scene.World, out var invW) ? Matrix4x4.Transpose(invW) : scene.World)
             : Matrix4x4.Identity;
         var posedPosCache = deferred ? translucentPosedScratch : null;
-        posedPosCache?.Clear();
+        if (!reusePositions) posedPosCache?.Clear();
 
         Vector3 GetWorldPos(int vi)
         {
@@ -2539,4 +2545,25 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
 
     private static bool IsOutOfDomainChannel(float c) =>
         !float.IsFinite(c) || c < -1e-4f || c > 1.0001f;
+}
+
+// A recording context is new for each Begin, including after an abort. Only the next
+// Prepare may consume a completed main pass, before anyone else rewrites its scratch.
+internal struct TranslucentPositionHandoff
+{
+    private SceneSnapshot? source;
+    private Dictionary<int, Vector3>? positions;
+
+    internal void Publish(SceneSnapshot scene, Dictionary<int, Vector3> scratch)
+    {
+        source = scene;
+        positions = scratch;
+    }
+
+    internal bool BeginPrepare(SceneSnapshot scene, Dictionary<int, Vector3> scratch, bool editorDepth)
+    {
+        bool reuse = editorDepth && ReferenceEquals(scene, source) && ReferenceEquals(scratch, positions);
+        this = default;
+        return reuse;
+    }
 }

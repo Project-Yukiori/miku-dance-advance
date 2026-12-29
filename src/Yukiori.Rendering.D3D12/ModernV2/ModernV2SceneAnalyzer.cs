@@ -14,6 +14,9 @@ using Vortice.DXGI;
 
 namespace Yukiori.Rendering.D3D12.ModernV2;
 
+using FaceGroups = Dictionary<(int RangeIdx, Guid ObjectId), List<int>>;
+using FaceBases = Dictionary<(int RangeIdx, Guid ObjectId), (Vector3 Center, Vector3 Forward, Vector3 Right)>;
+
 /// <summary>CPU-only per-material semantic analysis result shared by <see cref="ModernV2SceneAnalyzer.Analyze"/> and <see cref="ModernV2SceneAnalyzer.Prepare"/>.</summary>
 internal readonly record struct ModernV2MaterialAnalysis(
     int Index,
@@ -248,6 +251,8 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         int transparentSamples = 0,
         bool editorDepth = false)
     {
+        var previousFaces = context.PreviousFaces;
+        context.PreviousFaces = default;
         var scene = frame.Surface.Snapshot;
         bool reusePositions = context.TranslucentPositions.BeginPrepare(scene, translucentPosedScratch, editorDepth);
         var shadowOpts = options.EffectiveShadow;
@@ -380,7 +385,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         var outlineDraws = new List<int>(matCount);
         var translucentDraws = new List<int>(16);
         var groundShadowDraws = new List<int>(16);
-        var faceMatsByGroup = new Dictionary<(int RangeIdx, Guid ObjectId), List<int>>();
+        var faceMatsByGroup = new FaceGroups();
         var groupKeyByMaterial = new (int RangeIdx, Guid ObjectId)[matCount];
 
         bool hasPhysicalStage = false;
@@ -509,14 +514,19 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         }
 
         // A group without a face must not borrow another character's head for its hair or SDF.
-        var faceBasisByGroup = new Dictionary<(int RangeIdx, Guid ObjectId),
-            (Vector3 Center, Vector3 Forward, Vector3 Right)>(faceMatsByGroup.Count);
-        foreach (var (groupKey, groupMats) in faceMatsByGroup)
-        {
+        foreach (var (_, groupMats) in faceMatsByGroup)
             PreferMainFace(groupMats, scene, frame.Materials, surfaceStyles, pluginDraws);
-            faceBasisByGroup[groupKey] = faceMatsByGroup.Count == 1
-                ? GetCachedFaceBasisWorld(scene, groupMats)
-                : ComputeFaceBasisWorld(scene, groupMats);
+
+        var faceBasisByGroup = editorDepth ? previousFaces.Match(scene, faceMatsByGroup) : null;
+        if (faceBasisByGroup is null)
+        {
+            faceBasisByGroup = new FaceBases(faceMatsByGroup.Count);
+            foreach (var (groupKey, groupMats) in faceMatsByGroup)
+            {
+                faceBasisByGroup[groupKey] = faceMatsByGroup.Count == 1
+                    ? GetCachedFaceBasisWorld(scene, groupMats)
+                    : ComputeFaceBasisWorld(scene, groupMats);
+            }
         }
         var fallbackFaceBasis = ComputeFallbackFaceBasis(scene.World);
 
@@ -1149,6 +1159,8 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         // Both a successful plan and the fallback sort populate this scratch for deferred scenes.
         if (!editorDepth && scene.HasDeferredDeformation && translucentDraws.Count > 0)
             context.TranslucentPositions.Publish(scene, translucentPosedScratch);
+        if (!editorDepth && scene.HasDeferredDeformation && faceMatsByGroup.Count > 0)
+            context.PreviousFaces = new(scene, faceMatsByGroup, faceBasisByGroup);
         return prepared;
     }
 
@@ -2591,5 +2603,23 @@ internal struct TranslucentPositionHandoff
         bool reuse = editorDepth && ReferenceEquals(scene, source) && ReferenceEquals(scratch, positions);
         this = default;
         return reuse;
+    }
+}
+
+// Only the immediately following editor depth pass in this recording can consume these maps.
+// The snapshot owns the geometry and pose. Style and role selection must be checked again.
+internal readonly struct FaceBasisHandoff(SceneSnapshot scene, FaceGroups groups, FaceBases bases)
+{
+    internal FaceBases? Match(SceneSnapshot current, FaceGroups selected)
+    {
+        if (!ReferenceEquals(scene, current) || groups.Count != selected.Count)
+            return null;
+        foreach (var (key, materials) in selected)
+        {
+            if (!groups.TryGetValue(key, out var prior) ||
+                !CollectionsMarshal.AsSpan(prior).SequenceEqual(CollectionsMarshal.AsSpan(materials)))
+                return null;
+        }
+        return bases;
     }
 }

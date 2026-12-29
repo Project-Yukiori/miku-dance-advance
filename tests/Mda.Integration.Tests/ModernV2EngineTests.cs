@@ -57,6 +57,33 @@ public sealed class ModernV2EngineTests
     }
 
     [Fact]
+    public void FaceBasisHandoffRequiresTheSameSnapshotAndSelectedMaterialsPerGroup()
+    {
+        var scene = SceneSnapshot.CreateEmpty();
+        var actor = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var bases = new Dictionary<(int, Guid), (Vector3, Vector3, Vector3)>
+        {
+            [(-1, actor)] = (Vector3.One, Vector3.UnitZ, Vector3.UnitX),
+            [(2, Guid.Empty)] = (Vector3.Zero, Vector3.UnitX, -Vector3.UnitZ)
+        };
+        var handoff = new FaceBasisHandoff(scene,
+            new() { [(-1, actor)] = [0, 2], [(2, Guid.Empty)] = [3] }, bases);
+        var selected = new Dictionary<(int, Guid), List<int>> { [(2, Guid.Empty)] = [3], [(-1, actor)] = [0, 2] };
+        Assert.Same(bases, handoff.Match(scene, selected));
+        Assert.Null(default(FaceBasisHandoff).Match(scene, selected));
+        Assert.Null(handoff.Match(SceneSnapshot.CreateEmpty(), selected));
+        selected[(-1, actor)] = [2, 0];
+        Assert.Null(handoff.Match(scene, selected));
+        selected[(-1, actor)] = [0];
+        Assert.Null(handoff.Match(scene, selected));
+        selected.Remove((-1, actor));
+        Assert.Null(handoff.Match(scene, selected));
+        selected[(-1, other)] = [0, 2];
+        Assert.Null(handoff.Match(scene, selected));
+    }
+
+    [Fact]
     public void V2EmbeddedShadersAreIsolatedFromV1EmbeddedShaderCount()
     {
         var v1Names = D3D12EmbeddedShaders.ListEmbeddedShaderNames();

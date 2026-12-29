@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-29T23:06:01.3798794Z",
+    "generatedAtUtc":  "2026-12-29T23:27:46.0576216Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -62,16 +62,16 @@
                      "cache":  "../.dev-cache"
                  },
     "coverage":  {
-                     "expectedCsharpAndProjectFiles":  2102,
-                     "indexedCsharpAndProjectFiles":  2102,
+                     "expectedCsharpAndProjectFiles":  2104,
+                     "indexedCsharpAndProjectFiles":  2104,
                      "missing":  [
 
                                  ],
                      "extra":  [
 
                                ],
-                     "srcCsharpAndProjectFiles":  1013,
-                     "testCsharpAndProjectFiles":  1063,
+                     "srcCsharpAndProjectFiles":  1014,
+                     "testCsharpAndProjectFiles":  1064,
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
                      "toolProjectCount":  4,
@@ -210,7 +210,7 @@
                                                    ],
                          "purpose":  "D3D12完整基础帧、DXR/软BVH、可选GI/空间降噪/SMAA、GPU资源/展示",
                          "status":  "partial-implementation; evidence-is-scoped",
-                         "sourceAndProjectFileCount":  125,
+                         "sourceAndProjectFileCount":  126,
                          "projectReferences":  [
                                                    "src/Yukiori.Core/Yukiori.Core.csproj"
                                                ],
@@ -259,7 +259,7 @@
                                                    ],
                          "purpose":  "跨模块核心、物理、效果、D3D12 GPU、App和集成测试",
                          "status":  "partial-implementation; evidence-is-scoped",
-                         "sourceAndProjectFileCount":  643,
+                         "sourceAndProjectFileCount":  644,
                          "projectReferences":  [
                                                    "src/Yukiori.Core/Yukiori.Core.csproj",
                                                    "src/Yukiori.Animation/Yukiori.Animation.csproj",
@@ -12749,8 +12749,8 @@
                                                     "现代渲染引擎"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  126675,
-                      "sha256":  "1eceb76d8bfddbe636a1ab2b95421553d8a501b48d6c0a439f4d6c854a75f087",
+                      "bytes":  127118,
+                      "sha256":  "66dd7f6f0036fa775a5ee7864be8e429f5694e6545e38dc2536e37ea93517804",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -12933,6 +12933,19 @@
                       "kind":  "csharp",
                       "bytes":  9818,
                       "sha256":  "cbe5d237b57c9593ce6af27640d082b9d034bb3467f31b8ec6c8acd118fad3a0",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
+                      "path":  "src/Yukiori.Rendering.D3D12/ModernV2/TranslucentDepthIndex.cs",
+                      "project":  "Yukiori.Rendering.D3D12",
+                      "role":  "product",
+                      "productModule":  "现代渲染引擎",
+                      "relatedProductModules":  [
+                                                    "现代渲染引擎"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  2184,
+                      "sha256":  "e26a0cb438e9f6915e0b42b53df851e541326ab1087f568e3a918b1f530d52fd",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -24160,6 +24173,22 @@
                       "kind":  "csharp",
                       "bytes":  14452,
                       "sha256":  "0a0ee53a3cf2717f39c50e041c38c53f0fa516d3a917a0e5e697ffe76ed52d5d",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
+                      "path":  "tests/Mda.Integration.Tests/TranslucentDepthIndexTests.cs",
+                      "project":  "Mda.Integration.Tests",
+                      "role":  "test",
+                      "productModule":  null,
+                      "relatedProductModules":  [
+                                                    "MMD核心",
+                                                    "现代渲染引擎",
+                                                    "传统渲染引擎",
+                                                    "GUI"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  6051,
+                      "sha256":  "26ac566baf969702369da409c663d60ed6d67eeefd8b67dce059850845074829",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {

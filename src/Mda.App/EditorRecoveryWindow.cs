@@ -31,18 +31,13 @@ internal sealed class EditorRecoveryWindow : Window
         var copies = sessions.SelectMany(session => session.Checkpoints)
             .OrderByDescending(copy => copy.CreatedUtc).ToArray();
         var list = new ListBox { Name = "RecoveryCopies", Classes = { "recoveryCopies" } };
-        foreach (var copy in copies)
+        foreach (var (title, details, original) in DescribeCopies(copies))
         {
-            var metaText = new TextBlock
-            {
-                Text = EditorLocalization.Format("Mda.Text.Recovery.Checkpoint",
-                    copy.CreatedUtc.ToLocalTime().ToString("g"), (copy.PackageSizeBytes / (1024d * 1024d)).ToString("0.0")),
-                FontSize = 12
-            };
+            var metaText = new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
             metaText.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("EditorMuted"));
             var originalText = new TextBlock
             {
-                Text = EditorLocalization.Format("Mda.Text.Recovery.Original", copy.OriginalProjectPath ?? Text("Unnamed")),
+                Text = original,
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 12
             };
@@ -55,9 +50,7 @@ internal sealed class EditorRecoveryWindow : Window
                 {
                     Spacing = 4, Margin = new Thickness(12, 10), Children =
                     {
-                        // The display name usually already ends with the extension; only add it when it does not.
-                        new TextBlock { Text = copy.DisplayName.EndsWith(copy.ProjectFormat.Extension, StringComparison.OrdinalIgnoreCase)
-                                ? copy.DisplayName : copy.DisplayName + " (" + copy.ProjectFormat.Extension + ")",
+                        new TextBlock { Text = title,
                             FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
                         metaText,
                         originalText
@@ -129,6 +122,35 @@ internal sealed class EditorRecoveryWindow : Window
         {
             Setters = { new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension("EditorDisabledText")) }
         });
+    }
+
+    private static (string Title, string Details, string Original)[] DescribeCopies(EditorRecoveryCheckpoint[] copies)
+    {
+        static string Details(EditorRecoveryCheckpoint copy, string format) =>
+            EditorLocalization.Format("Mda.Text.Recovery.Checkpoint", copy.CreatedUtc.ToLocalTime().ToString(format),
+                (copy.PackageSizeBytes / (1024d * 1024d)).ToString("0.0"));
+
+        var rows = copies.Select(copy => (
+            Title: copy.DisplayName.EndsWith(copy.ProjectFormat.Extension, StringComparison.OrdinalIgnoreCase)
+                ? copy.DisplayName : copy.DisplayName + " (" + copy.ProjectFormat.Extension + ")",
+            Details: Details(copy, "g"),
+            Original: EditorLocalization.Format("Mda.Text.Recovery.Original", copy.OriginalProjectPath ?? Text("Unnamed"))))
+            .ToArray();
+
+        // Refine only identical visible rows. Number ties independently of discovery order
+        // without moving the rows or exposing the recovery store's internal paths.
+        foreach (var group in Enumerable.Range(0, rows.Length).GroupBy(i => rows[i]).Where(g => g.Count() > 1))
+        {
+            foreach (var i in group) rows[i].Details = Details(copies[i], "G");
+            foreach (var tie in group.GroupBy(i => rows[i].Details).Where(g => g.Count() > 1))
+            {
+                int number = 0;
+                foreach (var i in tie.OrderBy(i => copies[i].CreatedUtc).ThenBy(i => copies[i].SessionId)
+                             .ThenBy(i => copies[i].CheckpointId))
+                    rows[i].Details += $" · #{++number}";
+            }
+        }
+        return rows;
     }
 
     private static string Text(string suffix) => EditorLocalization.Text("Mda.Text.Recovery." + suffix);

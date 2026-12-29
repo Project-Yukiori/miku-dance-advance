@@ -851,25 +851,7 @@ public sealed partial class SceneAnimationSession : IDisposable
             local = new(local.Surface, local.Outline, local.OutlineOptions, local.Options,
                 adjusted, local.Lighting, local.EditorOverlay);
         }
-        local = SceneModelShadingPolicy.Apply(local, SceneModelShadingPolicy.ResolvePurpose(entry.Object, modelRoles));
-        var policyMaterials = local.Materials;
-        bool needsReceiverId = false;
-        for (int m = 0; m < policyMaterials.Count; m++)
-        {
-            if (policyMaterials[m].LightReceiverObjectId != entry.Object.Id)
-            {
-                needsReceiverId = true;
-                break;
-            }
-        }
-        if (needsReceiverId)
-        {
-            var receiverMaterials = new OriginalFrameMaterialFlags[policyMaterials.Count];
-            for (int m = 0; m < receiverMaterials.Length; m++)
-                receiverMaterials[m] = policyMaterials[m] with { LightReceiverObjectId = entry.Object.Id };
-            local = new(local.Surface, local.Outline, local.OutlineOptions, local.Options,
-                receiverMaterials, local.Lighting, local.EditorOverlay);
-        }
+        local = SceneModelShadingPolicy.Apply(local, SceneModelShadingPolicy.ResolvePurpose(entry.Object, modelRoles), entry.Object.Id);
         if (entry.Object.World != Matrix4x4.Identity)
         {
             var snapshot = local.Surface.Snapshot;

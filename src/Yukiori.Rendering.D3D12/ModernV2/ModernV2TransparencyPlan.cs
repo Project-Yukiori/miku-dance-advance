@@ -4,6 +4,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using System.Buffers;
 using System.Numerics;
 using Yukiori.Core;
 
@@ -76,25 +77,76 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             min.Z - 1e-5f, max.Z + 1e-5f);
     }
 
+    private readonly record struct FullRun(int Start, int Length);
+
+    // Only batch positive unit contributions. Other inputs retain the scalar arithmetic,
+    // including its overflow behavior. Each run needs at least two entries.
+    private static int FindFullRuns(Rect viewport, int samples, List<PrimitiveCoverage> coverage, ref FullRun[]? runs)
+    {
+        if (samples <= 0 || viewport.Width <= 0 || viewport.Height <= 0 ||
+            viewport.Area > long.MaxValue / 4 / samples)
+            return 0;
+
+        int count = 0;
+        for (int i = 0; i < coverage.Count;)
+        {
+            var first = coverage[i++];
+            if (first.Count != 1) return 0;
+            if (first.Rect != viewport) continue;
+            int start = i - 1;
+            while (i < coverage.Count && coverage[i].Rect == viewport && coverage[i].Count == 1)
+                i++;
+            if (i - start < 2) continue;
+            runs ??= ArrayPool<FullRun>.Shared.Rent(coverage.Count / 2);
+            runs[count++] = new(start, i - start);
+        }
+        return count;
+    }
+
     internal static ModernV2TransparencyPlan Create(int width, int height, int samples, List<PrimitiveCoverage> coverage, List<Tile> scratch,
         D3D12RecordingDiagnostics? diagnostics = null)
     {
         scratch.Clear();
-        Split(new(0, 0, width, height));
+        var viewport = new Rect(0, 0, width, height);
+        FullRun[]? runs = null;
+        try
+        {
+            int count = FindFullRuns(viewport, samples, coverage, ref runs);
+            Split(viewport, runs.AsSpan(0, count));
+        }
+        finally
+        {
+            if (runs is not null) ArrayPool<FullRun>.Shared.Return(runs);
+        }
         if (diagnostics is not null) diagnostics.Tiles += scratch.Count;
         return new(width, height, samples, scratch.ToArray());
 
-        void Split(Rect rect)
+        void Split(Rect rect, ReadOnlySpan<FullRun> fullRuns)
         {
             long maxFragments = 0;
             // A rasterized triangle contributes at most one fragment to each covered pixel/sample.
             long capacity = (MaximumBufferBytes - 4L - 4L * samples * rect.Area) / NodeBytes;
             int visited = 0;
-            while (visited < coverage.Count)
+            var pending = capacity < 0 ? default : fullRuns;
+            while (true)
             {
-                var primitive = coverage[visited++];
-                maxFragments += rect.Intersect(primitive.Rect).Area * primitive.Count * samples;
+                int end = pending.IsEmpty ? coverage.Count : pending[0].Start;
+                while (visited < end)
+                {
+                    var primitive = coverage[visited++];
+                    maxFragments += rect.Intersect(primitive.Rect).Area * primitive.Count * samples;
+                    if (maxFragments > capacity) break;
+                }
+                if (maxFragments > capacity || pending.IsEmpty) break;
+
+                // Each item covers this entire tile. Include the first excess visit, even
+                // when the preceding item exactly filled the budget.
+                long contribution = rect.Area * samples;
+                int take = (int)Math.Min(pending[0].Length, (capacity - maxFragments) / contribution + 1);
+                visited += take;
+                maxFragments += take * contribution;
                 if (maxFragments > capacity) break;
+                pending = pending[1..];
             }
             if (diagnostics is not null)
             {
@@ -111,14 +163,14 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             if (rect.Width >= rect.Height && rect.Width > 1)
             {
                 int mid = rect.Left + rect.Width / 2;
-                Split(rect with { Right = mid });
-                Split(rect with { Left = mid });
+                Split(rect with { Right = mid }, fullRuns);
+                Split(rect with { Left = mid }, fullRuns);
             }
             else if (rect.Height > 1)
             {
                 int mid = rect.Top + rect.Height / 2;
-                Split(rect with { Bottom = mid });
-                Split(rect with { Top = mid });
+                Split(rect with { Bottom = mid }, fullRuns);
+                Split(rect with { Top = mid }, fullRuns);
             }
             else
             {

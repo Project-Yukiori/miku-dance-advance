@@ -42,7 +42,22 @@ public sealed class ModernDirectionalShadowProjectionTests
         }
         var actual = Compose(true);
         Assert.Equal(gaps ? 3 : 7, actual.DeformationRanges.Count);
-        Assert.Equal(ModernDirectionalShadowProjection.Fit(Compose(false)), ModernDirectionalShadowProjection.Fit(actual));
+        var eager = Compose(false);
+        Assert.Equal(ModernDirectionalShadowProjection.Fit(eager), ModernDirectionalShadowProjection.Fit(actual));
+
+        // One selected material spans three props. Visit the fifth prop first, skipping the fourth and the tail.
+        var materials = actual.Materials.ToArray();
+        materials[0] = materials[0] with { IndexCount = 9 };
+        for (int i = 1; i <= 2; i++)
+            materials[i] = materials[i] with { StartIndex = 9, IndexCount = 0 };
+        actual = actual.WithMaterials(materials);
+        Assert.False(PerCharacterShadowProjection.TryComputeMaterialWorldBounds(actual, [], out _, out _));
+        Assert.False(PerCharacterShadowProjection.TryComputeMaterialWorldBounds(actual, [-1, 1, 7], out _, out _));
+        Assert.True(PerCharacterShadowProjection.TryComputeMaterialWorldBounds(actual, [4, 0, 4, -1, 7], out var min, out var max));
+        Assert.True(PerCharacterShadowProjection.TryComputeMaterialWorldBounds(eager, [0, 1, 2, 4], out var expectedMin, out var expectedMax));
+        Assert.Equal(expectedMin, min);
+        Assert.Equal(expectedMax, max);
+        Assert.All(actual.DeformationRanges, range => Assert.False(range.Deformation.IsMaterialized));
     }
 
     [Theory]

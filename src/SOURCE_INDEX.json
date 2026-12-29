@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-29T01:43:40.5979896Z",
+    "generatedAtUtc":  "2026-12-29T07:03:50.9977241Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -3639,8 +3639,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  5842,
-                      "sha256":  "6e9bced1e0f117faa7bea76afcd72416f67165149d0d20a114717c9ae3911d5f",
+                      "bytes":  6542,
+                      "sha256":  "7c8f37cf3f050e7600363e55dff47b178120781cd57ac14e8bfb65fd8da0f1a3",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -13997,8 +13997,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  7662,
-                      "sha256":  "57ca261aa93e9e43051d891834efb8346960d493332245d9a49e0cf3a3cb830e",
+                      "bytes":  8110,
+                      "sha256":  "54fe00615f9bbdc3e492bebea650c6fb6def926a1318fca091c41eef762ffd53",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16910,8 +16910,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  7265,
-                      "sha256":  "08b797d28ce8be3c2478ae80400c2f72cb7399e31ee9522c1a033ac39368dbda",
+                      "bytes":  12698,
+                      "sha256":  "7580c536599376c3f088699a9d908c2b793991a106a6820ac6cfc6845edf9329",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -30004,8 +30004,8 @@
                                                     "视图模块"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  6717,
-                      "sha256":  "5f1aa7265c5c453036a09c0eae506fa5fb5977a1b84771866c3940bdf157dddd",
+                      "bytes":  7501,
+                      "sha256":  "658a898dc3be7e5c5a05f3806d0e324d51468f1b784f5f006d542ac13169e028",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {

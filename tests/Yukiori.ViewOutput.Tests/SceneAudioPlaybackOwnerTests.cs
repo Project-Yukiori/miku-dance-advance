@@ -21,6 +21,7 @@ public sealed class SceneAudioPlaybackOwnerTests
         SceneMediaTrack track = Track();
         owner.Publish(track, Sample(track, 0, true)); await owner.FlushAsync(Token);
         Assert.Equal(0, device.PositionFrames); Assert.True(device.Playing);
+        Assert.True(owner.LatestDemandPlayed);
 
         device.PositionFrames = 800;
         owner.Publish(track, Sample(track, TimeSpan.TicksPerSecond / 10, false)); await owner.FlushAsync(Token);
@@ -39,6 +40,16 @@ public sealed class SceneAudioPlaybackOwnerTests
         owner.Publish(track, Sample(track, 10 * TimeSpan.TicksPerSecond, true), seekRevision: 1);
         await owner.FlushAsync(Token); Assert.False(device.Playing); Assert.Equal(16000, device.PositionFrames);
         Assert.Null(owner.LastError); Assert.Equal(1, factory.Opens);
+        Assert.False(owner.LatestDemandPlayed);
+
+        owner.Publish(track, Sample(track, 2 * TimeSpan.TicksPerSecond - 1250, true));
+        await owner.FlushAsync(Token);
+        Assert.Equal(15999, device.PositionFrames);
+        Assert.True(owner.LatestDemandPlayed);
+        owner.Publish(track, Sample(track, 2 * TimeSpan.TicksPerSecond, true));
+        await owner.FlushAsync(Token);
+        Assert.Equal(16000, device.PositionFrames);
+        Assert.False(owner.LatestDemandPlayed);
     }
 
     [Fact]
@@ -53,13 +64,16 @@ public sealed class SceneAudioPlaybackOwnerTests
         try
         {
             owner.Publish(track, Sample(track, 0, true)); await entered.Task.WaitAsync(Token);
+            Assert.False(owner.LatestDemandPlayed);
             owner.Publish(track, Sample(track, TimeSpan.TicksPerSecond, false));
         }
         finally { release.Set(); }
         await owner.FlushAsync(Token);
         Assert.False(device.Playing); Assert.Equal(8000, device.PositionFrames);
+        Assert.False(owner.LatestDemandPlayed);
         owner.Publish(null, null); await owner.FlushAsync(Token);
         Assert.True(device.Disposed); Assert.Null(owner.LastError);
+        Assert.False(owner.LatestDemandPlayed);
     }
 
     [Fact]
@@ -72,6 +86,7 @@ public sealed class SceneAudioPlaybackOwnerTests
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await owner.DisposeAsync());
         Assert.False(device.Disposed); Assert.NotNull(owner.LastError);
         await owner.DisposeAsync(); Assert.True(device.Disposed); Assert.Null(owner.LastError);
+        Assert.False(owner.LatestDemandPlayed);
     }
 
     [Fact]
@@ -84,6 +99,7 @@ public sealed class SceneAudioPlaybackOwnerTests
         owner.Publish(track, Sample(track, 10000, false)); await owner.FlushAsync(Token);
         Assert.True(device.Disposed); Assert.False(device.Playing);
         Assert.IsType<IOException>(owner.LastError);
+        Assert.False(owner.LatestDemandPlayed);
     }
 
     [Fact]

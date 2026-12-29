@@ -980,15 +980,16 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         {
             var sort = editorDepth ? context.Diagnostics?.DepthSort : context.Diagnostics?.SceneSort;
             using var measurement = sort?.Measure();
-            BuildSortedTranslucentDraws(
+            int triangleCount = BuildSortedTranslucentDraws(
                 scene,
                 activeCamera,
                 translucentDraws,
                 out translucentDrawRuns,
                 out translucentSortedIndices,
                 out translucentSortedPrimitiveIds,
-                out translucentNeedsCustomIb);
-            if (sort is not null) sort.Triangles += translucentTriScratch.Count;
+                out translucentNeedsCustomIb,
+                editorDepth);
+            if (sort is not null) sort.Triangles += triangleCount;
         }
 
         // Fit M3 Per-Character Shadow Map (PCSM) around character materials ONLY (cached bounds on steady-state frames)
@@ -1819,14 +1820,15 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         }
     }
 
-    private void BuildSortedTranslucentDraws(
+    internal int BuildSortedTranslucentDraws(
         SceneSnapshot scene,
         SceneCamera camera,
         List<int> translucentDraws,
         out IReadOnlyList<ModernV2TranslucentDraw> drawRuns,
         out uint[]? sortedIndices,
         out uint[]? sortedPrimitiveIds,
-        out bool needsCustomIndexBuffer)
+        out bool needsCustomIndexBuffer,
+        bool editorDepth)
     {
         Vector3 camForward = SafeNormalizeOrZero(camera.Target - camera.Eye);
         if (camForward.LengthSquared() < 1e-6f)
@@ -1856,6 +1858,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             return Vector3.Transform(scene.GetVertex(vi).Position, scene.World);
         }
 
+        int triangleCount = 0;
         translucentTriScratch.Clear();
         for (int drawOrder = 0; drawOrder < translucentDraws.Count; drawOrder++)
         {
@@ -1863,6 +1866,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             var mat = scene.Materials[matIdx];
             int end = Math.Min(mat.StartIndex + mat.IndexCount, indices.Length);
             int triOrdinal = 0;
+            TranslucentTriSortEntry farthest = default;
             for (int i = mat.StartIndex; i + 2 < end; i += 3)
             {
                 uint i0 = indices[i];
@@ -1875,8 +1879,15 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
                 float depth = Vector3.Dot(centroidWorld - camera.Eye, camForward);
                 if (!float.IsFinite(depth))
                     depth = 0f;
-                translucentTriScratch.Add(new TranslucentTriSortEntry(matIdx, drawOrder, triOrdinal++, i0, i1, i2, depth));
+                var entry = new TranslucentTriSortEntry(matIdx, drawOrder, triOrdinal++, i0, i1, i2, depth);
+                if (!editorDepth)
+                    translucentTriScratch.Add(entry);
+                else if (entry.TriangleOrdinal == 0 || depth > farthest.ViewDepth)
+                    farthest = entry;
             }
+            triangleCount += triOrdinal;
+            if (editorDepth && triOrdinal > 0)
+                translucentTriScratch.Add(farthest);
         }
 
         if (translucentTriScratch.Count == 0)
@@ -1885,7 +1896,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             sortedIndices = null;
             sortedPrimitiveIds = null;
             needsCustomIndexBuffer = false;
-            return;
+            return triangleCount;
         }
 
         translucentTriScratch.Sort(static (a, b) =>
@@ -1896,6 +1907,20 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             if (cmp != 0) return cmp;
             return a.TriangleOrdinal.CompareTo(b.TriangleOrdinal);
         });
+
+        // Visibility draws each selected material once with its original indices. Its first
+        // occurrence in the full order is its farthest triangle, with the same draw-order tie break.
+        if (editorDepth)
+        {
+            translucentDraws.Clear();
+            foreach (var entry in translucentTriScratch)
+                translucentDraws.Add(entry.MaterialIndex);
+            drawRuns = [];
+            sortedIndices = null;
+            sortedPrimitiveIds = null;
+            needsCustomIndexBuffer = false;
+            return triangleCount;
+        }
 
         translucentRunScratch.Clear();
         var seenMats = translucentSeenScratch;
@@ -1958,7 +1983,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             sortedIndices = null;
             sortedPrimitiveIds = null;
             needsCustomIndexBuffer = false;
-            return;
+            return triangleCount;
         }
 
         int indexCount = checked(translucentTriScratch.Count * 3);
@@ -1989,6 +2014,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         sortedPrimitiveIds = lastTranslucentPrimitiveIds;
         drawRuns = CaptureTranslucentRuns();
         needsCustomIndexBuffer = true;
+        return triangleCount;
     }
 
     private ModernV2TranslucentDraw[] CaptureTranslucentRuns()

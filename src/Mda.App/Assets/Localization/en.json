@@ -1082,6 +1082,7 @@
   "Mda.Text.Context.Inspector.Lighting.MainLight": "Main Light",
   "Mda.Text.Context.Inspector.Lighting.AdditionalLights": "Additional Lights",
   "Mda.Text.Context.Inspector.Lighting.NoProject": "Load a model to adjust lighting.",
+  "Mda.Text.Context.Pmm.RemoveBoundModel": "PMM controls require all original models. You can’t remove this model. To use a different lineup, create a new project.",
   "Mda.Text.Context.Pmm.BindingSummary": "Matched bones: {0}/{1}, morphs: {2}/{3}",
   "Mda.Text.Context.Pmm.UnmatchedTracks": "View unmatched tracks",
   "Mda.Text.Context.Pmm.UnmatchedNote": "The tracks below stay preserved in the original project data and won't be applied to other bones or morphs.",

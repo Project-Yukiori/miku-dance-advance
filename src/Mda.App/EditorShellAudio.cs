@@ -19,6 +19,7 @@ public sealed partial class EditorShellViewModel
     private long audioSeekRevision, audioDemandRevision;
     private bool audioHasDemand, observingAudio, audioBlocked, audioDisposing, audioDisposed;
     private string? reportedAudioFailure;
+    private Exception? audioPlaybackFailure;
     internal bool HasAudioPlaybackOwner => audioPlayback is not null;
 
     private void RefreshAudioWorkspace()
@@ -29,6 +30,7 @@ public sealed partial class EditorShellViewModel
             // frozen bytes, so releasing it never reads the now-retired original session.
             playbackTimer.Stop();
             if (IsPlaying) IsPlaying = false;
+            audioPlaybackFailure = null;
             audioDocumentId = Workspace.DocumentId; audioProject = Workspace.Session;
             audioSeekRevision++; audioBlocked = false; reportedAudioFailure = null;
             PublishAudio(null, null);
@@ -78,6 +80,14 @@ public sealed partial class EditorShellViewModel
                 if (audioDisposed || audioDisposing || !ReferenceEquals(owner, audioPlayback)) return;
                 if (revision != audioDemandRevision) continue;
                 if (owner.LastError is { } error) FailAudioPlayback(error);
+                else if (audioPlaybackFailure is { } failure && IsPlaying && owner.LatestDemandPlayed
+                    && audioDocumentId == Workspace.DocumentId && ReferenceEquals(audioProject, Workspace.Session))
+                {
+                    // A different operation can report a new failure while the device opens.
+                    audioPlaybackFailure = null;
+                    if (activityState == EditorActivityState.Failed && ReferenceEquals(activityError, failure))
+                        OperationStatus = "就绪";
+                }
                 return;
             }
         }
@@ -96,7 +106,8 @@ public sealed partial class EditorShellViewModel
         string identity = error.GetType().FullName + ":" + error.Message;
         if (reportedAudioFailure == identity) return;
         reportedAudioFailure = identity;
-        ReportActivityFailure(new InvalidOperationException(EditorLocalization.Text("Mda.Text.Audio.PlaybackFailed"), error));
+        audioPlaybackFailure = new InvalidOperationException(EditorLocalization.Text("Mda.Text.Audio.PlaybackFailed"), error);
+        ReportActivityFailure(audioPlaybackFailure);
     }
 
     internal async Task ReleaseAudioPlaybackAsync(CancellationToken token = default)

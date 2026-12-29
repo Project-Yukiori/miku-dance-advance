@@ -7,6 +7,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Reflection;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using Mda.App;
@@ -31,19 +32,8 @@ public sealed class EditorShellAudioTests : IAsyncDisposable
     {
         var factory = new FakeFactory();
         using var shell = new EditorShellViewModel { AudioOutputFactory = factory };
-        var model = MorphApplicationTests.Model([]);
-        string path = Path.Combine(Path.GetTempPath(), "mda-shell-audio-fixture.pmx");
-        var id = shell.Workspace.AddModel(path, EditorProjectWorkspace.CreateModelAsset(model, path, Token), ModelRole.Prop);
-        shell.Workspace.CommitMotion(id, new VmdMotion
-        {
-            ModelName = model.Name,
-            BoneKeyframes = [new() { BoneName = "root" }, new() { BoneName = "root", Frame = 120 }]
-        });
-        var track = new SceneMediaTrack(Guid.NewGuid(), SceneMediaKind.Audio,
-            SceneMediaAsset.FromBytes(PcmWav(), "clock.wav"), 0, true);
-        EditorSceneAudioInputs.Validate([track]);
-        shell.Workspace.Session!.Edit(edit => edit.Media.Add(track), Token);
-        shell.RefreshWorkspace();
+        PrepareProject(shell);
+        Assert.NotNull(shell.Workspace.Session);
         Assert.False(shell.IsPlaying);
         Assert.Equal(0, factory.Opens);
         Assert.False(shell.HasAudioPlaybackOwner);
@@ -103,6 +93,135 @@ public sealed class EditorShellAudioTests : IAsyncDisposable
         return true;
     }, Token);
 
+    private static void PrepareProject(EditorShellViewModel shell)
+    {
+        var model = MorphApplicationTests.Model([]);
+        string path = Path.Combine(Path.GetTempPath(), "mda-shell-audio-fixture.pmx");
+        var id = shell.Workspace.AddModel(path, EditorProjectWorkspace.CreateModelAsset(model, path, Token), ModelRole.Prop);
+        shell.Workspace.CommitMotion(id, new VmdMotion
+        {
+            ModelName = model.Name,
+            BoneKeyframes = [new() { BoneName = "root" }, new() { BoneName = "root", Frame = 120 }]
+        });
+        var track = new SceneMediaTrack(Guid.NewGuid(), SceneMediaKind.Audio,
+            SceneMediaAsset.FromBytes(PcmWav(), "clock.wav"), 0, true);
+        EditorSceneAudioInputs.Validate([track]);
+        shell.Workspace.Session!.Edit(edit => edit.Media.Add(track), Token);
+        shell.RefreshWorkspace();
+    }
+
+    public enum RetryCase { Success, Pause, NewFailure, OtherActivity, Release }
+
+    [Theory]
+    [InlineData(RetryCase.Success, "zh-CN")]
+    [InlineData(RetryCase.Success, "en")]
+    [InlineData(RetryCase.Success, "ja")]
+    [InlineData(RetryCase.Pause, "zh-CN")]
+    [InlineData(RetryCase.NewFailure, "en")]
+    [InlineData(RetryCase.OtherActivity, "ja")]
+    [InlineData(RetryCase.Release, "zh-CN")]
+    public async Task SuccessfulAudioRetryRetiresOnlyItsOwnVisibleFailure(RetryCase scenario, string language)
+        => await dispatcher.Dispatch(async () =>
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        int attempt = 0;
+        var factory = new FakeFactory
+        {
+            BeforePlay = () =>
+            {
+                if (++attempt == 1) throw new IOException("first audio failure");
+                entered.TrySetResult();
+                resume.Wait(timeout.Token);
+                if (attempt == 2 && scenario == RetryCase.NewFailure) throw new IOException("second audio failure");
+            }
+        };
+        using var shell = new EditorShellViewModel { AudioOutputFactory = factory };
+        PrepareProject(shell);
+        var previous = EditorLocalization.CurrentLanguage;
+        var window = new EditorWindow(false) { DataContext = shell };
+        window.FindControl<EditorViewportHost>("SceneViewport")!.IsSuspended = true;
+        window.Show();
+        var status = window.FindControl<TextBlock>("OperationStatusText")!;
+        var details = window.FindControl<Button>("OperationDetailsButton")!;
+        void Play()
+        {
+            shell.PlayCommand.Execute(null);
+            ((DispatcherTimer)typeof(EditorShellViewModel).GetField("playbackTimer", Instance)!.GetValue(shell)!).Stop();
+        }
+        async Task DrainAsync()
+        {
+            var owner = (SceneAudioPlaybackOwner)typeof(EditorShellViewModel).GetField("audioPlayback", Instance)!.GetValue(shell)!;
+            await owner.FlushAsync(timeout.Token);
+            while ((bool)typeof(EditorShellViewModel).GetField("observingAudio", Instance)!.GetValue(shell)!)
+            {
+                timeout.Token.ThrowIfCancellationRequested();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            }
+            window.UpdateLayout();
+        }
+        try
+        {
+            EditorLocalization.SetLanguage(language);
+            Play();
+            await DrainAsync();
+            Assert.False(shell.IsPlaying);
+            Assert.Contains("first audio failure", shell.ActivityDetails);
+            string failed = status.Text!;
+            Assert.True(details.IsVisible);
+            Play();
+            await entered.Task.WaitAsync(timeout.Token);
+            Assert.Equal(failed, status.Text);
+            Assert.True(details.IsVisible);
+            Task release = Task.CompletedTask;
+            if (scenario == RetryCase.Pause) shell.StopPlayback();
+            if (scenario == RetryCase.Release) release = shell.ReleaseAudioPlaybackAsync(timeout.Token);
+            if (scenario == RetryCase.OtherActivity) shell.ReportActivityFailure(new IOException("unrelated failure"));
+            resume.Set();
+            await release;
+            await DrainAsync();
+            if (scenario == RetryCase.OtherActivity)
+            {
+                Assert.True(factory.Outputs.Last().Playing);
+                Assert.Contains("unrelated failure", shell.ActivityDetails);
+                Assert.True(details.IsVisible);
+                return true;
+            }
+            if (scenario != RetryCase.Success)
+            {
+                Assert.False(shell.IsPlaying);
+                Assert.False(factory.Outputs.Last().Playing);
+                Assert.Contains(scenario == RetryCase.NewFailure ? "second audio failure" : "first audio failure", shell.ActivityDetails);
+                Assert.True(details.IsVisible);
+                Play();
+                await DrainAsync();
+            }
+            Assert.True(shell.IsPlaying);
+            Assert.True(factory.Outputs.Last().Playing);
+            Assert.False(details.IsVisible);
+            Assert.Empty(shell.ActivityDetails);
+            Assert.NotEqual(failed, status.Text);
+            Assert.Equal(EditorLocalization.Text("正在准备预览…"), status.Text);
+            shell.SetPreviewLoading(false);
+            Assert.Equal(EditorLocalization.Text("就绪"), status.Text);
+            Assert.Equal(status.Text, ToolTip.GetTip(status));
+            shell.CurrentFrame = 30;
+            await DrainAsync();
+            Assert.Equal(48000, factory.Outputs.Last().LastSeek);
+            Assert.False(details.IsVisible);
+        }
+        finally
+        {
+            resume.Set();
+            window.DataContext = null;
+            window.Close();
+            EditorLocalization.SetLanguage(previous);
+        }
+        return true;
+    }, Token);
+
     private static byte[] PcmWav()
     {
         byte[] bytes = new byte[44 + 48000 * 2 * 5];
@@ -120,22 +239,23 @@ public sealed class EditorShellAudioTests : IAsyncDisposable
 
     private sealed class FakeFactory : ISceneAudioOutputFactory
     {
+        public Action? BeforePlay { get; init; }
         public int Opens => Outputs.Count;
         public List<FakeOutput> Outputs { get; } = [];
         public ISceneAudioOutput Open(ScenePcmAudio audio)
         {
-            var output = new FakeOutput(); Outputs.Add(output); return output;
+            var output = new FakeOutput(BeforePlay); Outputs.Add(output); return output;
         }
     }
 
-    private sealed class FakeOutput : ISceneAudioOutput
+    private sealed class FakeOutput(Action? beforePlay) : ISceneAudioOutput
     {
         public long PositionFrames => LastSeek;
         public long LastSeek { get; private set; }
         public bool Playing { get; private set; }
         public int Disposals { get; private set; }
         public void Seek(long frame) => LastSeek = frame;
-        public void Play() => Playing = true;
+        public void Play() { beforePlay?.Invoke(); Playing = true; }
         public void Pause() => Playing = false;
         public void Dispose() { Playing = false; Disposals++; }
     }

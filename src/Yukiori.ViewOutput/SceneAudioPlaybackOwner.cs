@@ -46,6 +46,17 @@ public sealed class SceneAudioPlaybackOwner(ISceneAudioOutputFactory factory) : 
     private Exception? lastError;
     public Exception? LastError { get { lock (gate) return lastError; } }
 
+    /// <summary>True only when the latest demand finished with a successful Play call.
+    /// A successful pause, silent seek outside the track, or release does not count.</summary>
+    public bool LatestDemandPlayed
+    {
+        get
+        {
+            // The worker can only change playing while a demand is outstanding.
+            lock (gate) return completedSequence == requestedSequence && lastError is null && playing;
+        }
+    }
+
     /// <param name="seekRevision">Increment for an explicit seek/document replacement, then keep that
     /// value on following ticks. This preserves even a sub-80ms forward seek through coalescing.</param>
     public void Publish(SceneMediaTrack? track, SceneMediaSample? sample, long seekRevision = 0)

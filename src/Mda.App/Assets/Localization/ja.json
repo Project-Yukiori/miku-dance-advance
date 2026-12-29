@@ -1082,6 +1082,7 @@
   "Mda.Text.Context.Inspector.Lighting.MainLight": "メインライト",
   "Mda.Text.Context.Inspector.Lighting.AdditionalLights": "追加ライト",
   "Mda.Text.Context.Inspector.Lighting.NoProject": "モデルを読み込むとライトを調整できます。",
+  "Mda.Text.Context.Pmm.RemoveBoundModel": "PMM の制御には元のモデルがすべて必要なため、このモデルは削除できません。構成を変えるには新しいプロジェクトを作成してください。",
   "Mda.Text.Context.Pmm.BindingSummary": "一致したボーン：{0}/{1}、モーフ：{2}/{3}",
   "Mda.Text.Context.Pmm.UnmatchedTracks": "一致しなかったトラックを表示",
   "Mda.Text.Context.Pmm.UnmatchedNote": "以下のトラックは元のプロジェクトデータ内に保持され、他のボーンやモーフには適用されません。",

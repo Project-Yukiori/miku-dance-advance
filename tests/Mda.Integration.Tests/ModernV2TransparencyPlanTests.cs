@@ -15,6 +15,147 @@ namespace Mda.Integration.Tests;
 public sealed class ModernV2TransparencyPlanTests
 {
     [Fact]
+    public void ClipEnvelopeAccountsForCancellationAndRejectsUnsupportedBindings()
+    {
+        var view = Matrix4x4.Identity;
+        view.M11 = 4f / 9;
+        view.M41 = -3728271.5f;
+        Vector3[] points = [new(8388610, -.5f, .5f), new(8388610, .5f, .5f), new(8388611, 0, .5f)];
+        var vertices = points.Select(p => new SceneVertex(p, Vector3.UnitZ, Vector2.Zero)).ToArray();
+        var scene = new SceneSnapshot(vertices, [0, 1, 2],
+            [new SceneMaterial("triangle", 0, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f)]);
+        double Error(SceneSkinKind kind, float weight = 1, SceneMorphDeltas? morphs = null)
+        {
+            var binding = new SceneSkinBinding(kind, 0, 0, 0, 0, new(weight, 0, 0, 0));
+            var model = new SceneSkinningModel(vertices, [binding, binding, binding], [], 1);
+            var pose = new SceneDeformation(model, [Matrix4x4.Identity], [], [], [], morphs, () => throw new InvalidOperationException());
+            return ModernV2TransparencyPlan.ClipError(scene.WithDeferredDeformation(pose), view);
+        }
+
+        Assert.True(double.IsPositiveInfinity(ModernV2TransparencyPlan.ClipError(scene, view)));
+        Assert.True(double.IsPositiveInfinity(Error(SceneSkinKind.Bdef2)));
+        Assert.True(double.IsPositiveInfinity(Error(SceneSkinKind.Bdef1, .5f)));
+        Assert.True(double.IsPositiveInfinity(Error(SceneSkinKind.Bdef1, morphs: new(3, [1], [Vector3.One], [Vector2.Zero]))));
+        // Rounding after multiplication puts the edge at 480, fused at 408.89.
+        // Neither location permits reducing the budget of this unbounded input.
+        Assert.True(double.IsPositiveInfinity(Error(SceneSkinKind.Bdef1)));
+    }
+
+    [Fact]
+    public void OnlyACommonOutsidePlaneCanExcludeAnEyeCrossing()
+    {
+        var projection = Matrix4x4.Identity;
+        projection.M34 = 1;
+        projection.M44 = 0;
+        Vector3[] points = [new(-2, 0, -1), new(-3, -1, 1), new(-2, 1, 1)];
+        var screen = new ModernV2TransparencyPlan.Rect(0, 0, 1280, 720);
+        ModernV2TransparencyPlan.Rect Bound() =>
+            ModernV2TransparencyPlan.BoundTriangle(points, projection, screen.Width, screen.Height, 1d / 1024);
+        Assert.True(Bound().IsEmpty);
+        points[2] = new(2, 1, 1);
+        Assert.Equal(screen, Bound());
+        points[2] = new(-1.00001f, 0, 1);
+        Assert.Equal(screen, Bound());
+        projection.M41 = 1;
+        points[2] = new(-2, 0, 1);
+        Assert.Equal(screen, Bound());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void DeferredBudgetRetainsTheVisibleTriangleAndSparseMorphUncertainty(int samples)
+    {
+        var analyzer = new ModernV2SceneAnalyzer(null!, null!);
+        Vector3[] points = [new(3, 0, -1), new(4, 1, 1), new(4, -1, 1),
+            new(-.125f, -.125f, 1), new(.125f, -.125f, 1), new(0, .125f, 1)];
+        var vertices = points.Select(p => new SceneVertex(p, Vector3.UnitZ, Vector2.Zero)).ToArray();
+        var mesh = new SceneSnapshot(vertices, [0, 1, 2, 0, 1, 2, 3, 4, 5],
+            [new SceneMaterial("cross", 0, 6, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f),
+             new SceneMaterial("visible", 6, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f)]);
+        Matrix4x4 projection = Matrix4x4.Identity;
+        projection.M34 = 1;
+        projection.M44 = 0;
+        ModernV2TransparencyPlan Plan(SceneSkinKind kind, SceneMorphDeltas? morph = null)
+        {
+            var bindings = Enumerable.Repeat(new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX), 6).ToArray();
+            bindings[0] = bindings[0] with { Kind = kind };
+            var model = new SceneSkinningModel(vertices, bindings, [], 1);
+            var pose = new SceneDeformation(model, [Matrix4x4.Identity], [], [], [], morph, () => throw new InvalidOperationException());
+            return analyzer.PlanTransparency(mesh.WithDeferredDeformation(pose), [0, 1], projection, 1280, 720, samples, null)!;
+        }
+
+        var bounded = Plan(SceneSkinKind.Bdef1);
+        var tile = Assert.Single(bounded.Tiles);
+        Assert.Equal(new ModernV2TransparencyPlan.Rect(0, 0, 1280, 720), tile.Rect);
+        // Projected width 160 and height 90 plus the existing 2/3-pixel margins.
+        Assert.Equal(165 * 95 * samples, tile.MaxFragments);
+        Assert.Equal(bounded.Tiles, Plan(SceneSkinKind.Bdef2).Tiles);
+        var fallback = Plan(SceneSkinKind.Bdef2, new(6, [0], [Vector3.UnitY], [Vector2.Zero]));
+        Assert.True(fallback.Tiles.Length > 1);
+        Assert.Equal(2 * 1280 * 720 * samples + tile.MaxFragments, fallback.Tiles.Sum(t => t.MaxFragments));
+        Assert.Equal(bounded.Tiles, Plan(SceneSkinKind.Bdef1).Tiles);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void EmptyClippedCoverageRetainsNonemptyStencilBudget(int samples)
+    {
+        // Each eye crossing lies outside a single side plane. Only the last
+        // corner of each marked triangle needs multiple influences.
+        Vector3[] points = [new(3, 0, -1), new(4, 1, 1), new(4, -1, 1),
+            new(-3, 0, -1), new(-4, 1, 1), new(-4, -1, 1),
+            new(-5, 0, -1), new(-6, 1, 1), new(-6, -1, 1)];
+        var vertices = points.Select(p => new SceneVertex(p, Vector3.UnitZ, Vector2.Zero)).ToArray();
+        var mesh = new SceneSnapshot(vertices, [0, 1, 2, 3, 4, 5, 6, 7, 8],
+            [new SceneMaterial("right", 0, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f),
+             new SceneMaterial("left", 3, 6, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f)]);
+        SceneSnapshot Pose(int multi)
+        {
+            var bindings = Enumerable.Repeat(new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX), 9).ToArray();
+            for (int i = 0; i < multi; i++)
+                bindings[3 * i + 2] = i == 0
+                    ? new(SceneSkinKind.Bdef4, 0, 1, 2, 3, new Vector4(.25f))
+                    : new(SceneSkinKind.Bdef2, 0, 1, -1, -1, new(.5f, .5f, 0, 0));
+            var model = new SceneSkinningModel(vertices, bindings, [], 4);
+            var pose = new SceneDeformation(model, Enumerable.Repeat(Matrix4x4.Identity, 4).ToArray(),
+                [], [], [], null, () => throw new InvalidOperationException());
+            return mesh.WithDeferredDeformation(pose);
+        }
+
+        var projection = Matrix4x4.Identity;
+        projection.M34 = 1;
+        projection.M44 = 0;
+        var analyzer = new ModernV2SceneAnalyzer(null!, null!);
+        void Check(SceneSnapshot scene, int width, int height, int expected)
+        {
+            var plan = analyzer.PlanTransparency(scene, [0, 1], projection, width, height, samples, null)!;
+            Assert.Equal(expected * width * height * samples, plan.Tiles.Sum(t => t.MaxFragments));
+            Assert.All(plan.Tiles, t => Assert.True(t.Bytes(samples) <= ModernV2TransparencyPlan.MaximumBufferBytes));
+
+            // Removing a coverage estimate must not remove a draw from editor depth.
+            var camera = new SceneCamera(Vector3.Zero, Vector3.UnitZ, Vector3.UnitY, 4, .1f, 50);
+            List<int> depth = [1, 0];
+            Assert.Equal(3, analyzer.BuildSortedTranslucentDraws(scene, camera, depth,
+                out _, out _, out _, out _, editorDepth: true, reusePositions: true));
+            List<int> cold = [1, 0];
+            analyzer.BuildSortedTranslucentDraws(scene, camera, cold,
+                out _, out _, out _, out _, editorDepth: true);
+            Assert.Equal(cold, depth);
+        }
+
+        // Switch directly between two nonempty fallback tables on the same analyzer.
+        var two = Pose(2);
+        Check(two, 1024, 640, 2);
+        Check(Pose(1), 1024, 640, 1);
+        Check(two, 1024, 640, 2);
+        Check(Pose(0), 1024, 640, 3);
+        Check(Pose(3), 1024, 640, 3);
+        Check(two, 128, 128, 3); // All original projections fit, even at four samples.
+    }
+
+    [Fact]
     public void EditorDepthKeepsFirstMaterialOrderWithoutReplacingColorBuffers()
     {
         var analyzer = new ModernV2SceneAnalyzer(null!, null!);

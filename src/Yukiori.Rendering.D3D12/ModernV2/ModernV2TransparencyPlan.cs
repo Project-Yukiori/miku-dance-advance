@@ -77,6 +77,84 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             min.Z - 1e-5f, max.Z + 1e-5f);
     }
 
+    internal static double Norm(Matrix4x4 m)
+    {
+        var a = Vector4.Abs(new Vector4(m.M11, m.M12, m.M13, m.M14))
+              + Vector4.Abs(new Vector4(m.M21, m.M22, m.M23, m.M24))
+              + Vector4.Abs(new Vector4(m.M31, m.M32, m.M33, m.M34))
+              + Vector4.Abs(new Vector4(m.M41, m.M42, m.M43, m.M44));
+        return Math.Max(1, Math.Max(Math.Max(a.X, a.Y), Math.Max(a.Z, a.W)));
+    }
+
+    // Bound both FP32 paths from the same BDEF1 input, including cancellation.
+    // For row vectors each coordinate is bounded by max(|input|,1) times the
+    // largest absolute column sum. Never estimate error from the rounded output.
+    internal static double ClipError(SceneSnapshot scene, Matrix4x4 viewProjection)
+    {
+        if (scene.World != Matrix4x4.Identity || !scene.HasDeferredDeformation)
+            return double.PositiveInfinity;
+
+        double scale = 1;
+        int end = 0;
+        foreach (var range in scene.DeformationRanges)
+        {
+            var deformation = range.Deformation;
+            if (range.Start != end || deformation.Morphs is { Indices.Length: > 0 })
+                return double.PositiveInfinity;
+            end += range.Count;
+            foreach (var b in deformation.Model.Bindings)
+                if (b.Kind != SceneSkinKind.Bdef1 || b.Weights.X != 1)
+                    return double.PositiveInfinity;
+            double skin = 1;
+            foreach (var matrix in deformation.SkinMatrices)
+                skin = Math.Max(skin, Norm(matrix));
+            double rest = 1;
+            foreach (ref readonly var vertex in deformation.Model.RestVertices)
+            {
+                var p = Vector3.Abs(vertex.Position);
+                rest = Math.Max(rest, Math.Max(p.X, Math.Max(p.Y, p.Z)));
+            }
+            scale = Math.Max(scale, rest * skin * Norm(range.World));
+        }
+        scale *= Norm(viewProjection);
+        // Each path has three nontrivial four-term products, at most seven
+        // rounded operations each. Allow 128 units of 2^-23 for both paths,
+        // dot contraction, and rounding of the norms. Each factor is >= 1.
+        // Cap the product at 2^32 so even flushed inputs, amplified through
+        // the remaining stages, are below the absolute floor of this bound.
+        return end == scene.VertexCount && scale <= 4294967296d
+            ? scale / 65536d : double.PositiveInfinity;
+    }
+
+    // A clipped triangle is a convex combination in homogeneous space. Only
+    // reject a common outside plane, never a collection of unrelated outcodes.
+    internal static Rect BoundTriangle(ReadOnlySpan<Vector3> points, Matrix4x4 projection,
+        int width, int height, double error)
+    {
+        int common = 15;
+        double minW = double.PositiveInfinity;
+        foreach (var point in points)
+        {
+            Vector4 p = Vector4.Transform(new Vector4(point, 1), projection);
+            double w = p.W;
+            minW = Math.Min(minW, w);
+            // Include two pixels beyond the viewport. Evaluate the most
+            // favorable W and coordinate for each half-space.
+            double x = (1 + 4d / width) * (w + error) + error;
+            double y = (1 + 4d / height) * (w + error) + error;
+            common &= (p.X < -x ? 1 : 0) | (p.X > x ? 2 : 0)
+                    | (p.Y < -y ? 4 : 0) | (p.Y > y ? 8 : 0);
+        }
+        if (common != 0) return default;
+
+        // On [-1,1] the clamped NDC change is at most 2*error/(minW-error).
+        // Spend at most half a pixel of Project's existing two-pixel margin.
+        return minW > (2d * Math.Max(width, height) + 1) * error
+            ? Project(points, projection, width, height).Rect
+            : new Rect(0, 0, width, height);
+    }
+
+
     private readonly record struct FullRun(int Start, int Length);
 
     // Only batch positive unit contributions. Other inputs retain the scalar arithmetic,

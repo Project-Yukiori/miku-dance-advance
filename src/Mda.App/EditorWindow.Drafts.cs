@@ -19,7 +19,22 @@ public partial class EditorWindow
         if (_shell is not { IsBusy: false } shell || shell.Browser.SelectedModel is not { } selected) return;
         if (!await CheckPoseDraftsAsync()) return;
         shell.StopPlayback();
-        if (shell.Workspace.Motions.Any(actor => actor.ObjectId == selected.ObjectId)) shell.Workspace.RemoveModel(selected.ObjectId);
+        var workspace = shell.Workspace;
+        if (!workspace.Motions.Any(actor => actor.ObjectId == selected.ObjectId)) return;
+
+        // Removing the last model clears the scene, including its PMM controls.
+        if (workspace.Session is { Objects.Count: > 1, PmmControls: { } controls }
+            && controls.ModelIndices.ContainsKey(selected.ObjectId))
+        {
+            var remaining = workspace.Motions.Where(actor => actor.ObjectId != selected.ObjectId)
+                .ToDictionary(actor => actor.ObjectId, actor => actor.Model);
+            try { controls.ValidateActors(remaining); }
+            catch (InvalidDataException error)
+            {
+                throw InvalidData(error, "Mda.Text.Context.Pmm.RemoveBoundModel");
+            }
+        }
+        workspace.RemoveModel(selected.ObjectId);
     }
 
     internal async Task<bool> CheckPoseDraftsAsync(bool preserveModelDrafts = false, bool preserveLoneLightDraft = false,

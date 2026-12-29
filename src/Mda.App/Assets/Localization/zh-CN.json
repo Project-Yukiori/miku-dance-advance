@@ -1082,6 +1082,7 @@
   "Mda.Text.Context.Inspector.Lighting.MainLight": "主光源",
   "Mda.Text.Context.Inspector.Lighting.AdditionalLights": "附加灯光",
   "Mda.Text.Context.Inspector.Lighting.NoProject": "载入模型后即可在此调整灯光。",
+  "Mda.Text.Context.Pmm.RemoveBoundModel": "PMM 控制需要保留原有模型，无法删除所选模型。如需更换阵容，请新建工程。",
   "Mda.Text.Context.Pmm.BindingSummary": "已匹配骨骼 {0}/{1}，表情 {2}/{3}",
   "Mda.Text.Context.Pmm.UnmatchedTracks": "查看未匹配的轨道",
   "Mda.Text.Context.Pmm.UnmatchedNote": "以下轨道会保留在原工程数据中，不会套用到其他骨骼或表情上。",

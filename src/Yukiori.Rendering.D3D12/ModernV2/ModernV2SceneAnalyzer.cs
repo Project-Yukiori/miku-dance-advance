@@ -1806,6 +1806,10 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         if (!crosses)
             return null;
 
+        // Bounds have populated the dictionary. Projection and any later depth
+        // sort share storage, never a generation or a handoff of index entries.
+        bool indexProjection = scene.HasDeferredDeformation
+            && depthIndex.TryBegin(scene.VertexCount, translucentPosedScratch.Count);
         translucentCoverageScratch.Clear();
         Span<Vector3> corners = stackalloc Vector3[3];
         for (int d = 0; d < draws.Count; d++)
@@ -1817,7 +1821,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             for (int j = mat.StartIndex; j < end; j += 3)
             {
                 for (int k = 0; k < corners.Length; k++)
-                    corners[k] = posed ? PosedWorldPosition((int)indices[j + k]) : staticView.GetVertex((int)indices[j + k]).Position;
+                    corners[k] = posed ? ProjectedPosition((int)indices[j + k]) : staticView.GetVertex((int)indices[j + k]).Position;
                 var projected = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height);
                 if (!projected.Rect.IsEmpty)
                     translucentCoverageScratch.Add(new(projected.Rect, 1));
@@ -1826,6 +1830,14 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
 
         if (diagnostics is not null) diagnostics.Coverage += translucentCoverageScratch.Count;
         return ModernV2TransparencyPlan.Create(width, height, samples, translucentCoverageScratch, translucentTileScratch, diagnostics);
+
+        Vector3 ProjectedPosition(int vertex)
+        {
+            if (indexProjection && depthIndex.TryGetValue(vertex, out var indexed)) return indexed;
+            var position = PosedWorldPosition(vertex);
+            if (indexProjection) depthIndex.Store(vertex, position);
+            return position;
+        }
 
         Vector3 PosedWorldPosition(int vertex)
         {

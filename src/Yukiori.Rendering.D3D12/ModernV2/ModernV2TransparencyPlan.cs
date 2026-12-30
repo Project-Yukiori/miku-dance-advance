@@ -280,8 +280,9 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
     // Only skip a whole span when its exact total fits. Descending into the
     // first excess span preserves the original diagnostic prefix, even across gaps.
     private static int Scan(Block[] index, int node, List<PrimitiveCoverage> items, int start, int end,
-        Rect tile, int samples, long capacity, ref long fragments)
+        Rect tile, int samples, long capacity, ref long fragments, ref long work)
     {
+        work += 2; // Common and envelope bounds.
         var block = index[node];
         int covering = tile.Intersect(block.Common) == tile ? end - start :
             tile.Intersect(block.Envelope).IsEmpty ? block.Full : -1;
@@ -295,14 +296,19 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             for (int i = start; i < end; i++)
             {
                 fragments += tile.Intersect(items[i].Rect).Area * samples;
-                if (fragments > capacity) return i + 1;
+                if (fragments > capacity)
+                {
+                    work += i + 1 - start;
+                    return i + 1;
+                }
             }
+            work += end - start;
             return end;
         }
         int mid = start + (end - start) / 2;
-        int visited = Scan(index, node * 2, items, start, mid, tile, samples, capacity, ref fragments);
+        int visited = Scan(index, node * 2, items, start, mid, tile, samples, capacity, ref fragments, ref work);
         return fragments > capacity ? visited :
-            Scan(index, node * 2 + 1, items, mid, end, tile, samples, capacity, ref fragments);
+            Scan(index, node * 2 + 1, items, mid, end, tile, samples, capacity, ref fragments, ref work);
     }
 
     internal static ModernV2TransparencyPlan Create(int width, int height, int samples, List<PrimitiveCoverage> coverage, List<Tile> scratch,
@@ -311,7 +317,7 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         scratch.Clear();
         var viewport = new Rect(0, 0, width, height);
         Block[]? index = null;
-        long scalarTests = 0;
+        long scalarTests = 0, indexedWork = 0, indexedVisits = 0;
         bool considerIndex = coverage.Count > LeafSize;
         FullRun[]? runs = null;
         try
@@ -345,7 +351,7 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             int visited = 0;
             // Amortize the index only after repeated scalar work. Keep non-unit
             // counts, out-of-range coordinates and unusual arithmetic on the old path.
-            if (considerIndex && scratch.Count >= LeafSize && scalarTests >= 2L * coverage.Count)
+            if (considerIndex && scratch.Count >= 2 * LeafSize && scalarTests >= 2L * coverage.Count)
             {
                 considerIndex = false;
                 if (CanIndex())
@@ -356,7 +362,21 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
                 }
             }
             if (index is not null && capacity >= 0)
-                visited = Scan(index, 1, coverage, 0, coverage.Count, rect, samples, capacity, ref maxFragments);
+            {
+                visited = Scan(index, 1, coverage, 0, coverage.Count, rect, samples, capacity, ref maxFragments, ref indexedWork);
+                indexedVisits += visited;
+                // Scattered geometry can defeat ordered bounds. After a list's worth
+                // of visits require at least a twofold reduction to pay for traversal.
+                if (indexedVisits >= coverage.Count)
+                {
+                    if (indexedWork > indexedVisits / 2)
+                    {
+                        ArrayPool<Block>.Shared.Return(index);
+                        index = null;
+                    }
+                    indexedWork = indexedVisits = 0;
+                }
+            }
             else
             {
                 var pending = capacity < 0 ? default : fullRuns;

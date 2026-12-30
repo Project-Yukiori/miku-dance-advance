@@ -245,6 +245,11 @@ public sealed class ModernV2TransparencyPlanTests
         Check(mixed);
         mixed.Reverse();
         Check(mixed);
+        // Alternating distant rectangles defeat the ordered envelopes. A return
+        // to scalar traversal must still include every suffix and first excess.
+        Check(Enumerable.Range(0, 2049).Select(i => i % 5 == 0 ? full :
+            new ModernV2TransparencyPlan.PrimitiveCoverage(i % 2 == 0
+                ? new(0, 0, 2, 2) : new(width - 2, height - 2, width, height), 1)).ToList());
         mixed.Add(new(viewport, 2));
         Check(mixed);
 

@@ -56,24 +56,11 @@ public partial class EditorWindow
             return;
         }
 
-        var nameCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (string path in entries)
-        {
-            string fileName = Path.GetFileName(path);
-            nameCounts[fileName] = nameCounts.GetValueOrDefault(fileName) + 1;
-        }
-
+        var names = RecentProjectNames(entries);
         for (int index = 0; index < entries.Length; index++)
         {
             string path = entries[index];
-            string fileName = Path.GetFileName(path);
-            string displayName = fileName;
-            if (nameCounts.GetValueOrDefault(fileName) > 1
-                && Path.GetFileName(Path.GetDirectoryName(path) ?? string.Empty) is { Length: > 0 } parentName)
-            {
-                displayName = $"{fileName} ({parentName})";
-            }
-            string label = $"{index + 1}. {displayName}";
+            string label = $"{index + 1}. {names[index]}";
             var item = new MenuItem
             {
                 Header = new TextBlock { Text = label },
@@ -93,6 +80,56 @@ public partial class EditorWindow
         };
         clearItem.Click += (_, _) => ClearRecentProjects();
         menu.Items.Add(clearItem);
+    }
+
+    // Compare whole components from the filename back. The store supplies normalized,
+    // distinct paths in recency order, including entries that no longer exist.
+    internal static string[] RecentProjectNames(IReadOnlyList<string> paths)
+    {
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        // Drive roots include their trailing separator, but UNC share roots do not.
+        var roots = paths.Select(path =>
+        {
+            string root = Path.GetPathRoot(path)!;
+            return Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        }).ToArray();
+        var relative = paths.Select((path, i) => path[roots[i].Length..]).ToArray();
+        var parts = relative.Select(path => path.Split(Path.DirectorySeparatorChar)).ToArray();
+
+        // Only identical root-relative paths need the root. Omit intervening private folders.
+        foreach (var group in Enumerable.Range(0, paths.Count).GroupBy(i => relative[i], comparer))
+            if (group.Count() == 1) roots[group.First()] = "";
+
+        var names = new string[paths.Count];
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string[] current = parts[i];
+            int parents = current.Length - 1;
+            int count = 0;
+            for (int j = 0; j < parts.Length; j++)
+            {
+                string[] other = parts[j];
+                if (i == j || !comparer.Equals(current[^1], other[^1])) continue;
+
+                int depth = 1;
+                if (comparer.Equals(roots[i], roots[j]))
+                {
+                    while (depth <= parents && depth < other.Length
+                        && comparer.Equals(current[^(depth + 1)], other[^(depth + 1)]))
+                        depth++;
+                }
+                count = Math.Max(count, Math.Min(parents, depth));
+            }
+
+            string suffix = string.Join(Path.DirectorySeparatorChar.ToString(), current, parents - count, count);
+            if (roots[i].Length > 0)
+            {
+                string gap = count < parents ? $"…{Path.DirectorySeparatorChar}" : "";
+                suffix = roots[i] + gap + suffix;
+            }
+            names[i] = suffix.Length == 0 ? current[^1] : $"{current[^1]} ({suffix})";
+        }
+        return names;
     }
 
     internal async Task<bool> OpenRecentProjectAsync(string path)

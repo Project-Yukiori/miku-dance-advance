@@ -532,6 +532,104 @@ public sealed partial class EditorRecentProjectsAndIoTests : IAsyncDisposable
             }
         }, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
 
+    [Theory]
+    [InlineData("zh-CN")]
+    [InlineData("en")]
+    [InlineData("ja")]
+    public async Task RecentMenuDistinguishesMatchingParentsAfterReordering(string language)
+        => await _session.Dispatch(async () =>
+        {
+            string previousLanguage = EditorLocalization.CurrentLanguage;
+            var (window, shell) = CreateEditor(language);
+            using (shell)
+            try
+            {
+                var store = new EditorRecentProjectsStore(persistToDisk: false);
+                const string name = "scene_1.pma";
+                string a = CreatePackage(Path.Combine(_directory, "A", "作品"), name);
+                string b = CreatePackage(Path.Combine(_directory, "B", "作品"), name);
+                string missing = Path.Combine(_directory, "C", "作品", "SCENE_1.pma");
+                string other = Path.Combine(_directory, "other", name);
+                string unique = Path.Combine(_directory, "unique.pma");
+                foreach (string path in new[] { unique, other, missing, b, a }) store.RecordProject(path);
+                window.SetRecentProjectsStore(store);
+                var menu = window.FindControl<MenuItem>("RecentProjectsMenuItem")!;
+
+                MenuItem Check(int index, string path, string display)
+                {
+                    var item = Assert.IsType<MenuItem>(menu.Items[index]);
+                    string label = $"{index + 1}. {display}";
+                    Assert.Equal(label, Assert.IsType<TextBlock>(item.Header).Text);
+                    Assert.Equal(label, Avalonia.Automation.AutomationProperties.GetName(item));
+                    Assert.Equal(path, item.Tag);
+                    Assert.Equal(path, ToolTip.GetTip(item));
+                    return item;
+                }
+
+                string labelA = $"{name} ({Path.Combine("A", "作品")})";
+                string labelB = $"{name} ({Path.Combine("B", "作品")})";
+                Check(0, a, labelA);
+                Check(2, missing, $"SCENE_1.pma ({Path.Combine("C", "作品")})");
+                Check(3, other, $"{name} (other)");
+                Check(4, unique, "unique.pma");
+                Check(1, b, labelB).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await UntilAsync(() => shell.Workspace.ProjectPath == b && !shell.IsBusy);
+                Check(0, b, labelB);
+                Check(1, a, labelA).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await UntilAsync(() => shell.Workspace.ProjectPath == a && !shell.IsBusy);
+                Check(0, a, labelA);
+                Check(1, b, labelB);
+                return true;
+            }
+            finally
+            {
+                CloseEditor(window);
+                EditorLocalization.SetLanguage(previousLanguage);
+            }
+        }, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+    [Fact]
+    public void RecentMenuComparesWholeParentComponentsAndStopsAtRoot()
+    {
+        string root = Path.GetPathRoot(_directory)!;
+        string[] paths =
+        [
+            Path.Combine(root, "cut", "s.pma"),
+            Path.Combine(root, "set", "CUT", "s.pma"),
+            Path.Combine(root, "uncut", "s.pma")
+        ];
+        Assert.Equal(new[] { "s.pma (cut)", $"s.pma ({Path.Combine("set", "CUT")})", "s.pma (uncut)" },
+            EditorWindow.RecentProjectNames(paths));
+
+        if (!OperatingSystem.IsWindows()) return;
+        // Synthetic roots only. No drive lookup or file access.
+        string x = "X" + Path.VolumeSeparatorChar + Path.DirectorySeparatorChar;
+        string y = "Y" + Path.VolumeSeparatorChar + Path.DirectorySeparatorChar;
+        string[] drives =
+        [
+            Path.Combine(x, "private", "cut", "s.pma"), Path.Combine(y, "private", "cut", "s.pma"),
+            Path.Combine(x, "r.pma"), Path.Combine(y, "r.pma"), Path.Combine(y, "other", "cut", "s.pma")
+        ];
+        string tail = Path.Combine("…", "cut");
+        Assert.Equal(new[] { $"s.pma ({x}{tail})", $"s.pma ({y}{tail})", $"r.pma ({x})", $"r.pma ({y})", "s.pma (cut)" },
+            EditorWindow.RecentProjectNames(drives));
+
+        string first = @"\\server\one\";
+        string second = @"\\server\two\";
+        string[] mixed =
+        [
+            first + "r.pma", x + "r.pma",
+            first + @"private\cut\s.pma", x + @"private\cut\s.pma",
+            first + @"day\a.pma", second + @"day\a.pma"
+        ];
+        Assert.Equal(new[]
+        {
+            $"r.pma ({first})", $"r.pma ({x})",
+            $"s.pma ({first}{tail})", $"s.pma ({x}{tail})",
+            $"a.pma ({first}day)", $"a.pma ({second}day)"
+        }, EditorWindow.RecentProjectNames(mixed.Select(Path.GetFullPath).ToArray()));
+    }
+
     [Fact]
     public async Task SaveAsConfirmAppliesOnlyToTheDisplayedVersion()
         => await _session.Dispatch(async () =>

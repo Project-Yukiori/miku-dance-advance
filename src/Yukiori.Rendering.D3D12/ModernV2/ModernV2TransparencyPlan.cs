@@ -79,15 +79,20 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         return this;
     }
 
-    internal void RequireGatherProof(Func<int, Rect, bool> provesBounds)
+    internal void RequireGatherProof(Func<int, Rect, bool> provesBounds, int workers = 1)
     {
-        if (drawCoverage is null) return;
+        if (drawCoverage is not { } entries) return;
         var viewport = new Rect(0, 0, Width, Height);
-        for (int i = 0; i < drawCoverage.Length; i++)
+        if (workers > 1)
+            Parallel.For(0, entries.Length, new ParallelOptions { MaxDegreeOfParallelism = workers }, Check);
+        else
+            for (int i = 0; i < entries.Length; i++) Check(i);
+
+        void Check(int i)
         {
-            var draw = drawCoverage[i];
+            var draw = entries[i];
             if (draw.Bounds != viewport && !provesBounds(draw.MaterialIndex, draw.Bounds))
-                drawCoverage[i] = new(draw.MaterialIndex, viewport);
+                entries[i] = new(draw.MaterialIndex, viewport);
         }
     }
 
@@ -174,9 +179,11 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         // dot contraction, and rounding of the norms. Each factor is >= 1.
         // Cap the product at 2^32 so even flushed inputs, amplified through
         // the remaining stages, are below the absolute floor of this bound.
-        return end == scene.VertexCount && scale <= 4294967296d
-            ? scale / 65536d : double.PositiveInfinity;
+        return end == scene.VertexCount ? ClipErrorFromScale(scale) : double.PositiveInfinity;
     }
+
+    internal static double ClipErrorFromScale(double scale)
+        => scale <= 4294967296d ? scale / 65536d : double.PositiveInfinity;
 
     // A clipped triangle is a convex combination in homogeneous space. Only
     // reject a common outside plane, never a collection of unrelated outcodes.

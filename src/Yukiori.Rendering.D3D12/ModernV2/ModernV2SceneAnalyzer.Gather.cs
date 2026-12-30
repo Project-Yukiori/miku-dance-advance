@@ -25,7 +25,11 @@ internal sealed partial class ModernV2SceneAnalyzer
         // Check even triangles omitted from the final list. Uncertain draws stay on every tile.
         double projectionNorm = Plan.Norm(viewProjection);
         var staticView = scene.StaticVertexView;
-        plan.RequireGatherProof(ProvesBounds);
+        long triangles = 0;
+        foreach (int index in draws) triangles += scene.Materials[index].IndexCount / 3;
+        // Independent proof reads only the completed pose cache. Recording stays serial.
+        int workers = Math.Min(draws.Count, ProjectionWorkers(triangles, Environment.ProcessorCount));
+        plan.RequireGatherProof(ProvesBounds, workers);
         return plan;
 
         bool ProvesBounds(int materialIndex, Plan.Rect bounds)
@@ -55,9 +59,9 @@ internal sealed partial class ModernV2SceneAnalyzer
                     }
                     if (!double.IsFinite(scale)) return false;
                 }
-                scale *= projectionNorm;
-                if (!(scale <= 4294967296d)) return false;
-                var conservative = Plan.BoundTriangle(corners, viewProjection, plan.Width, plan.Height, scale / 65536d);
+                double error = Plan.ClipErrorFromScale(scale * projectionNorm);
+                if (!double.IsFinite(error)) return false;
+                var conservative = Plan.BoundTriangle(corners, viewProjection, plan.Width, plan.Height, error);
                 if (!conservative.IsEmpty && conservative.Intersect(bounds) != conservative) return false;
             }
             return true;

@@ -141,7 +141,10 @@ internal sealed partial class EditorStartupApplication
             if (productionPaths is not null) await Task.Run(productionPaths.InitializeProduction, token);
             SetPhase(EditorStartupPhase.LoadingPreferences);
             token.ThrowIfCancellationRequested();
-            var preferences = configuration?.Preferences ?? await Task.Run(EditorPreferences.Load, token);
+            var initial = configuration?.Preferences is { } supplied
+                ? (Preferences: supplied, ReadFailed: false)
+                : await Task.Run(EditorPreferences.LoadForEditor, token);
+            var preferences = initial.Preferences;
             token.ThrowIfCancellationRequested();
             startup.ApplyPreferences(preferences);
             await YieldToStartupFrameAsync();
@@ -182,7 +185,7 @@ internal sealed partial class EditorStartupApplication
 
             SetPhase(EditorStartupPhase.CreatingEditor);
             token.ThrowIfCancellationRequested();
-            editor = new EditorWindow(configuration?.PersistPreferences ?? true, preferences);
+            editor = new EditorWindow(configuration?.PersistPreferences ?? true, initial);
             AttachViewportMetricsHook(editor);
             configuration?.PrepareEditorForHost?.Invoke(editor);
             editor.ShowActivated = false;

@@ -981,16 +981,21 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         uint[]? translucentSortedPrimitiveIds = null;
         bool translucentNeedsCustomIb = false;
         ModernV2TransparencyPlan? transparencyPlan = null;
-        if (transparentSamples > 0 && translucentDraws.Count > 1 && !scene.IsEmpty
-            && (frame.Options?.BlendMode ?? OriginalAlphaBlendMode.Normal) == OriginalAlphaBlendMode.Normal)
+        bool useGpuTransparency = transparentSamples > 0 && !scene.IsEmpty
+            && (frame.Options?.BlendMode ?? OriginalAlphaBlendMode.Normal) == OriginalAlphaBlendMode.Normal
+            && (translucentDraws.Count > 1
+                || (translucentDraws.Count == 1 && scene.Materials[translucentDraws[0]].IndexCount >= 3 * 1024));
+        if (useGpuTransparency)
         {
             using var measurement = context.Diagnostics?.Plan.Measure();
-            transparencyPlan = PlanTransparency(scene, translucentDraws,
+            transparencyPlan = PrepareGpuTransparencyPlan(scene, translucentDraws,
                 cameraViewProjection ?? activeCamera.ViewProjection(renderWidth, renderHeight), renderWidth, renderHeight, transparentSamples, context.Diagnostics);
         }
-        if (transparencyPlan is null && translucentDraws.Count >= 1 && !scene.IsEmpty)
+        // Editor visibility depth writes a standard-Z D32_Float buffer (DepthFunc = LessEqual, no color writes),
+        // which is strictly order-independent; skip CPU vertex skinning and triangle sorting on that pass.
+        if (transparencyPlan is null && !editorDepth && translucentDraws.Count >= 1 && !scene.IsEmpty)
         {
-            var sort = editorDepth ? context.Diagnostics?.DepthSort : context.Diagnostics?.SceneSort;
+            var sort = context.Diagnostics?.SceneSort;
             using var measurement = sort?.Measure();
             int triangleCount = BuildSortedTranslucentDraws(
                 scene,
@@ -1000,7 +1005,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 out translucentSortedIndices,
                 out translucentSortedPrimitiveIds,
                 out translucentNeedsCustomIb,
-                editorDepth, reusePositions);
+                editorDepth: false, reusePositions);
             if (sort is not null) sort.Triangles += triangleCount;
         }
 
@@ -1763,6 +1768,51 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         entry.SurfaceBounds = bounds;
         entry.HasSurfaceBounds = true;
         return bounds;
+    }
+
+    /// <summary>
+    /// Fast O(M) GPU-driven exact transparency entry point. Avoids CPU vertex skinning, CPU triangle projection,
+    /// and conservative CPU tiling altogether: the GPU rasterizer handles frustum clipping, backface culling,
+    /// early-Z occlusion, and alpha==0 skipping directly in a single pass with exact GPU overflow recovery.
+    /// </summary>
+    private ModernV2TransparencyPlan? PrepareGpuTransparencyPlan(SceneSnapshot scene, List<int> draws,
+        Matrix4x4 viewProjection, int width, int height, int samples, D3D12RecordingDiagnostics? diagnostics)
+    {
+        if (draws.Count == 0 || width <= 0 || height <= 0 || samples <= 0)
+            return null;
+        if (draws.Count == 1 && scene.Materials[draws[0]].IndexCount < 3 * 1024)
+            return null;
+
+        // For purely static multi-material meshes, cached per-material AABBs are already available in O(1) without touching vertices.
+        // Skip OIT when no two static translucent material bounds can possibly overlap in screen+depth space.
+        if (draws.Count > 1 && !scene.HasDeferredDeformation)
+        {
+            var localBounds = GetCachedSurfaceBounds(scene);
+            var projection = scene.World * viewProjection;
+            translucentBoundsScratch.Clear();
+            bool crosses = false;
+            foreach (int i in draws)
+            {
+                var bounds = ModernV2TransparencyPlan.Project(localBounds[i], projection, width, height);
+                if (!crosses)
+                {
+                    foreach (var other in translucentBoundsScratch)
+                    {
+                        if (bounds.Overlaps(other)) { crosses = true; break; }
+                    }
+                }
+                translucentBoundsScratch.Add(bounds);
+            }
+            if (!crosses)
+                return null;
+        }
+
+        if (diagnostics is not null)
+        {
+            diagnostics.TileVisits += 1;
+            diagnostics.Tiles += 1;
+        }
+        return ModernV2TransparencyPlan.CreateGpuDriven(width, height, samples);
     }
 
     internal ModernV2TransparencyPlan? PlanTransparency(SceneSnapshot scene, List<int> draws,

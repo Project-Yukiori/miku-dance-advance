@@ -586,22 +586,30 @@ public sealed partial class SceneAnimationSession : IDisposable
         catch (Exception error) { MarkFault(error); throw; } // Controllers may already have advanced. Only a successful Seek can recover.
     }
 
+    private static bool IsSubstantialNonPhysicsActor(PmxModel model)
+        => model.Vertices.Count >= 4096 || model.Bones.Count >= 32 || model.Morphs.Count >= 16;
+
     private static int IndependentDegree(Entry[] source, CancellationToken token)
     {
         int maximum = Math.Min(source.Length, Math.Min(Environment.ProcessorCount, 16));
         if (maximum < 2 || token.CanBeCanceled || PoseEvaluationEventSource.Log.IsEnabled()) return 1;
         long vertices = 0;
         int solvers = 0;
+        int substantialNonPhysics = 0;
         foreach (var entry in source)
         {
             if (entry.Controller is not { } controller) continue;
             if (controller.SoftBodiesEnabled || !controller.SupportsConcurrentIndependentPhysics) return 1;
             if (entry.Backend is not null) solvers++;
             else if (entry.Motion is { } motion && StandardList(motion.Model.Vertices))
+            {
                 vertices += motion.Model.Vertices.Count;
+                if (IsSubstantialNonPhysicsActor(motion.Model))
+                    substantialNonPhysics++;
+            }
             else return 1;
         }
-        long jobs = solvers + vertices / CharacterAnimator.ParallelSkinningThreshold;
+        long jobs = solvers + Math.Max((long)substantialNonPhysics, vertices / CharacterAnimator.ParallelSkinningThreshold);
         return jobs >= 2 && AreControllersParallelSafe(source) ? (int)Math.Min(maximum, jobs) : 1;
     }
 

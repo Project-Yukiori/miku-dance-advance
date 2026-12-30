@@ -1332,6 +1332,7 @@ internal sealed partial class ModernV2GeometryPasses(ModernV2ShaderLibrary shade
     {
         if (disposed) return;
         disposed = true;
+        DisposeOitResources();
         for (int i = 0; i < translucentSlotIbs.Length; i++)
         {
             translucentSlotIbs[i]?.Dispose();

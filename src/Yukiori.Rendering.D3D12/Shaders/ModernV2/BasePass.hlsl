@@ -601,8 +601,9 @@ float4 PSOitGather(VSOut input, bool isFrontFace : SV_IsFrontFace, uint primitiv
     float depth = input.Position.z;
 #endif
 
-    // PSMainV2 owns the coverage decision. Do not cut additional fragments by blend alpha.
-    if (all(tilePixel < g_RootU0.zw) && sampleIndex < g_RootU1.x)
+    // Exact algebraic identity: alpha == 0 contributes float4(rgb * 0, 0) + accum * (1 - 0) == accum.
+    // RT3 (SemanticMask / ReactiveMask) is still returned unchanged by PSOitGather.
+    if (surface.ColorHdr.a > 0.0 && all(tilePixel < g_RootU0.zw) && sampleIndex < g_RootU1.x)
         MdaV2OitAppend(tilePixel, sampleIndex, depth, g_RootU1.z + primitiveId, surface.ColorHdr);
 
     return surface.SemanticMask;

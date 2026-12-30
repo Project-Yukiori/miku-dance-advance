@@ -408,6 +408,7 @@ public sealed partial class SceneAnimationSession
         bool configured = AppContext.TryGetSwitch(ParallelPreviewSwitch, out bool enabled);
         if (configured && !enabled) return false;
         long vertices = 0;
+        int substantialLeaves = 0;
         var controllers = new HashSet<CharacterAnimationController>();
         var models = new HashSet<PmxModel>();
         foreach (var (id, _) in previewLeaves.Pending)
@@ -420,9 +421,11 @@ public sealed partial class SceneAnimationSession
             {
                 if (!StandardList(motion.Model.Vertices)) return false;
                 vertices += motion.Model.Vertices.Count;
+                if (IsSubstantialNonPhysicsActor(motion.Model))
+                    substantialLeaves++;
             }
         }
-        return configured || vertices >= 2L * CharacterAnimator.ParallelSkinningThreshold;
+        return configured || substantialLeaves >= 2 || vertices >= 2L * CharacterAnimator.ParallelSkinningThreshold;
     }
 
     private void CompletePreviewLeavesParallel(Entry[] next)

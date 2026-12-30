@@ -98,6 +98,8 @@ public sealed partial class D3D12FrameRenderer
         public D3D12TemporalGiMemoryBudget.Admission? TemporalGiAdmission;
         public bool CaptureLowMemory;
         public double CaptureRetirementMilliseconds;
+        public int OitOverflowRetryAttempt;
+        public bool RetryForOitOverflow;
         public bool TemporalReset;
         public string TemporalResetReason = "None";
         public int TemporalPhase;
@@ -1128,6 +1130,17 @@ public sealed partial class D3D12FrameRenderer
         state.Context.Diagnostics?.EndRecording();
         long recordAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - state.RecordAllocatedStart;
         var submitTimer = System.Diagnostics.Stopwatch.StartNew(); var completion = runtime.Submit(); LastSubmissionCount++; state.SubmitMilliseconds = submitTimer.Elapsed.TotalMilliseconds;
+        if (state.Capture)
+        {
+            runtime.Wait(completion);
+            if (!state.PathTracing && state.OitOverflowRetryAttempt < 8
+                && TryGetModernV2Renderer()?.TryConsumeCaptureOitOverflow(runtime.SlotIndex) == true)
+            {
+                TryGetModernV2Renderer()?.AbortFrame();
+                state.RetryForOitOverflow = true;
+                return default!;
+            }
+        }
         lastSubmittedSurfaceStyles = state.SurfaceStyles;
         lastSubmittedModernV2PluginStyles = !state.PathTracing ? ModernV2PluginStyles : null;
         if (D3D12RayGiRenderer.IsTemporalEnabled(state.RayGiOptions)) rayGiRenderer?.CommitFrame();
@@ -1160,7 +1173,7 @@ public sealed partial class D3D12FrameRenderer
         }
         if (state.Capture)
         {
-            runtime.Wait(completion); var pixels = state.Destination ?? (rgba = new byte[checked(state.DisplayWidth * state.DisplayHeight * 4)]); var data = readback!.Map<byte>(0, checked((int)bytes));
+            var pixels = state.Destination ?? (rgba = new byte[checked(state.DisplayWidth * state.DisplayHeight * 4)]); var data = readback!.Map<byte>(0, checked((int)bytes));
             try { for (int y = 0; y < state.DisplayHeight; y++) data.Slice(y * footprints[0].Footprint.RowPitch, state.DisplayWidth * 4).CopyTo(pixels.Span.Slice(y * state.DisplayWidth * 4, state.DisplayWidth * 4)); }
             finally { readback.Unmap(0); }
             rayGiRenderer?.CompleteDiagnosticCapture();

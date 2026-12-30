@@ -153,6 +153,10 @@ internal sealed class ModernV2Renderer : IDisposable
 
     internal void InvalidateHistory() => velocityHistory.InvalidateHistory();
 
+    internal bool TryConsumeCaptureOitOverflow(int slot) => geometryPasses.HarvestCompletedOitSlot(slot, isCaptureCheck: true, runtime);
+
+    internal ModernV2GeometryPasses.GpuOitTelemetry LastGpuOitTelemetry => geometryPasses.LastGpuOitTelemetry;
+
     internal void BeginExternalFrame(int sceneTextureCount, int sampleCount, int sceneMaterialCount = 0)
     {
         ObjectDisposedException.ThrowIf(disposed, this);

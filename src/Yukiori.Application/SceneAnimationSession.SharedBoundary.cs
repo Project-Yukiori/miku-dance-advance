@@ -408,6 +408,7 @@ public sealed partial class SceneAnimationSession
             return;
         }
 
+        var aggregate = PoseEvaluationMetrics.CaptureCurrentAggregate();
         var errors = new ExceptionDispatchInfo?[count];
         Parallel.For(0, count, new ParallelOptions
         {
@@ -415,8 +416,13 @@ public sealed partial class SceneAnimationSession
             TaskScheduler = TaskScheduler.Default,
         }, index =>
         {
+            var previousAggregate = aggregate is not null ? PoseEvaluationMetrics.SwapCurrentAggregate(aggregate) : null;
             try { CharacterAnimator.RunActorJob(work, index); }
             catch (Exception error) { errors[index] = ExceptionDispatchInfo.Capture(error); }
+            finally
+            {
+                if (aggregate is not null) PoseEvaluationMetrics.SwapCurrentAggregate(previousAggregate);
+            }
         });
         // Later workers may finish first. Publish frames and rethrow failures in actor order.
         for (int index = 0; index < count; index++)

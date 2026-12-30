@@ -43,6 +43,10 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
     internal int Height { get; } = height;
     internal int SampleCount { get; } = sampleCount;
     internal Tile[] Tiles { get; } = tiles;
+    internal bool IsGpuDriven { get; init; }
+
+    internal static ModernV2TransparencyPlan CreateGpuDriven(int width, int height, int sampleCount)
+        => new(width, height, sampleCount, [new Tile(new Rect(0, 0, width, height), 0)]) { IsGpuDriven = true };
 
     private readonly record struct DrawCoverage(int MaterialIndex, Rect Bounds);
     private DrawCoverage[]? drawCoverage;

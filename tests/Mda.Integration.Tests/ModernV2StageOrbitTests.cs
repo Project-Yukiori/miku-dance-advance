@@ -117,4 +117,130 @@ public sealed class ModernV2StageOrbitTests(ITestOutputHelper output)
         Assert.True(inside < border && border < outside, edge);
         Assert.True(Math.Abs(control.Center - outside) <= 2, edge);
     }
+
+    [Fact]
+    public void ComplexStageCharacterAndTranslucentOrbitKeepsAllLightingContinuous()
+    {
+        const int width = 1280, height = 720;
+        using var renderer = new D3D12FrameRenderer();
+        Vector3 light = Vector3.Normalize(new Vector3(0.15f, 1f, -0.85f));
+        Vector3 floorProbe = new(22f, 0f, 0f);
+        Vector3 wallProbe = new(-22f, 5f, 0f);
+        Vector3 glassProbe = new(10f, 4f, -1f);
+        Vector3 charBodyProbe = new(0f, 5f, -0.5f);
+
+        var verts = new List<SceneVertex>();
+        var idx = new List<uint>();
+        var mats = new List<SceneMaterial>();
+        var bindings = new List<OriginalStyleMaterialBinding>();
+        var flags = new List<OriginalFrameMaterialFlags>();
+
+        void AddQuad(string name, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n, Vector4 diffuse,
+            MaterialSemanticRole role, bool castShadow, bool recvShadow, bool useSceneLight)
+        {
+            int start = idx.Count;
+            uint v0 = (uint)verts.Count;
+            verts.Add(new(a, n, new(0, 1)));
+            verts.Add(new(b, n, new(1, 1)));
+            verts.Add(new(c, n, new(1, 0)));
+            verts.Add(new(d, n, new(0, 0)));
+            idx.AddRange([v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2]);
+            mats.Add(new(name, start, 6, diffuse, Vector3.Zero, new(0.12f), 8f));
+            bindings.Add(new(new(diffuse.X, diffuse.Y, diffuse.Z), DoubleSided: true));
+            flags.Add(new(castShadow, recvShadow, false, ShadowDoubleSided: true)
+            {
+                SemanticRole = role,
+                UseSceneLighting = useSceneLight,
+            });
+        }
+
+        // 1. Opaque stage floor, overhead canopy casting deep shade onto floorProbe + charBodyProbe, and sunlit back wall
+        AddQuad("StageFloor", new(-45, 0, -25), new(45, 0, -25), new(45, 0, 25), new(-45, 0, 25),
+            Vector3.UnitY, new(0.55f, 0.55f, 0.55f, 1f), MaterialSemanticRole.Stage, true, true, true);
+        AddQuad("StageCanopy", new(-10, 14, -18), new(32, 14, -18), new(32, 14, 6), new(-10, 14, 6),
+            Vector3.UnitY, new(0.45f, 0.45f, 0.48f, 1f), MaterialSemanticRole.Stage, true, true, true);
+        AddQuad("StageWall", new(-32, 0, 0), new(-12, 0, 0), new(-12, 12, 0), new(-32, 12, 0),
+            -Vector3.UnitZ, new(0.55f, 0.55f, 0.55f, 1f), MaterialSemanticRole.Stage, true, true, true);
+
+        // 2. Character body + face + hair (activates PCSM + CSM + HairDepth simultaneously)
+        AddQuad("CharBody", new(-2f, 1f, -0.5f), new(2f, 1f, -0.5f), new(2f, 9f, -0.5f), new(-2f, 9f, -0.5f),
+            -Vector3.UnitZ, new(0.75f, 0.72f, 0.70f, 1f), MaterialSemanticRole.Cloth, true, true, false);
+        AddQuad("CharFace", new(-1.2f, 9.2f, -0.5f), new(1.2f, 9.2f, -0.5f), new(1.2f, 11.4f, -0.5f), new(-1.2f, 11.4f, -0.5f),
+            -Vector3.UnitZ, new(0.95f, 0.85f, 0.80f, 1f), MaterialSemanticRole.Face, true, true, false);
+        AddQuad("CharHair", new(-1.4f, 10.6f, -0.8f), new(1.4f, 10.6f, -0.8f), new(1.4f, 12.2f, -0.8f), new(-1.4f, 12.2f, -0.8f),
+            -Vector3.UnitZ, new(0.30f, 0.35f, 0.65f, 1f), MaterialSemanticRole.Hair, true, true, false);
+
+        // 3. Two overlapping translucent stage panels (exercises GPU OIT + CSM stage shadow interaction)
+        AddQuad("TransGlassA", new(6f, 0.5f, -1f), new(14f, 0.5f, -1f), new(14f, 8.5f, -1f), new(6f, 8.5f, -1f),
+            -Vector3.UnitZ, new(0.65f, 0.75f, 0.90f, 0.45f), MaterialSemanticRole.Translucent, false, true, true);
+        AddQuad("TransGlassB", new(7f, 0.5f, -2.5f), new(15f, 0.5f, -2.5f), new(15f, 8.5f, -2.5f), new(7f, 8.5f, -2.5f),
+            -Vector3.UnitZ, new(0.90f, 0.72f, 0.65f, 0.35f), MaterialSemanticRole.Translucent, false, true, true);
+
+        var snapshot = new SceneSnapshot(verts.ToArray(), idx.ToArray(), mats.ToArray(), [], Matrix4x4.Identity, SceneCamera.Default, light);
+        var surface = new OriginalStyleScene(snapshot, bindings.ToArray());
+        var lighting = new SceneLightingSnapshot(
+            [
+                new NativeSceneLight(Guid.NewGuid(), "StageLamp", SceneLightKind.Point,
+                    new(-18f, 7f, -6f), Quaternion.Identity, new(1f, 0.95f, 0.85f),
+                    Intensity: 1.2f, Range: 30f, Enabled: true, CastShadows: false),
+            ],
+            [],
+            SceneLightingSettings.Default);
+
+        static SceneCamera Orbit(float yaw, float distance)
+        {
+            float a = yaw * MathF.PI / 180f, e = MathF.PI / 12f;
+            Vector3 forward = new(MathF.Sin(a) * MathF.Cos(e), -MathF.Sin(e), MathF.Cos(a) * MathF.Cos(e));
+            return new SceneCamera(-distance * forward, new(0, 4f, 0), Vector3.UnitY, 8f, 0.1f, 1000f,
+                VerticalFovDegrees: 32f, LeftHanded: true);
+        }
+
+        (int Floor, int Wall, int Glass, int Body) Sample(float yaw, bool shadows)
+        {
+            var cam = Orbit(yaw, 114f);
+            var options = new OriginalFrameOptions(OriginalAlphaBlendMode.Normal, true, false,
+                CameraOverride: cam, Antialiasing: FrameAntialiasing.Fxaa, PipelineMode: RenderPipelineMode.ModernV2)
+            {
+                ModernV2 = new(
+                    Shadow: new(EnableSceneCsm: shadows, SceneCsmCascadeCount: 3, EnablePerCharacterShadow: shadows, EnableContactShadow: false),
+                    Features: new(EnableSemanticMaskedSsao: false, EnableSemanticMaskedDepthRim: false))
+            };
+            var frame = new OriginalFrameScene(surface, null, null, options, flags.ToArray(), lighting);
+            var image = renderer.Render(frame, width, height);
+            Assert.Empty(renderer.LastDebugMessages);
+            Assert.Equal(shadows ? 3 : 0, renderer.ModernV2Statistics?.CsmCascadeCount);
+            Assert.Equal(shadows, renderer.ModernV2Statistics?.PcsmActive);
+            var vp = Matrix4x4.CreateLookAtLeftHanded(cam.Eye, cam.Target, cam.Up)
+                * Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(32f * MathF.PI / 180f, (float)width / height, cam.Near, cam.Far);
+            int Luma(Vector3 world)
+            {
+                var clip = Vector4.Transform(new Vector4(world, 1f), vp);
+                int x = (int)((1f + clip.X / clip.W) * width * 0.5f);
+                int y = (int)((1f - clip.Y / clip.W) * height * 0.5f);
+                Assert.InRange(x, 0, width - 1);
+                Assert.InRange(y, 0, height - 1);
+                int off = (y * width + x) * 4;
+                return (image.Rgba[off] + image.Rgba[off + 1] + image.Rgba[off + 2]) / 3;
+            }
+            return (Luma(floorProbe), Luma(wallProbe), Luma(glassProbe), Luma(charBodyProbe));
+        }
+
+        var unshadowed = Sample(-25f, false);
+        var near = Sample(-25f, true);
+        var before = Sample(11f, true);
+        var after = Sample(14f, true);
+        var far = Sample(28f, true);
+        var revisit = Sample(-25f, true);
+        string summary = $"off={unshadowed} near={near} before={before} after={after} far={far} revisit={revisit}";
+        output.WriteLine(summary);
+
+        // Floor stays shaded across the last cascade plane; wall, glass, and character stay continuous with no pop.
+        Assert.True(unshadowed.Floor - near.Floor > 20, summary);
+        Assert.True(Math.Abs(before.Floor - after.Floor) <= 8, summary);
+        Assert.True(Math.Abs(near.Floor - far.Floor) <= 8, summary);
+        Assert.True(Math.Abs(before.Wall - after.Wall) <= 4, summary);
+        Assert.True(Math.Abs(before.Glass - after.Glass) <= 8, summary);
+        Assert.True(Math.Abs(before.Body - after.Body) <= 6, summary);
+        Assert.Equal(near, revisit);
+    }
 }

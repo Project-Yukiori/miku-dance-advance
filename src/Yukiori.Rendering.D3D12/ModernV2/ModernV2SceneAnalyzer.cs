@@ -1806,6 +1806,10 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         if (!crosses)
             return null;
 
+        // Bounds have populated the dictionary. Projection and any later depth
+        // sort share storage, never a generation or a handoff of index entries.
+        bool indexProjection = scene.HasDeferredDeformation
+            && depthIndex.TryBegin(scene.VertexCount, translucentPosedScratch.Count);
         translucentCoverageScratch.Clear();
         int full = 0, triangles = 0;
         Span<Vector3> corners = stackalloc Vector3[3];
@@ -1819,7 +1823,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             {
                 for (int k = 0; k < corners.Length; k++)
                     corners[k] = posed
-                        ? PosedWorldPosition((int)indices[j + k], scene, staticView, normalWorld)
+                        ? ProjectedPosition((int)indices[j + k], scene, staticView, normalWorld, indexProjection)
                         : staticView.GetVertex((int)indices[j + k]).Position;
                 var projected = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height);
                 triangles++;
@@ -1917,6 +1921,15 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         }
         if (diagnostics is not null) diagnostics.Coverage += coverage.Count;
         return ModernV2TransparencyPlan.Create(width, height, samples, coverage, translucentTileScratch, diagnostics);
+    }
+
+    private Vector3 ProjectedPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView,
+        in Matrix4x4 normalWorld, bool indexProjection)
+    {
+        if (indexProjection && depthIndex.TryGetValue(vertex, out var indexed)) return indexed;
+        var position = PosedWorldPosition(vertex, scene, staticView, normalWorld);
+        if (indexProjection) depthIndex.Store(vertex, position);
+        return position;
     }
 
     private Vector3 PosedWorldPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView, in Matrix4x4 normalWorld)

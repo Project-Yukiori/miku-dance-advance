@@ -66,9 +66,12 @@ public sealed class ModernV2GatherTests
         var view = Matrix4x4.CreateTranslation(-shift, 0, 0);
         Assert.True(Plan.Project(points.AsSpan(3), view, 1280, 720).Rect.IsEmpty);
         var analyzer = new ModernV2SceneAnalyzer(null!, null!);
-        var plan = analyzer.PlanTransparency(scene, [0, 1], view, 1280, 720, 1, null)!;
+        // Two overlapping submissions force exact transparency despite the last
+        // draw projecting outside the viewport on the CPU.
+        var plan = analyzer.PlanTransparency(scene, [0, 0, 1], view, 1280, 720, 1, null);
+        Assert.NotNull(plan);
         Assert.True(plan.Tiles.Length > 1);
-        Assert.All(plan.Tiles, tile => Assert.True(plan.NeedsGather(1, 1, tile.Rect)));
+        Assert.All(plan.Tiles, tile => Assert.True(plan.NeedsGather(2, 1, tile.Rect)));
     }
 
     [Theory]

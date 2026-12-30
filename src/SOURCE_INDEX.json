@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-29T23:37:21.0987134Z",
+    "generatedAtUtc":  "2026-12-30T00:26:38.6707677Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -62,8 +62,8 @@
                      "cache":  "../.dev-cache"
                  },
     "coverage":  {
-                     "expectedCsharpAndProjectFiles":  2103,
-                     "indexedCsharpAndProjectFiles":  2103,
+                     "expectedCsharpAndProjectFiles":  2104,
+                     "indexedCsharpAndProjectFiles":  2104,
                      "missing":  [
 
                                  ],
@@ -71,7 +71,7 @@
 
                                ],
                      "srcCsharpAndProjectFiles":  1014,
-                     "testCsharpAndProjectFiles":  1063,
+                     "testCsharpAndProjectFiles":  1064,
                      "sourceProjectCount":  20,
                      "testProjectCount":  11,
                      "toolProjectCount":  4,
@@ -259,7 +259,7 @@
                                                    ],
                          "purpose":  "跨模块核心、物理、效果、D3D12 GPU、App和集成测试",
                          "status":  "partial-implementation; evidence-is-scoped",
-                         "sourceAndProjectFileCount":  643,
+                         "sourceAndProjectFileCount":  644,
                          "projectReferences":  [
                                                    "src/Yukiori.Core/Yukiori.Core.csproj",
                                                    "src/Yukiori.Animation/Yukiori.Animation.csproj",
@@ -3314,8 +3314,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  17088,
-                      "sha256":  "14d22ab8df12198c9add073f73eeab074da6cb261778908f304c82d6f3d96844",
+                      "bytes":  17530,
+                      "sha256":  "7582b686318c92b458742a10745d0b71608e08b65040a63890153fb5d3fb6f48",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16512,6 +16512,22 @@
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
+                      "path":  "tests/Mda.Integration.Tests/Editor/EditorProjectPersistenceRoutingTests.Recovery.cs",
+                      "project":  "Mda.Integration.Tests",
+                      "role":  "test",
+                      "productModule":  null,
+                      "relatedProductModules":  [
+                                                    "MMD核心",
+                                                    "现代渲染引擎",
+                                                    "传统渲染引擎",
+                                                    "GUI"
+                                                ],
+                      "kind":  "csharp",
+                      "bytes":  8406,
+                      "sha256":  "b8cd71de34e395894ec003677b28c18ae67cfd5de8d81c1f1220065bc5dd8d69",
+                      "verificationStatus":  "evidence-is-scoped-see-current-stage"
+                  },
+                  {
                       "path":  "tests/Mda.Integration.Tests/Editor/EditorProjectPersistenceRoutingTests.Rights.cs",
                       "project":  "Mda.Integration.Tests",
                       "role":  "test",
@@ -16571,8 +16587,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  83741,
-                      "sha256":  "007963304180335356f3d55157fe6511acd0c34b3cca9db94b616e710f444bf5",
+                      "bytes":  86599,
+                      "sha256":  "d5b598c33d210aeccac6407841fde4c419ec4214870c2762c30800a6e202a2ab",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {

@@ -830,6 +830,8 @@
               </WrapPanel>
             </Border>
             <StackPanel Grid.Row="1">
+              <TextBlock Name="PreviewReadFailureText" IsVisible="False" Margin="10,5" TextWrapping="Wrap"
+                         Text="{DynamicResource Mda.Text.Preview.ReadFailed}" />
               <Border Name="PhysicalStageConflictBanner" IsVisible="False" Background="{DynamicResource EditorInputSurface}"
                       BorderBrush="{DynamicResource MdaDanger}" BorderThickness="0,0,0,1" Padding="10,5">
                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">

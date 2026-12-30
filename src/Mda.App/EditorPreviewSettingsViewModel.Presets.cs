@@ -74,6 +74,7 @@ public sealed partial class EditorPreviewSettingsViewModel
             Changed(nameof(CanRenameCustomPreset));
         }
     }
+    public bool CustomPresetListUnavailable { get; }
     public bool HasSelectedCustomPreset => customPresetIndex >= 0 && customPresetIndex < customPresets.Count;
     public bool CanSaveCustomPreset => IsModernEngine && !string.IsNullOrWhiteSpace(customPresetName);
     public bool CanOverwriteCustomPreset => IsModernEngine && HasSelectedCustomPreset;
@@ -178,6 +179,9 @@ public sealed partial class EditorPreviewSettingsViewModel
         NotifyAllChanged();
     }
 
+    private void ReportCustomPresetFailure(Exception error) =>
+        SetValidationError(error, error is EditorLocalizedArgumentException or KeyNotFoundException ? null : "Mda.Text.Preview.CustomPresetChangeFailed");
+
     public bool SaveNewCustomPreset()
     {
         if (IsClassicEngine) return false;
@@ -205,9 +209,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            ReportCustomPresetFailure(error);
             return false;
         }
     }
@@ -220,7 +222,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         {
             var existing = customPresets[customPresetIndex];
             EditorPreviewCustomPreset updated = persistCustomPresets
-                ? EditorPreferences.SaveCustomPreviewPreset(existing.Name, quality, existing.Id, customPresetsPath)
+                ? EditorPreferences.OverwriteCustomPreviewPreset(existing.Id, quality, customPresetsPath)
                 : existing with { Quality = quality };
             bool prevRefreshing = refreshingLocalization;
             refreshingLocalization = true;
@@ -228,6 +230,8 @@ public sealed partial class EditorPreviewSettingsViewModel
             try
             {
                 customPresets[customPresetIndex] = updated;
+                if (customPresetName == existing.Name)
+                    customPresetName = updated.Name;
             }
             finally { suppressCustomPresetLoad = false; refreshingLocalization = prevRefreshing; }
             SetValidationMessage("");
@@ -235,11 +239,11 @@ public sealed partial class EditorPreviewSettingsViewModel
             NotifyAllChanged();
             return true;
         }
-        catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception error) when (error is ArgumentException or KeyNotFoundException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            if (statusTemplate == "Mda.Text.Preview.CustomPresetOverwritten")
+                SetStatus("");
+            ReportCustomPresetFailure(error);
             return false;
         }
     }
@@ -269,9 +273,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         }
         catch (Exception error) when (error is ArgumentException or KeyNotFoundException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            ReportCustomPresetFailure(error);
             return false;
         }
     }
@@ -301,9 +303,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            ReportCustomPresetFailure(error);
             return false;
         }
     }
@@ -321,9 +321,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or NotSupportedException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            SetValidationError(error);
             return false;
         }
     }
@@ -334,6 +332,8 @@ public sealed partial class EditorPreviewSettingsViewModel
         var exportQuality = getExportQuality();
         if (exportQuality is null)
         {
+            if (statusTemplate == "Mda.Text.Preview.LoadedFromExport")
+                SetStatus("");
             SetValidationMessage("Mda.Text.Preview.ExportLoadUnavailable");
             return false;
         }

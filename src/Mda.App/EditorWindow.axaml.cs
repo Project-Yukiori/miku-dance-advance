@@ -150,7 +150,7 @@ public partial class EditorWindow : Window
             _shell.AttachPluginService(null);
         }
         if (lightController is not null) lightController.Changed -= LightToolsChanged;
-        ClearPreviewQualityMigration();
+        ClearPreviewQualityNotices();
         _overrideCachedCapabilities = null;
         _shell = shell;
         RefreshClassicEffectsMenu();
@@ -214,7 +214,8 @@ public partial class EditorWindow : Window
             ApplyPreferences(_preferences);
             if (EditorRenderEngineOptions.UsesModernQualityPreferences(shell.Workspace.RenderEngine))
             {
-                var loadedQuality = EditorPreferences.LoadPreviewQuality(out var previewMigration);
+                var loadedQuality = EditorPreferences.LoadPreviewQuality(out var previewMigration, out bool readFailed);
+                this.FindControl<TextBlock>("PreviewReadFailureText")!.IsVisible = readFailed;
                 _previewQualityMigration = previewMigration;
                 viewport.Quality = loadedQuality;
                 if (previewMigration.RetiredDlssInPreview)

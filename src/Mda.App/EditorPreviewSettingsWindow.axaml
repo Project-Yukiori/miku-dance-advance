@@ -311,6 +311,8 @@
             <Button Name="LoadFromExportButton" Content="{Binding LoadFromExportLabel}" Click="LoadFromExportClick" IsEnabled="{Binding CanLoadFromExport}" />
           </StackPanel>
         </Grid>
+        <TextBlock Name="CustomPresetReadNotice" Classes="hintWarn" TextWrapping="Wrap"
+                   IsVisible="{Binding CustomPresetListUnavailable}" Text="{DynamicResource Mda.Text.Preview.CustomPresetListUnavailable}" />
         <Grid ColumnDefinitions="Auto,190,*,Auto,Auto,Auto,Auto">
           <TextBlock Text="{Binding CustomPresetLabel}" Classes="label" Margin="0,0,10,0" />
           <ComboBox Name="CustomPresetBox" Grid.Column="1" ItemsSource="{Binding CustomPresets}" SelectedIndex="{Binding CustomPresetIndex, Mode=TwoWay}"
@@ -930,7 +932,7 @@
     <!-- Footer Action Bar -->
     <Border Grid.Row="3" BorderBrush="{DynamicResource OutputBorder}" BorderThickness="0,1,0,0" Padding="24,12,24,16">
       <StackPanel Spacing="8">
-        <TextBlock Name="PreviewValidationMessage" Text="{Binding ValidationMessage}" IsVisible="{Binding HasValidationMessage}" Classes="hintWarn" />
+        <TextBlock Name="PreviewValidationMessage" Text="{Binding DisplayValidationMessage}" IsVisible="{Binding HasValidationMessage}" Classes="hintWarn" />
         <TextBlock Name="PreviewStatusMessage" Text="{Binding StatusMessage}" IsVisible="{Binding HasStatusMessage}" Classes="caption" />
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Text="{Binding LocalHint}" Classes="caption" Margin="0,0,20,0" VerticalAlignment="Center" />

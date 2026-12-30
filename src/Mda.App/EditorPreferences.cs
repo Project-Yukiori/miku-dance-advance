@@ -367,17 +367,32 @@ public sealed record EditorPreferences
         return updated;
     }
 
-    public static IReadOnlyList<EditorPreviewCustomPreset> RenameCustomPreviewPreset(string id, string newName, string? path = null)
+    private static (List<EditorPreviewCustomPreset> Presets, int Index) LoadSelectedCustomPreset(string id, string? path)
     {
-        if (string.IsNullOrWhiteSpace(id))
-            throw EditorLocalization.Error("Mda.Text.Preview.CustomPresetSelectRename");
-        string validatedName = ValidateCustomPresetName(newName);
         var current = LoadCustomPreviewPresets(out string? diagnostic, path).ToList();
         if (diagnostic is not null)
             throw new InvalidDataException(diagnostic);
         int index = current.FindIndex(item => StringComparer.Ordinal.Equals(item.Id, id));
         if (index < 0)
             throw new KeyNotFoundException(EditorLocalization.Text("Mda.Text.Preview.CustomPresetNotFound"));
+        return (current, index);
+    }
+
+    internal static EditorPreviewCustomPreset OverwriteCustomPreviewPreset(string id, ViewQualityOptions quality, string? path)
+    {
+        quality.Validate();
+        var (current, index) = LoadSelectedCustomPreset(id, path);
+        current[index] = current[index] with { Quality = quality };
+        SaveCustomPreviewPresets(current, path);
+        return current[index];
+    }
+
+    public static IReadOnlyList<EditorPreviewCustomPreset> RenameCustomPreviewPreset(string id, string newName, string? path = null)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            throw EditorLocalization.Error("Mda.Text.Preview.CustomPresetSelectRename");
+        string validatedName = ValidateCustomPresetName(newName);
+        var (current, index) = LoadSelectedCustomPreset(id, path);
         current[index] = current[index] with { Name = validatedName };
         SaveCustomPreviewPresets(current, path);
         return current;

@@ -222,7 +222,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         {
             var existing = customPresets[customPresetIndex];
             EditorPreviewCustomPreset updated = persistCustomPresets
-                ? EditorPreferences.SaveCustomPreviewPreset(existing.Name, quality, existing.Id, customPresetsPath)
+                ? EditorPreferences.OverwriteCustomPreviewPreset(existing.Id, quality, customPresetsPath)
                 : existing with { Quality = quality };
             bool prevRefreshing = refreshingLocalization;
             refreshingLocalization = true;
@@ -230,6 +230,8 @@ public sealed partial class EditorPreviewSettingsViewModel
             try
             {
                 customPresets[customPresetIndex] = updated;
+                if (customPresetName == existing.Name)
+                    customPresetName = updated.Name;
             }
             finally { suppressCustomPresetLoad = false; refreshingLocalization = prevRefreshing; }
             SetValidationMessage("");
@@ -237,8 +239,10 @@ public sealed partial class EditorPreviewSettingsViewModel
             NotifyAllChanged();
             return true;
         }
-        catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception error) when (error is ArgumentException or KeyNotFoundException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
+            if (statusTemplate == "Mda.Text.Preview.CustomPresetOverwritten")
+                SetStatus("");
             ReportCustomPresetFailure(error);
             return false;
         }

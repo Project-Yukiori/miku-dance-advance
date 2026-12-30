@@ -820,6 +820,98 @@ public sealed class EditorPreviewSettingsUiRedesignTests : IAsyncDisposable
         return true;
     }, Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
 
+    [Theory]
+    [InlineData("delete")]
+    [InlineData("replace")]
+    [InlineData("rename")]
+    [InlineData("rename-edited")]
+    public async Task OverwriteUsesTheSelectedIdAndCurrentStoredName(string change) => await session.Dispatch(() =>
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"presets-{Guid.NewGuid():N}.json");
+        var quality = EditorPreferences.DefaultPreviewQuality;
+        EditorPreviewSettingsViewModel Open() => new(quality, new EditorPreviewCapabilities(), customPresetsPath: path);
+        static void Click(EditorPreviewSettingsWindow window, string name)
+        {
+            var button = window.FindControl<Button>(name)!;
+            Assert.True(button.IsEnabled);
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        try
+        {
+            var seed = EditorPreferences.SaveCustomPreviewPreset("First", quality, "first", path);
+            var old = Open();
+            var other = Open();
+            var oldWindow = new EditorPreviewSettingsWindow(old);
+            var otherWindow = new EditorPreviewSettingsWindow(other);
+            try
+            {
+                oldWindow.Show();
+                otherWindow.Show();
+                old.CustomPresetIndex = other.CustomPresetIndex = 0;
+                old.RenderScale = 0.75m;
+                if (change == "rename-edited") old.CustomPresetName = "Draft";
+                Dispatcher.UIThread.RunJobs();
+                if (change == "delete")
+                {
+                    Click(oldWindow, "OverwriteCustomPresetButton");
+                    Assert.True(old.HasStatusMessage);
+                }
+                bool removed = change is "delete" or "replace";
+                if (removed)
+                {
+                    Click(otherWindow, "DeleteCustomPresetButton");
+                    Assert.Empty(other.CustomPresets);
+                }
+                else
+                {
+                    other.CustomPresetName = "Current";
+                    Click(otherWindow, "RenameCustomPresetButton");
+                    Assert.Equal("Current", Assert.Single(other.CustomPresets).Name);
+                }
+                if (change != "delete")
+                {
+                    other.CustomPresetName = change == "replace" ? "First" : "Another";
+                    Click(otherWindow, "SaveNewCustomPresetButton");
+                    Assert.NotEqual(seed.Id, other.CustomPresets.Last().Id);
+                }
+                var before = File.ReadAllBytes(path);
+                Click(oldWindow, "OverwriteCustomPresetButton");
+                var reopened = Open();
+                if (removed)
+                {
+                    Assert.Equal(before, File.ReadAllBytes(path));
+                    Assert.Equal(other.CustomPresets.ToArray(), reopened.CustomPresets.ToArray());
+                    Assert.False(old.HasStatusMessage);
+                    Assert.Equal(EditorLocalization.Text("Mda.Text.Preview.CustomPresetNotFound"),
+                        oldWindow.FindControl<TextBlock>("PreviewValidationMessage")!.Text);
+                }
+                else
+                {
+                    Assert.Equal(2, reopened.CustomPresets.Count);
+                    Assert.Equal(other.CustomPresets[1], reopened.CustomPresets[1]);
+                    var saved = reopened.CustomPresets[0];
+                    Assert.Equal(seed.Id, saved.Id);
+                    Assert.Equal("Current", saved.Name);
+                    Assert.Equal(0.75f, saved.Quality.RenderScale);
+                    Assert.Equal(saved, Assert.Single(old.CustomPresets));
+                    Assert.Equal(EditorLocalization.Format("Mda.Text.Preview.CustomPresetOverwritten", saved.Name), old.StatusMessage);
+                    Assert.Equal(change == "rename-edited" ? "Draft" : "Current", old.CustomPresetName);
+                }
+                Assert.Equal(0, old.CustomPresetIndex);
+                Assert.Equal(0.75m, old.RenderScale);
+            }
+            finally
+            {
+                otherWindow.Close();
+                oldWindow.Close();
+            }
+        }
+        finally { File.Delete(path); }
+        return true;
+    }, Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
+
     [Fact]
     public async Task NeedsCapabilitiesForApplyRemainsTrueAcrossPresetAndExportLoadsWhileProbing() => await session.Dispatch(() =>
     {

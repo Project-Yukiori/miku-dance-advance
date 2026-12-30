@@ -22,8 +22,19 @@ void CSOitClear(uint3 dispatchId : SV_DispatchThreadID)
     if (any(tilePixel >= g_RootU0.zw))
         return;
 
-    for (uint sampleIndex = 0u; sampleIndex < g_RootU1.x; ++sampleIndex)
-        g_RwRawBuf[0].Store(MdaV2OitHeadAddress(tilePixel, sampleIndex), MDA_OIT_END);
+    uint head = MdaV2OitHeadAddress(tilePixel, 0u);
+    if (g_RootU1.x == 1u)
+        g_RwRawBuf[0].Store(head, MDA_OIT_END);
+    else if (g_RootU1.x == 2u)
+        g_RwRawBuf[0].Store2(head, MDA_OIT_END.xx);
+    else
+    {
+        uint sampleIndex = 0u;
+        for (; sampleIndex + 4u <= g_RootU1.x; sampleIndex += 4u)
+            g_RwRawBuf[0].Store4(MdaV2OitHeadAddress(tilePixel, sampleIndex), MDA_OIT_END.xxxx);
+        for (; sampleIndex < g_RootU1.x; ++sampleIndex)
+            g_RwRawBuf[0].Store(MdaV2OitHeadAddress(tilePixel, sampleIndex), MDA_OIT_END);
+    }
 }
 
 uint MdaV2OitNext(uint node)

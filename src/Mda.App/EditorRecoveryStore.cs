@@ -185,7 +185,12 @@ public sealed class EditorRecoveryStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         EnsureSafePath(RootDirectory);
-        if (!Directory.Exists(RootDirectory)) return [];
+        if (!Directory.Exists(RootDirectory))
+        {
+            if (File.Exists(RootDirectory))
+                throw new IOException("A file occupies the recovery directory.");
+            return [];
+        }
         var result = new List<EditorRecoverySessionInfo>();
         foreach (string directory in Directory.EnumerateDirectories(RootDirectory))
         {

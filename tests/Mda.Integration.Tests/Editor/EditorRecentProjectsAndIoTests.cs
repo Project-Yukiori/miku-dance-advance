@@ -406,6 +406,21 @@ public sealed partial class EditorRecentProjectsAndIoTests : IAsyncDisposable
         string tail = Path.Combine("…", "cut");
         Assert.Equal(new[] { $"s.pma ({x}{tail})", $"s.pma ({y}{tail})", $"r.pma ({x})", $"r.pma ({y})", "s.pma (cut)" },
             EditorWindow.RecentProjectNames(drives));
+
+        string first = @"\\server\one\";
+        string second = @"\\server\two\";
+        string[] mixed =
+        [
+            first + "r.pma", x + "r.pma",
+            first + @"private\cut\s.pma", x + @"private\cut\s.pma",
+            first + @"day\a.pma", second + @"day\a.pma"
+        ];
+        Assert.Equal(new[]
+        {
+            $"r.pma ({first})", $"r.pma ({x})",
+            $"s.pma ({first}{tail})", $"s.pma ({x}{tail})",
+            $"a.pma ({first}day)", $"a.pma ({second}day)"
+        }, EditorWindow.RecentProjectNames(mixed.Select(Path.GetFullPath).ToArray()));
     }
 
     [Fact]

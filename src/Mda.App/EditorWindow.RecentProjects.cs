@@ -87,7 +87,12 @@ public partial class EditorWindow
     internal static string[] RecentProjectNames(IReadOnlyList<string> paths)
     {
         var comparer = StringComparer.OrdinalIgnoreCase;
-        var roots = paths.Select(path => Path.GetPathRoot(path)!).ToArray();
+        // Drive roots include their trailing separator, but UNC share roots do not.
+        var roots = paths.Select(path =>
+        {
+            string root = Path.GetPathRoot(path)!;
+            return Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        }).ToArray();
         var relative = paths.Select((path, i) => path[roots[i].Length..]).ToArray();
         var parts = relative.Select(path => path.Split(Path.DirectorySeparatorChar)).ToArray();
 

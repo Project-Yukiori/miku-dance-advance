@@ -22,8 +22,19 @@ void CSOitClear(uint3 dispatchId : SV_DispatchThreadID)
     if (any(tilePixel >= g_RootU0.zw))
         return;
 
-    for (uint sampleIndex = 0u; sampleIndex < g_RootU1.x; ++sampleIndex)
-        g_RwRawBuf[0].Store(MdaV2OitHeadAddress(tilePixel, sampleIndex), MDA_OIT_END);
+    uint head = MdaV2OitHeadAddress(tilePixel, 0u);
+    if (g_RootU1.x == 1u)
+        g_RwRawBuf[0].Store(head, MDA_OIT_END);
+    else if (g_RootU1.x == 2u)
+        g_RwRawBuf[0].Store2(head, MDA_OIT_END.xx);
+    else
+    {
+        uint sampleIndex = 0u;
+        for (; sampleIndex + 4u <= g_RootU1.x; sampleIndex += 4u)
+            g_RwRawBuf[0].Store4(MdaV2OitHeadAddress(tilePixel, sampleIndex), MDA_OIT_END.xxxx);
+        for (; sampleIndex < g_RootU1.x; ++sampleIndex)
+            g_RwRawBuf[0].Store(MdaV2OitHeadAddress(tilePixel, sampleIndex), MDA_OIT_END);
+    }
 }
 
 uint MdaV2OitNext(uint node)
@@ -47,7 +58,7 @@ bool MdaV2OitPrecedes(uint left, uint right)
 
 // Bottom-up merge sort: each pixel/sample owns its chain and only relinks its own nodes.
 // Adjacent sorted runs double in length per pass, without allocating per-pixel scratch.
-uint MdaV2OitSort(uint head)
+uint MdaV2OitSortRuns(uint head, out uint second)
 {
     uint runSize = 1u;
     while (true)
@@ -56,9 +67,11 @@ uint MdaV2OitSort(uint head)
         uint sortedHead = MDA_OIT_END;
         uint tail = MDA_OIT_END;
         uint mergeCount = 0u;
+        uint previousTail = MDA_OIT_END;
 
         while (inputHead != MDA_OIT_END)
         {
+            previousTail = tail;
             ++mergeCount;
             uint left = inputHead;
             uint right = left;
@@ -102,34 +115,67 @@ uint MdaV2OitSort(uint head)
         }
 
         MdaV2OitSetNext(tail, MDA_OIT_END);
-        if (mergeCount == 1u)
+        if (mergeCount <= 2u)
+        {
+            // The last two runs are adjacent. Keep their boundary for the final merge.
+            second = MDA_OIT_END;
+            if (mergeCount == 2u)
+                second = MdaV2OitNext(previousTail);
             return sortedHead;
+        }
 
         head = sortedHead;
         runSize *= 2u;
     }
 }
 
+// Reverse-Z ascending is far to near.
+uint MdaV2OitBlendNode(uint node, inout float4 accum)
+{
+    float4 color = asfloat(g_RwRawBuf[0].Load4(MdaV2OitNodeAddress(node) + MDA_OIT_NODE_COLOR));
+    accum = float4(color.rgb * color.a, color.a) + accum * (1.0 - color.a);
+    return MdaV2OitNext(node);
+}
+
 void MdaV2OitComposite(uint headAddress)
 {
-    uint node = g_RwRawBuf[0].Load(headAddress);
-    if (node == MDA_OIT_END)
+    uint head = g_RwRawBuf[0].Load(headAddress);
+    if (head == MDA_OIT_END)
         return;
-    if (MdaV2OitNext(node) != MDA_OIT_END)
-        node = MdaV2OitSort(node);
-    uint resolvedNode = node;
+    uint left = head;
+    uint second = MDA_OIT_END;
+    if (MdaV2OitNext(left) != MDA_OIT_END)
+        left = MdaV2OitSortRuns(left, second);
 
-    // Reverse-Z ascending is far to near. Store premultiplied RGBA in the first
-    // node's color, now that the linked list will no longer be traversed.
     float4 accum = 0.0;
-    while (node != MDA_OIT_END)
+    uint stop = MDA_OIT_END;
+    if (second != MDA_OIT_END)
     {
-        float4 color = asfloat(g_RwRawBuf[0].Load4(MdaV2OitNodeAddress(node) + MDA_OIT_NODE_COLOR));
-        accum = float4(color.rgb * color.a, color.a) + accum * (1.0 - color.a);
-        node = MdaV2OitNext(node);
+        // Merge straight into the blend. The left run ends at the original
+        // boundary, even when the right cursor has advanced past it.
+        uint right = second;
+        while (left != second && right != MDA_OIT_END)
+        {
+            bool takeLeft = MdaV2OitPrecedes(left, right);
+            uint node = takeLeft ? left : right;
+            uint next = MdaV2OitBlendNode(node, accum);
+            if (takeLeft)
+                left = next;
+            else
+                right = next;
+        }
+        if (left == second)
+            left = right;
+        else
+            stop = second;
     }
-    g_RwRawBuf[0].Store4(MdaV2OitNodeAddress(resolvedNode) + MDA_OIT_NODE_COLOR, asuint(accum));
-    g_RwRawBuf[0].Store(headAddress, resolvedNode);
+
+    while (left != stop)
+        left = MdaV2OitBlendNode(left, accum);
+
+    // Resolve reads only the original head's color. This sample owns every
+    // node in the chain, so reuse that color after the last traversal.
+    g_RwRawBuf[0].Store4(MdaV2OitNodeAddress(head) + MDA_OIT_NODE_COLOR, asuint(accum));
 }
 
 [numthreads(8, 8, 1)]

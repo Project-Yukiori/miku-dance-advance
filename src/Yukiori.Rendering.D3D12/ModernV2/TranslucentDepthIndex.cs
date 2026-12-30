@@ -8,7 +8,7 @@ using System.Numerics;
 
 namespace Yukiori.Rendering.D3D12.ModernV2;
 
-// Direct-mapped, per-analyzer scratch for repeated corners within one depth sort.
+// Direct-mapped, per-analyzer scratch for repeated corners within one projection or depth sort.
 // The original dictionary stays authoritative on misses, including slot collisions.
 internal struct TranslucentDepthIndex
 {

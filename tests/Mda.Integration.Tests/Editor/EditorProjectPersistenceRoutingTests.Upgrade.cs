@@ -601,6 +601,24 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         Assert.Equal(bytes, File.ReadAllBytes(source));
     }
 
+    private static byte[] RecoverPendingUpgrade(EditorProjectWorkspace workspace, string source, string checkpointPath)
+    {
+        var actor = Assert.Single(workspace.Motions);
+        var animation = new EditorAnimationViewModel { CurrentFrame = 3 };
+        animation.SetActor(actor.ObjectId, actor.Model, actor.Motion);
+        var state = workspace.ProjectRecoveryState(EditorRecoverySessionState.Capture(
+            animation, new EditorSceneInspectorViewModel { CurrentFrame = 3 }, workspace.Motions) with { ProjectFrame = 3.5 });
+        using var json = JsonDocument.Parse(state.ToJsonBytes());
+        using (var snapshot = workspace.CaptureRecoverySnapshot(Token)) snapshot.Save(checkpointPath, Token);
+        byte[] bytes = File.ReadAllBytes(checkpointPath);
+        var checkpoint = new EditorRecoveryCheckpoint(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow,
+            checkpointPath, bytes.Length, Digest(bytes), source, "recovered", 1, json.RootElement, 1, workspace.ProjectFormat);
+        workspace.New();
+        Assert.True(workspace.OpenRecovery(checkpoint, Token).PendingUpgrade);
+        Assert.True(workspace.NeedsUpgradeCopy);
+        return bytes;
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -612,19 +630,7 @@ public sealed partial class EditorProjectPersistenceRoutingTests
             var source = Legacy(files, classic);
             var checkpointPath = files.Path("recovered" + Path.GetExtension(source));
             workspace.Open(source, Token);
-            var actor = Assert.Single(workspace.Motions);
-            var animation = new EditorAnimationViewModel { CurrentFrame = 3 };
-            animation.SetActor(actor.ObjectId, actor.Model, actor.Motion);
-            var state = workspace.ProjectRecoveryState(EditorRecoverySessionState.Capture(
-                animation, new EditorSceneInspectorViewModel { CurrentFrame = 3 }, workspace.Motions) with { ProjectFrame = 3.5 });
-            using var json = JsonDocument.Parse(state.ToJsonBytes());
-            using (var snapshot = workspace.CaptureRecoverySnapshot(Token)) snapshot.Save(checkpointPath, Token);
-            byte[] bytes = File.ReadAllBytes(checkpointPath);
-            var checkpoint = new EditorRecoveryCheckpoint(Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow,
-                checkpointPath, bytes.Length, Digest(bytes), source, "recovered", 1, json.RootElement, 1, workspace.ProjectFormat);
-            workspace.New();
-            Assert.True(workspace.OpenRecovery(checkpoint, Token).PendingUpgrade);
-            Assert.True(workspace.NeedsUpgradeCopy);
+            byte[] bytes = RecoverPendingUpgrade(workspace, source, checkpointPath);
             Assert.ThrowsAny<IOException>(() => workspace.Save(source, Token));
             Assert.ThrowsAny<IOException>(() => workspace.Save(checkpointPath, Token));
             File.Move(source, files.Path("original-moved"));

@@ -236,6 +236,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
     private readonly List<ModernV2TransparencyPlan.Bounds> translucentBoundsScratch = [];
     private readonly List<ModernV2TransparencyPlan.PrimitiveCoverage> translucentCoverageScratch = [];
     private readonly List<ModernV2TransparencyPlan.Tile> translucentTileScratch = [];
+    private readonly List<ModernV2TransparencyPlan.PrimitiveCoverage> boundedCoverageScratch = [];
 
     internal ModernV2PreparedScene Prepare(
         D3D12RecordingContext context,
@@ -1765,13 +1766,12 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         return bounds;
     }
 
-    private ModernV2TransparencyPlan? PlanTransparency(SceneSnapshot scene, List<int> draws,
+    internal ModernV2TransparencyPlan? PlanTransparency(SceneSnapshot scene, List<int> draws,
         Matrix4x4 viewProjection, int width, int height, int samples, D3D12RecordingDiagnostics? diagnostics)
     {
         var localBounds = GetCachedSurfaceBounds(scene);
         var projection = scene.World * viewProjection;
         var indices = scene.Indices;
-        var ranges = scene.DeformationRanges;
         var staticView = scene.StaticVertexView;
         var normalWorld = scene.HasDeferredDeformation && Matrix4x4.Invert(scene.World, out var inv)
             ? Matrix4x4.Transpose(inv) : scene.World;
@@ -1790,7 +1790,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
                 if (diagnostics is not null) diagnostics.BoundsIndices += mat.IndexCount;
                 for (int j = mat.StartIndex; j < mat.StartIndex + mat.IndexCount; j++)
                 {
-                    var p = PosedWorldPosition((int)indices[j]);
+                    var p = PosedWorldPosition((int)indices[j], scene, staticView, normalWorld);
                     min = Vector3.Min(min, p);
                     max = Vector3.Max(max, p);
                 }
@@ -1806,7 +1806,12 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         if (!crosses)
             return null;
 
+        // Bounds have populated the dictionary. Projection and any later depth
+        // sort share storage, never a generation or a handoff of index entries.
+        bool indexProjection = scene.HasDeferredDeformation
+            && depthIndex.TryBegin(scene.VertexCount, translucentPosedScratch.Count);
         translucentCoverageScratch.Clear();
+        int full = 0, triangles = 0;
         Span<Vector3> corners = stackalloc Vector3[3];
         for (int d = 0; d < draws.Count; d++)
         {
@@ -1817,25 +1822,175 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             for (int j = mat.StartIndex; j < end; j += 3)
             {
                 for (int k = 0; k < corners.Length; k++)
-                    corners[k] = posed ? PosedWorldPosition((int)indices[j + k]) : staticView.GetVertex((int)indices[j + k]).Position;
+                    corners[k] = posed
+                        ? ProjectedPosition((int)indices[j + k], scene, staticView, normalWorld, indexProjection)
+                        : staticView.GetVertex((int)indices[j + k]).Position;
                 var projected = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height);
+                triangles++;
+                if (projected.Rect.Width == width && projected.Rect.Height == height) full++;
                 if (!projected.Rect.IsEmpty)
                     translucentCoverageScratch.Add(new(projected.Rect, 1));
             }
         }
 
-        if (diagnostics is not null) diagnostics.Coverage += translucentCoverageScratch.Count;
-        return ModernV2TransparencyPlan.Create(width, height, samples, translucentCoverageScratch, translucentTileScratch, diagnostics);
-
-        Vector3 PosedWorldPosition(int vertex)
+        var coverage = translucentCoverageScratch;
+        // Only revisit scenes where full projections alone force a split.
+        // Keep the original single-pixel overflow path and its exceptions.
+        long pixels = (long)width * height * samples;
+        const long budget = ModernV2TransparencyPlan.MaximumBufferBytes - 4;
+        const int stride = ModernV2TransparencyPlan.NodeBytes;
+        if (pixels > 0 && full > 0 && full > (budget - 4 * pixels) / stride / pixels
+            && triangles <= (budget - 4L * samples) / stride / samples)
         {
-            if (!translucentPosedScratch.TryGetValue(vertex, out var p))
+            double error = ModernV2TransparencyPlan.ClipError(scene, viewProjection);
+            if (double.IsFinite(error))
             {
-                p = SkinDeferredVertexWorld(vertex, ranges, staticView, scene.World, normalWorld).Pos;
-                translucentPosedScratch.Add(vertex, p);
+                boundedCoverageScratch.Clear();
+                int remainingFull = 0;
+                foreach (int i in draws)
+                {
+                    var mat = scene.Materials[i];
+                    for (int j = mat.StartIndex; j < mat.StartIndex + mat.IndexCount; j += 3)
+                    {
+                        for (int k = 0; k < corners.Length; k++)
+                            corners[k] = PosedWorldPosition((int)indices[j + k], scene, staticView, normalWorld);
+                        var rect = ModernV2TransparencyPlan.BoundTriangle(corners, viewProjection, width, height, error);
+                        if (rect.Width == width && rect.Height == height) remainingFull++;
+                        if (!rect.IsEmpty) boundedCoverageScratch.Add(new(rect, 1));
+                    }
+                }
+                // An empty plan suppresses the separate full-screen stencil pass.
+                if (remainingFull < full && boundedCoverageScratch.Count > 0)
+                    coverage = boundedCoverageScratch;
             }
-            return p;
+            else if (scene.World == Matrix4x4.Identity)
+            {
+                // Replay the original projection exactly. Only remove a full rectangle
+                // proven outside for all three referenced vertices.
+                double projectionNorm = ModernV2TransparencyPlan.Norm(viewProjection);
+                boundedCoverageScratch.Clear();
+                int removed = 0, multiRemoved = 0;
+                foreach (int i in draws)
+                {
+                    var mat = scene.Materials[i];
+                    bool posed = !PerCharacterShadowProjection.Finite(localBounds[i].Minimum);
+                    for (int j = mat.StartIndex; j < mat.StartIndex + mat.IndexCount; j += 3)
+                    {
+                        for (int k = 0; k < corners.Length; k++)
+                            corners[k] = posed
+                                ? PosedWorldPosition((int)indices[j + k], scene, staticView, normalWorld)
+                                : staticView.GetVertex((int)indices[j + k]).Position;
+                        var rect = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height).Rect;
+                        if (rect.IsEmpty) continue;
+                        if ((posed || !scene.HasDeferredDeformation) && rect.Width == width && rect.Height == height)
+                        {
+                            bool multi = false;
+                            double scale = 1;
+                            for (int k = 0; k < corners.Length; k++)
+                            {
+                                if (posed)
+                                    scale = Math.Max(scale, VertexScale((int)indices[j + k], scene.DeformationRanges, ref multi));
+                                else
+                                {
+                                    var p = Vector3.Abs(corners[k]);
+                                    scale = Math.Max(scale, Math.Max(p.X, Math.Max(p.Y, p.Z)));
+                                }
+                                if (!double.IsFinite(scale)) break;
+                            }
+                            scale *= projectionNorm;
+                            if (scale <= 4294967296d &&
+                                ModernV2TransparencyPlan.BoundTriangle(corners, viewProjection, width, height, scale / 65536d).IsEmpty)
+                            {
+                                removed++;
+                                if (multi) multiRemoved++;
+                                continue;
+                            }
+                        }
+                        boundedCoverageScratch.Add(new(rect, 1));
+                    }
+                }
+                // With no survivors every old entry was a unit full rectangle.
+                // Replay the nonempty single-weight plan without suppressing stencil.
+                if (boundedCoverageScratch.Count == 0 && removed == coverage.Count &&
+                    multiRemoved > 0 && multiRemoved < removed)
+                    for (int i = 0; i < multiRemoved; i++)
+                        boundedCoverageScratch.Add(coverage[i]);
+                if (removed > 0 && boundedCoverageScratch.Count > 0)
+                    coverage = boundedCoverageScratch;
+            }
         }
+        if (diagnostics is not null) diagnostics.Coverage += coverage.Count;
+        return ModernV2TransparencyPlan.Create(width, height, samples, coverage, translucentTileScratch, diagnostics);
+    }
+
+    private Vector3 ProjectedPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView,
+        in Matrix4x4 normalWorld, bool indexProjection)
+    {
+        if (indexProjection && depthIndex.TryGetValue(vertex, out var indexed)) return indexed;
+        var position = PosedWorldPosition(vertex, scene, staticView, normalWorld);
+        if (indexProjection) depthIndex.Store(vertex, position);
+        return position;
+    }
+
+    private Vector3 PosedWorldPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView, in Matrix4x4 normalWorld)
+    {
+        ref var position = ref CollectionsMarshal.GetValueRefOrAddDefault(translucentPosedScratch, vertex, out bool found);
+        if (!found)
+            position = SkinNewPosition(vertex, scene, staticView, normalWorld);
+        return position;
+    }
+
+    private Vector3 SkinNewPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView, in Matrix4x4 normalWorld)
+    {
+        // The caller holds a dictionary entry by ref. Skinning reads only snapshot data.
+        try
+        {
+            return SkinDeferredVertexWorld(vertex, scene.DeformationRanges, staticView, scene.World, normalWorld).Pos;
+        }
+        catch
+        {
+            // Never leave the reserved zero position behind. The caller cannot use the ref after a throw.
+            translucentPosedScratch.Remove(vertex);
+            throw;
+        }
+    }
+
+    private static double VertexScale(int vertex, IReadOnlyList<SceneDeformationRange> ranges, ref bool multi)
+    {
+        int r = FindDeformationRange(ranges, vertex);
+        if (r < 0) return double.PositiveInfinity;
+        var range = ranges[r];
+        int index = vertex - range.Start;
+        var deformation = range.Deformation;
+        var binding = deformation.Model.Bindings[index];
+        if (deformation.Morphs is { } morphs && morphs.Indices.BinarySearch(index) >= 0)
+            return double.PositiveInfinity;
+        int slots = binding.Kind switch
+        {
+            SceneSkinKind.Bdef1 when binding.Weights.X == 1 => 1,
+            SceneSkinKind.Bdef2 => 2,
+            SceneSkinKind.Bdef4 => 4,
+            _ => 0
+        };
+        if (slots == 0) return double.PositiveInfinity;
+        multi |= slots > 1;
+        double sum = 0, maxSkin = 1;
+        for (int j = 0; j < 4; j++)
+        {
+            float w = binding.Weights[j];
+            if (w == 0) continue;
+            int bone = j switch { 0 => binding.Bone0, 1 => binding.Bone1, 2 => binding.Bone2, _ => binding.Bone3 };
+            if (j >= slots || !(w > 0 && w <= 1) || float.IsSubnormal(w) || (uint)bone >= (uint)deformation.SkinMatrices.Length)
+                return double.PositiveInfinity;
+            sum += w;
+            maxSkin = Math.Max(maxSkin, ModernV2TransparencyPlan.Norm(deformation.SkinMatrices[bone]));
+        }
+        if (sum == 0) return double.PositiveInfinity;
+        var p = Vector3.Abs(deformation.Model.RestVertices[index].Position);
+        double rest = Math.Max(1, Math.Max(p.X, Math.Max(p.Y, p.Z)));
+        // Bound each term before cancellation. Do not reconstruct or normalize weights.
+        return rest * maxSkin * Math.Max(1, sum)
+            * ModernV2TransparencyPlan.Norm(range.World);
     }
 
     internal int BuildSortedTranslucentDraws(

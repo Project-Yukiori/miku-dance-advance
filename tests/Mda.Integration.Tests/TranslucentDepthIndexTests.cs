@@ -8,6 +8,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using Xunit;
 using Yukiori.Core;
+using Yukiori.Rendering.D3D12;
 using Yukiori.Rendering.D3D12.ModernV2;
 
 namespace Mda.Integration.Tests;
@@ -82,6 +83,70 @@ public sealed class TranslucentDepthIndexTests
         // Abandon the pass without an end callback and reuse the same analyzer storage.
         Assert.True(index.TryBegin(5, 4));
         Assert.False(index.TryGetValue(2, out _));
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "PlanTransparency")]
+    private static extern ModernV2TransparencyPlan? Plan(ModernV2SceneAnalyzer analyzer, SceneSnapshot scene,
+        List<int> draws, Matrix4x4 projection, int width, int height, int samples, D3D12RecordingDiagnostics? diagnostics);
+
+    [Fact]
+    public void ProjectionAndDepthReuseStorageButNotPositionsFromOtherPasses()
+    {
+        var analyzer = new ModernV2SceneAnalyzer(null!, null!);
+        var camera = new SceneCamera(Vector3.Zero, Vector3.UnitZ, Vector3.UnitY, 4, .1f, 50);
+        ref var index = ref DepthIndex(analyzer);
+        // Three keys activate two slots up to 24 vertices. Keys 0 and 2 collide.
+        foreach (var (count, scale) in new[] { (25, 1f), (24, 1f), (24, .5f), (24, 1f), (25, .5f), (24, 1f) })
+        {
+            Vector3[] points = [new(-.5f, -.5f, .5f), new(.5f, -.5f, .5f), new(0, .5f, .5f)];
+            var vertices = Enumerable.Range(0, count)
+                .Select(i => new SceneVertex(points[i % 3], Vector3.UnitZ, Vector2.Zero)).ToArray();
+            var mesh = new SceneSnapshot(vertices, [0, 1, 2, 2, 1, 0],
+                [new SceneMaterial("front", 0, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f),
+                 new SceneMaterial("back", 3, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f)]);
+            var bindings = Enumerable.Repeat(new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX), count).ToArray();
+            var model = new SceneSkinningModel(vertices, bindings, [], 1);
+            var scene = mesh.WithDeferredDeformation(new SceneDeformation(model, [Matrix4x4.CreateScale(scale)],
+                [], [], [], null, () => throw new InvalidOperationException()));
+
+            uint before = Generation(ref index);
+            Assert.Null(Plan(analyzer, scene, [0], Matrix4x4.Identity, 64, 64, 1, null));
+            Assert.NotNull(Plan(analyzer, mesh, [0, 1], Matrix4x4.Identity, 64, 64, 1, null));
+            Assert.Equal(before, Generation(ref index));
+
+            bool wrap = count == 24 && scale == .5f;
+            if (wrap) Generation(ref index) = uint.MaxValue;
+            var diag = D3D12RecordingDiagnostics.Create(true)!;
+            var plan = Plan(analyzer, scene, [0, 1], Matrix4x4.Identity, 64, 64, 1, diag);
+            Assert.NotNull(plan);
+            int side = scale == 1 ? 37 : 21;
+            Assert.Equal(2 * side * side, Assert.Single(plan.Tiles).MaxFragments);
+            Assert.Equal(6, diag.BoundsIndices);
+            Assert.Equal(2, diag.ProjectedTriangles);
+            uint step = count == 24 ? 1u : 0u;
+            Assert.Equal(wrap ? 1u : before + step, Generation(ref index));
+            if (step != 0)
+            {
+                Assert.True(index.TryGetValue(0, out var last));
+                Assert.Equal(points[0] * scale, last);
+                Assert.False(index.TryGetValue(2, out _));
+                index.Store(1, new Vector3(100));
+                // Abandon this pass after rollover. The next color projection must
+                // ignore the stale position even with no intervening depth pass.
+                if (wrap) continue;
+            }
+
+            List<int> order = [1, 0];
+            Assert.Equal(2, analyzer.BuildSortedTranslucentDraws(scene, camera, order,
+                out _, out _, out _, out _, editorDepth: true, reusePositions: true));
+            Assert.Equal(before + 2 * step, Generation(ref index));
+            Assert.Equal(new[] { 1, 0 }, order);
+            if (step != 0)
+            {
+                Assert.True(index.TryGetValue(1, out var current));
+                Assert.Equal(points[1] * scale, current);
+            }
+        }
     }
 
     [Fact]

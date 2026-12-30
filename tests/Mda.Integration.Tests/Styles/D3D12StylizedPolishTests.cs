@@ -349,6 +349,37 @@ public sealed class D3D12StylizedPolishUnitTests
 public sealed class D3D12StylizedPolishGpuTests
 {
     [Fact]
+    public void DefaultFaceLight_MatchesFixedHeadDirectionAcrossCameraOrbit()
+    {
+        using var session = new D3D12FrameSession();
+        var head = Vector3.Normalize(new Vector3(.85f, .2f, .4f));
+        var frame = D3D12StylizedPolishTestScenes.TwoQuadShadowAndFaceScene(head);
+        var id = Guid.NewGuid();
+        var catalog = TestStylePlugins.AllPresetCatalog;
+        var binding = new SceneRenderingStyleBinding(id, new("star-rail"), ModelRole.Character, 0, 2, true);
+        var side = Vector3.Normalize(Vector3.Cross(head, Vector3.UnitY));
+        var shading = D3D12StylizedShadingCatalog.ResolveForRole(
+            catalog.Find("star-rail").DefaultStylizedShading, D3D12CharacterMaterialRole.Face)!;
+        Assert.True(shading.FaceLightStrength > 0);
+
+        byte[] Capture(Vector3 offset, D3D12StylizedShading? face)
+        {
+            var camera = frame.Surface.Snapshot.Camera with { Eye = offset * 4 };
+            var moved = new OriginalFrameScene(frame.Surface, options: frame.Options! with { CameraOverride = camera },
+                materials: frame.Materials);
+            var resolved = D3D12ViewRenderingStyles.Resolve(moved, catalog, [binding],
+                [new(id, 0, D3D12CharacterMaterialRole.Body), new(id, 1, D3D12CharacterMaterialRole.Face, StylizedShading: face)],
+                styleCatalog: TestStylePlugins.AllViewCatalog);
+            return session.Capture(resolved.Scene, 128, 96, surfaceStyles: resolved.SurfaceStyles).Rgba;
+        }
+
+        // Compare at identical camera poses so parallax and view-dependent effects cancel.
+        foreach (var offset in new[] { head, side + head * .01f, side - head * .01f, -head, -Vector3.UnitZ })
+            Assert.Equal(Capture(offset, shading with { FaceLightDirection = head }), Capture(offset, null));
+        Assert.Empty(session.LastDebugMessages);
+    }
+
+    [Fact]
     public void MmdBaseline_ZeroPixelDiffWithOffAndZeroStrengthPolishOptions()
     {
         using var session = new D3D12FrameSession();
@@ -396,7 +427,8 @@ public sealed class D3D12StylizedPolishGpuTests
         var baseShading = starRail.DefaultStylizedShading!;
 
         // Material 0 = Body receiver with cast shadow, Material 1 = Face with FaceLightDirection.
-        var frame = D3D12StylizedPolishTestScenes.TwoQuadShadowAndFaceScene();
+        // A grazing key leaves part of the face in shadow with a positive head/light dot product.
+        var frame = D3D12StylizedPolishTestScenes.TwoQuadShadowAndFaceScene(new Vector3(.45f, .2f, -.87f));
         var objectId = Guid.NewGuid();
         var binding = new SceneRenderingStyleBinding(objectId, new("star-rail"), ModelRole.Character, 0, 2, true);
 
@@ -1000,9 +1032,10 @@ file static class D3D12StylizedPolishTestScenes
         return new OriginalFrameScene(surface, options: options, materials: [new(true, false, false)]);
     }
 
-    internal static OriginalFrameScene TwoQuadShadowAndFaceScene()
+    internal static OriginalFrameScene TwoQuadShadowAndFaceScene(Vector3? faceNormal = null)
     {
         // Left quad (Body, receives shadow from occluder behind light), Right quad (Face, angled normal).
+        var head = Vector3.Normalize(faceNormal ?? new Vector3(.85f, .2f, .4f));
         var vertices = new SceneVertex[]
         {
             // Material 0: Body quad on left [-1.4, -0.1]
@@ -1016,10 +1049,10 @@ file static class D3D12StylizedPolishTestScenes
             new(new(-0.75f,  0.55f, -0.6f), -Vector3.UnitZ, Vector2.One),
             new(new(-1.4f,  0.55f, -0.6f), -Vector3.UnitZ, Vector2.UnitY),
             // Material 1: Face quad on right [0.1, 1.4] with side-angled normal so FaceLightDirection changes lighting
-            new(new(0.1f, -0.8f, 0f), Vector3.Normalize(new(0.85f, 0.2f, 0.4f)), Vector2.Zero),
-            new(new(1.4f, -0.8f, 0f), Vector3.Normalize(new(0.85f, 0.2f, 0.4f)), Vector2.UnitX),
-            new(new(1.4f,  0.8f, 0f), Vector3.Normalize(new(0.85f, 0.2f, 0.4f)), Vector2.One),
-            new(new(0.1f,  0.8f, 0f), Vector3.Normalize(new(0.85f, 0.2f, 0.4f)), Vector2.UnitY),
+            new(new(0.1f, -0.8f, 0f), head, Vector2.Zero),
+            new(new(1.4f, -0.8f, 0f), head, Vector2.UnitX),
+            new(new(1.4f,  0.8f, 0f), head, Vector2.One),
+            new(new(0.1f,  0.8f, 0f), head, Vector2.UnitY),
         };
         uint[] indices =
         [

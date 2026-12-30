@@ -27,6 +27,7 @@ public partial class EditorWindow : Window
     private readonly bool _recoveryEnabled;
     private EditorPreferences _preferences = new();
     private bool _applyingPreferences;
+    private bool _preferencesReadFailed;
     private long _mappedRevision = -1;
     private long _mappedBindingRevision = -1;
     private SceneProjectSession? _mappedSession;
@@ -37,6 +38,11 @@ public partial class EditorWindow : Window
 
     public EditorWindow() : this(true) { }
     public EditorWindow(bool persistPreferences) : this(persistPreferences, null, null) { }
+    internal EditorWindow(bool persistPreferences, (EditorPreferences Preferences, bool ReadFailed) initial)
+        : this(persistPreferences, initial.Preferences, null)
+    {
+        _preferencesReadFailed = initial.ReadFailed;
+    }
     internal EditorWindow(bool persistPreferences, EditorPreferences? initialPreferences)
         : this(persistPreferences, initialPreferences, null) { }
     internal EditorWindow(bool persistPreferences, EditorPreferences? initialPreferences, string? workspaceLayoutPath)
@@ -44,7 +50,7 @@ public partial class EditorWindow : Window
         _persistPreferences = persistPreferences;
         _recoveryEnabled = persistPreferences || initialPreferences is not null;
         if (initialPreferences is not null) _preferences = initialPreferences;
-        else if (persistPreferences) _preferences = EditorPreferences.Load();
+        else if (persistPreferences) (_preferences, _preferencesReadFailed) = EditorPreferences.LoadForEditor();
         EditorLocalization.SetLanguage(_preferences.Language);
         InitializeComponent();
         var trackLightRow = this.FindControl<ListBoxItem>("OutlineTrackLight")!;
@@ -255,6 +261,8 @@ public partial class EditorWindow : Window
             && args.PropertyName is nameof(EditorShellViewModel.SelectedThemeIndex) or nameof(EditorShellViewModel.ShowWorldGuides))
         {
             _preferences = _preferences with { ThemeIndex = active.SelectedThemeIndex, ShowWorldGuides = active.ShowWorldGuides };
+            // Never replace unread settings with session defaults on an incidental change.
+            if (_preferencesReadFailed) return;
             try { _preferences.Save(); }
             catch (Exception error) when (EditorLocalJsonStorage.IsStorageFailure(error))
             {
@@ -388,7 +396,11 @@ public partial class EditorWindow : Window
         try
         {
             result = result.WithRecoveryDirectoryHistory(_preferences);
-            if (_persistPreferences) result.Save();
+            if (_persistPreferences)
+            {
+                result.Save();
+                _preferencesReadFailed = false;
+            }
             ApplyPreferences(result);
         }
         catch (Exception error) { await ShowErrorAsync(error); }

@@ -75,7 +75,7 @@ public sealed class EditorRecentProjectsStore
             {
                 if (!_loaded)
                 {
-                    _snapshot = LoadCore(out _);
+                    _snapshot = LoadCore(out _) ?? EditorRecentProjectsSnapshot.Empty;
                     _loaded = true;
                 }
                 return _snapshot;
@@ -96,7 +96,7 @@ public sealed class EditorRecentProjectsStore
                 _loaded = true;
                 return _snapshot;
             }
-            _snapshot = LoadCore(out recoveredFromCorruption);
+            _snapshot = LoadCore(out recoveredFromCorruption) ?? EditorRecentProjectsSnapshot.Empty;
             _loaded = true;
             return _snapshot;
         }
@@ -141,10 +141,12 @@ public sealed class EditorRecentProjectsStore
         });
     }
 
-    public EditorRecentProjectsSnapshot ClearRecentProjects() => Mutate(current =>
+    public EditorRecentProjectsSnapshot ClearRecentProjects() => ClearRecentProjects(out _);
+
+    internal EditorRecentProjectsSnapshot ClearRecentProjects(out bool cleared) => Mutate(current =>
         current.RecentProjects.IsEmpty
             ? current
-            : current with { RecentProjects = [] });
+            : current with { RecentProjects = [] }, out cleared);
 
     public EditorRecentProjectsSnapshot RecordProjectDirectory(string? fileOrDirectoryPath, bool isFilePath = true) =>
         RecordDirectory(fileOrDirectoryPath, isFilePath, static (snapshot, dir) => snapshot with { LastProjectDirectory = dir });
@@ -225,22 +227,33 @@ public sealed class EditorRecentProjectsStore
     }
 
     private EditorRecentProjectsSnapshot Mutate(Func<EditorRecentProjectsSnapshot, EditorRecentProjectsSnapshot> update)
+        => Mutate(update, out _);
+
+    private EditorRecentProjectsSnapshot Mutate(
+        Func<EditorRecentProjectsSnapshot, EditorRecentProjectsSnapshot> update, out bool confirmed)
     {
         lock (_sync)
         {
-            EditorRecentProjectsSnapshot baseline = _persistToDisk
-                ? LoadCore(out _)
-                : _snapshot;
+            var baseline = LoadCore(out bool recovered);
+            if (baseline is null)
+            {
+                confirmed = false;
+                return _snapshot;
+            }
             EditorRecentProjectsSnapshot updated = Sanitize(update(baseline));
             _snapshot = updated;
             _loaded = true;
-            if (_persistToDisk && !SnapshotEquals(baseline, updated))
-                TrySaveCore(updated);
+            // An empty fallback after a read failure does not confirm an empty file.
+            confirmed = !_persistToDisk || (SnapshotEquals(baseline, updated)
+                ? !recovered
+                : TrySaveCore(updated));
             return updated;
         }
     }
 
-    private EditorRecentProjectsSnapshot LoadCore(out bool recoveredFromCorruption)
+    // Only missing or known-invalid content can be rebuilt from an empty history.
+    // A read failure may still allow atomic replacement, so mutations need a distinct signal.
+    private EditorRecentProjectsSnapshot? LoadCore(out bool recoveredFromCorruption)
     {
         recoveredFromCorruption = false;
         if (!_persistToDisk) return _snapshot;
@@ -267,11 +280,11 @@ public sealed class EditorRecentProjectsStore
         catch (Exception error) when (IsStorageFailure(error))
         {
             recoveredFromCorruption = true;
-            return EditorRecentProjectsSnapshot.Empty;
+            return error is InvalidDataException or JsonException ? EditorRecentProjectsSnapshot.Empty : null;
         }
     }
 
-    private void TrySaveCore(EditorRecentProjectsSnapshot snapshot)
+    private bool TrySaveCore(EditorRecentProjectsSnapshot snapshot)
     {
         try
         {
@@ -284,10 +297,12 @@ public sealed class EditorRecentProjectsStore
                 snapshot.LastRelinkDirectory);
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions);
             WriteAtomic(StoragePath, bytes);
+            return true;
         }
         catch (Exception error) when (IsStorageFailure(error))
         {
             System.Diagnostics.Trace.WriteLine("Failed to persist editor-recent.json: " + error.Message);
+            return false;
         }
     }
 

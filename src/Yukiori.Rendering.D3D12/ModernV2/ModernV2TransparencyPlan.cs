@@ -299,7 +299,7 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         var viewport = new Rect(0, 0, width, height);
         Entry[]? index = null;
         long scalarTests = 0;
-        int regionDepth = -1, partial = 0, full = 0;
+        int deepestLeaf = 0, regionDepth = -1, partial = 0, full = 0;
         // Cap even the rounded pool bucket at one fragment buffer's worth of CPU storage.
         bool considerIndex = coverage.Count <= MaximumBufferBytes / (2 * sizeof(int));
         FullRun[]? runs = null;
@@ -339,9 +339,12 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             if (considerIndex && scratch.Count >= minimumLeaves && scalarTests >= 2L * coverage.Count)
             {
                 considerIndex = false;
-                if (CanIndex()) regionDepth = Math.Max(depth, BitOperations.Log2((uint)scratch.Count)) / 2;
+                // The next visit may have ascended several levels. Estimate
+                // the whole tree from completed leaves, not that shallower node.
+                if (CanIndex()) regionDepth = (deepestLeaf + 1) / 2;
             }
-            if (depth == regionDepth)
+            // Index the current subtree immediately, even partway through a region.
+            if (depth == regionDepth || (index is null && regionDepth >= 0 && depth > regionDepth))
             {
                 index ??= ArrayPool<Entry>.Shared.Rent(coverage.Count);
                 partial = Partition(rect, coverage, index, out full);
@@ -385,6 +388,7 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
                 return;
             if (maxFragments <= capacity)
             {
+                deepestLeaf = Math.Max(deepestLeaf, depth);
                 scratch.Add(new(rect, checked((int)maxFragments)));
                 return;
             }

@@ -74,6 +74,7 @@ public sealed partial class EditorPreviewSettingsViewModel
             Changed(nameof(CanRenameCustomPreset));
         }
     }
+    public bool CustomPresetListUnavailable { get; }
     public bool HasSelectedCustomPreset => customPresetIndex >= 0 && customPresetIndex < customPresets.Count;
     public bool CanSaveCustomPreset => IsModernEngine && !string.IsNullOrWhiteSpace(customPresetName);
     public bool CanOverwriteCustomPreset => IsModernEngine && HasSelectedCustomPreset;
@@ -178,6 +179,9 @@ public sealed partial class EditorPreviewSettingsViewModel
         NotifyAllChanged();
     }
 
+    private void ReportCustomPresetFailure(Exception error) =>
+        SetValidationError(error, error is EditorLocalizedArgumentException or KeyNotFoundException ? null : "Mda.Text.Preview.CustomPresetChangeFailed");
+
     public bool SaveNewCustomPreset()
     {
         if (IsClassicEngine) return false;
@@ -205,9 +209,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            ReportCustomPresetFailure(error);
             return false;
         }
     }
@@ -237,9 +239,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            ReportCustomPresetFailure(error);
             return false;
         }
     }
@@ -269,9 +269,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         }
         catch (Exception error) when (error is ArgumentException or KeyNotFoundException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            ReportCustomPresetFailure(error);
             return false;
         }
     }
@@ -301,9 +299,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            ReportCustomPresetFailure(error);
             return false;
         }
     }
@@ -321,9 +317,7 @@ public sealed partial class EditorPreviewSettingsViewModel
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or NotSupportedException or IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            validationError = error;
-            Changed(nameof(ValidationMessage));
-            Changed(nameof(HasValidationMessage));
+            SetValidationError(error);
             return false;
         }
     }

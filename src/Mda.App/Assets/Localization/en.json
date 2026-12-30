@@ -1986,6 +1986,8 @@
   "Mda.Text.Preview.AdaptiveVramSamplingHint": "On by default: lowers SSAA automatically when VRAM runs tight to prevent crashes. Turn off for strict sampling.",
   "Mda.Text.Preview.CustomPresetInvalidData": "Custom preset data is invalid.",
   "Mda.Text.Preview.CustomPresetDuplicateId": "Duplicate custom preset ID.",
+  "Mda.Text.Preview.CustomPresetListUnavailable": "Custom presets could not be loaded. Reopen preview settings when the presets file is readable.",
+  "Mda.Text.Preview.CustomPresetChangeFailed": "Could not update custom presets. Check the presets file and try again.",
   "Mda.Text.Preview.CustomPresetReadFailed": "Could not read custom preview quality presets; using an empty list without modifying the file. ",
   "Mda.Text.Preview.CustomPresetLimitExceeded": "Custom preset limit (128) reached.",
   "Mda.Text.Preview.CustomPresetSelectRename": "Select a custom preset to rename.",

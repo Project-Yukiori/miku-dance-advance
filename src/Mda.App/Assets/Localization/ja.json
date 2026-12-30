@@ -1986,6 +1986,8 @@
   "Mda.Text.Preview.AdaptiveVramSamplingHint": "既定でオン：VRAM が足りないとき自動で SSAA 倍率を下げて強制終了を防ぎます。オフにすると設定値どおりに描画します。",
   "Mda.Text.Preview.CustomPresetInvalidData": "カスタムプリセットのデータが無効です。",
   "Mda.Text.Preview.CustomPresetDuplicateId": "カスタムプリセットの ID が重複しています。",
+  "Mda.Text.Preview.CustomPresetListUnavailable": "カスタムプリセットを読み込めませんでした。プリセットファイルが読み取れる状態で画質設定を開き直してください。",
+  "Mda.Text.Preview.CustomPresetChangeFailed": "カスタムプリセットを変更できませんでした。プリセットファイルを確認して再試行してください。",
   "Mda.Text.Preview.CustomPresetReadFailed": "カスタムプレビュー画質プリセットを読み込めませんでした。元のファイルを変更せず空の一覧を使用します。",
   "Mda.Text.Preview.CustomPresetLimitExceeded": "カスタムプリセットの上限（128）に達しました。",
   "Mda.Text.Preview.CustomPresetSelectRename": "名前を変更するカスタムプリセットを選択してください。",

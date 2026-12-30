@@ -86,7 +86,7 @@ public sealed partial class EditorPreviewSettingsViewModel : INotifyPropertyChan
     private ViewTemporalUpscalingOptions loadedTemporalBaseline = ViewTemporalUpscalingOptions.Off;
     private ViewOutputPresetMigrationInfo? pendingDlssMigration;
     private bool isProbingCapabilities, canRefreshCapabilities;
-    private Exception? validationError;
+    private (Exception Error, string? DisplayKey)? validationError;
     private string validationMessage = "";
     private string statusMessage = "";
     private string statusTemplate = "";
@@ -126,7 +126,9 @@ public sealed partial class EditorPreviewSettingsViewModel : INotifyPropertyChan
             ApplyCapabilities(this.capabilities);
         if (persistCustomPresets)
         {
-            foreach (var preset in EditorPreferences.LoadCustomPreviewPresets(out _, customPresetsPath))
+            var presets = EditorPreferences.LoadCustomPreviewPresets(out var diagnostic, customPresetsPath);
+            CustomPresetListUnavailable = !isClassicEngine && diagnostic is not null;
+            foreach (var preset in presets)
                 customPresets.Add(preset);
         }
         Observe(this, static model => model.RefreshLocalization());
@@ -294,7 +296,26 @@ public sealed partial class EditorPreviewSettingsViewModel : INotifyPropertyChan
         return temporal.ToArray();
     }
 
-    public void SetValidationMessage(string message) { validationError = null; validationMessage = message; Changed(nameof(ValidationMessage)); Changed(nameof(HasValidationMessage)); }
+    public void SetValidationMessage(string message)
+    {
+        validationError = null;
+        validationMessage = message;
+        NotifyValidationChanged();
+    }
+
+    private void SetValidationError(Exception error, string? displayKey = null)
+    {
+        validationError = (error, displayKey);
+        NotifyValidationChanged();
+    }
+
+    private void NotifyValidationChanged()
+    {
+        Changed(nameof(ValidationMessage));
+        Changed(nameof(DisplayValidationMessage));
+        Changed(nameof(HasValidationMessage));
+    }
+
     private void SetStatus(string template, params object?[] args)
     {
         statusTemplate = template;
@@ -310,8 +331,7 @@ public sealed partial class EditorPreviewSettingsViewModel : INotifyPropertyChan
         statusTemplate = "";
         statusArgs = [];
         statusMessage = "";
-        Changed(nameof(ValidationMessage));
-        Changed(nameof(HasValidationMessage));
+        NotifyValidationChanged();
         Changed(nameof(StatusMessage));
         Changed(nameof(HasStatusMessage));
     }
@@ -765,8 +785,7 @@ public sealed partial class EditorPreviewSettingsViewModel : INotifyPropertyChan
         {
             if (validateCompatibility)
             {
-                validationError = error is EditorLocalizedArgumentException ? error : Error("配置未通过检查，请调整画质选项。");
-                Changed(nameof(ValidationMessage)); Changed(nameof(HasValidationMessage));
+                SetValidationError(error is EditorLocalizedArgumentException ? error : Error("配置未通过检查，请调整画质选项。"));
             }
             return false;
         }

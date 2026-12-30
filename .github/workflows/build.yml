@@ -11,7 +11,6 @@ on:
     branches: [main]
     paths-ignore: ['docs/**', '*.md']
   pull_request:
-    paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
     inputs:
       publish_release:
@@ -73,6 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      scope: ${{ steps.scope.outputs.scope }}
       release_tag: ${{ steps.resolve-tag.outputs.tag }}
       release_version: ${{ steps.resolve-tag.outputs.version }}
       previous_tag: ${{ steps.resolve-tag.outputs.previous_tag }}
@@ -80,6 +80,47 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: 从 PR 两端的提交判定检查范围
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -I -S -B - <<'PY'
+          import os, re, subprocess
+
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+
+          def docs_diff(old, new):
+              # 禁用改名检测，保证即使改名时修改了内容也会检查两端。
+              data = git('diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none',
+                         '--no-renames', '--name-only', '-z', old, new, '--')
+              return data.endswith(b'\0') and all(
+                  path.startswith(b'docs/') or (b'/' not in path and path.endswith(b'.md'))
+                  for path in data[:-1].split(b'\0'))
+
+          def docs_only(base, head, merge):
+              if not all(re.fullmatch('[0-9a-f]{40}', sha) for sha in (base, head, merge)):
+                  return False
+              if git('rev-parse', '--is-shallow-repository').strip() != b'false':
+                  return False
+              if git('rev-list', '--parents', '-1', merge).decode().split() != [merge, base, head]:
+                  return False
+              # 目标分支可能已把文档移入产品目录，同时检查 PR 和实际合并结果。
+              bases = git('merge-base', '--all', base, head).splitlines()
+              return len(bases) == 1 and docs_diff(bases[0], head) and docs_diff(base, merge)
+
+          scope = 'full'
+          try:
+              if docs_only(os.environ['BASE'], os.environ['HEAD_SHA'], os.getenv('GITHUB_SHA', '')):
+                  scope = 'docs'
+          except (OSError, subprocess.CalledProcessError):
+              print('::warning::无法核实 PR 差异，运行全量检查')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print('scope=' + scope, file=output)
+          PY
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -146,6 +187,7 @@ jobs:
   build:
     name: 编译
     needs: lint
+    if: github.event_name != 'pull_request' || needs.lint.outputs.scope != 'docs'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -237,6 +279,7 @@ jobs:
     name: SDK 仓外契约验证
     # 本任务自行准备锁定包源与 Bullet，不读取 build-output。
     needs: lint
+    if: github.event_name != 'pull_request' || needs.lint.outputs.scope != 'docs'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -300,6 +343,17 @@ jobs:
   # “编辑器与渲染”额外跳过标记为 SlowShaderCompile 的慢速多宏组合着色器编译测试（改着色器时在本地跑），将测试耗时控制在数分钟内。
   test:
     needs: build
+    # 矩阵作业按唯一键合并输出，汇总时核对每个分片确实跑完测试。
+    outputs:
+      shard0: ${{ steps.tests.outputs.shard0 }}
+      shard1: ${{ steps.tests.outputs.shard1 }}
+      shard2: ${{ steps.tests.outputs.shard2 }}
+      shard3: ${{ steps.tests.outputs.shard3 }}
+      shard4: ${{ steps.tests.outputs.shard4 }}
+      shard5: ${{ steps.tests.outputs.shard5 }}
+      shard6: ${{ steps.tests.outputs.shard6 }}
+      shard7: ${{ steps.tests.outputs.shard7 }}
+      shard8: ${{ steps.tests.outputs.shard8 }}
     runs-on: windows-latest
     timeout-minutes: 25
     continue-on-error: ${{ !matrix.required }}
@@ -401,6 +455,7 @@ jobs:
           "MMD_FFMPEG_PATH=$bin\ffmpeg.exe" >> $env:GITHUB_ENV
           "MMD_FFPROBE_PATH=$bin\ffprobe.exe" >> $env:GITHUB_ENV
       - name: 运行测试
+        id: tests
         shell: pwsh
         run: |
           if (Test-Path src/SOURCE_INDEX.json) { throw 'Tests require a clean checkout without a generated index' }
@@ -423,6 +478,7 @@ jobs:
             }
           }
           if ($failed) { Write-Output "::error::以下测试项目有失败：$($failed -join '、')"; exit 1 }
+          "shard${{ strategy.job-index }}=success" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -434,6 +490,7 @@ jobs:
   windows-build:
     name: Windows 构建包
     needs: lint
+    if: github.event_name != 'pull_request' || needs.lint.outputs.scope != 'docs'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -594,6 +651,44 @@ jobs:
           name: MDA-modern-development-win-x64
           path: ${{ runner.temp }}/mda-windows/
           retention-days: 14
+
+  mda-ci:
+    name: MDA CI
+    if: always() && github.event_name == 'pull_request'
+    needs: [lint, build, sdk-verify, test, windows-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 拒绝已取消的运行
+        if: cancelled()
+        run: exit 1
+      - name: 核对检查范围、作业与测试分片
+        env:
+          SCOPE: ${{ needs.lint.outputs.scope }}
+          LINT: ${{ needs.lint.result }}
+          BUILD: ${{ needs.build.result }}
+          SDK: ${{ needs.sdk-verify.result }}
+          TEST: ${{ needs.test.result }}
+          WINDOWS: ${{ needs.windows-build.result }}
+          SHARDS: ${{ toJSON(needs.test.outputs) }}
+        run: |
+          python3 -I -S -B - <<'PY'
+          import json, os
+
+          scope = os.environ['SCOPE']
+          if os.environ['LINT'] != 'success' or scope not in ('docs', 'full'):
+              raise SystemExit('文案与清单检查未通过或检查范围不明')
+          expected = 'skipped' if scope == 'docs' else 'success'
+          for job in ('BUILD', 'SDK', 'TEST', 'WINDOWS'):
+              result = os.environ[job]
+              if result != expected:
+                  raise SystemExit(f'{job}={result}, expected {expected}')
+          if scope == 'full':
+              shards = json.loads(os.environ['SHARDS'])
+              if shards != {f'shard{i}': 'success' for i in range(9)}:
+                  raise SystemExit('九个测试分片未全部成功')
+          print(f'MDA CI: {scope}')
+          PY
 
   publish-release:
     name: 推送 GitHub Release

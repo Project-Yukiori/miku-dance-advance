@@ -92,12 +92,6 @@ public partial class EditorWindow
         var runtime = CapturePreviewRuntimeInfo();
         bool isClassic = !EditorRenderEngineOptions.UsesModernQualityPreferences(shell.Workspace.RenderEngine);
         var cached = ObservedPreviewCapabilities(runtime);
-        ViewQualityOptions? GetExportQuality()
-        {
-            var draft = shell.OutputSettings ?? (_persistPreferences ? EditorPreferences.LoadOutputSettings(out _) : null);
-            var quality = draft?.Preset.Export.Quality ?? EditorRenderEngineOptions.DefaultExportQuality(shell.Workspace.RenderEngine);
-            return EditorRenderEngineOptions.ResolveExportAa(shell.Workspace, draft, quality);
-        }
         void CopyToExportQuality(ViewQualityOptions previewQuality)
             => CopyPreviewQualityToExport(shell, previewQuality, _persistPreferences, isClassic);
         var (inheritedAa, inheritedSpatial) = CaptureInheritedSceneQuality(shell.Workspace.Session);
@@ -108,7 +102,7 @@ public partial class EditorWindow
             capabilitiesPending: cached is null,
             isClassicEngine: isClassic,
             customPresetsPath: null,
-            getExportQuality: GetExportQuality,
+            getExportQuality: () => LoadExportQualityForPreview(shell, _persistPreferences),
             copyToExportQuality: CopyToExportQuality,
             persistCustomPresets: _persistPreferences,
             hasPhysicalStageMaterial: HasPhysicalStageMaterial(shell.Workspace.Session),
@@ -144,6 +138,19 @@ public partial class EditorWindow
             ApplyPreviewQuality(viewport, quality);
         }
         catch (Exception error) { await ShowErrorAsync(error, owner); }
+    }
+
+    internal static ViewQualityOptions? LoadExportQualityForPreview(
+        EditorShellViewModel shell, bool persistPreferences, string? outputSettingsPath = null)
+    {
+        var draft = shell.OutputSettings;
+        if (draft is null && persistPreferences)
+        {
+            draft = EditorPreferences.LoadOutputSettings(out var diagnostic, outputSettingsPath);
+            if (diagnostic is not null) return null;
+        }
+        var quality = draft?.Preset.Export.Quality ?? EditorRenderEngineOptions.DefaultExportQuality(shell.Workspace.RenderEngine);
+        return EditorRenderEngineOptions.ResolveExportAa(shell.Workspace, draft, quality);
     }
 
     internal static void CopyPreviewQualityToExport(

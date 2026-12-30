@@ -328,6 +328,8 @@ public sealed partial class EditorPreviewSettingsViewModel
         var exportQuality = getExportQuality();
         if (exportQuality is null)
         {
+            if (statusTemplate == "Mda.Text.Preview.LoadedFromExport")
+                SetStatus("");
             SetValidationMessage("Mda.Text.Preview.ExportLoadUnavailable");
             return false;
         }

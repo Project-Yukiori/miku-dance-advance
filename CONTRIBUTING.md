@@ -19,7 +19,8 @@ python scripts/check-docs.py
 按改动范围选择[相关检查](docs/development/build.md#31-常规校验脚本)。
 
 - 修复故障时，先给出能在旧实现上失败的最小用例，再从公开入口验证修复。涉及保存或迁移时，另存为新文件，重开并核对数据和原件。
-- 改界面文案时，同步简体中文、英文和日文，运行本地化检查。增删或移动源码时，核对 `src/SOURCE_INDEX.json`。改插件时，对照[插件手册](docs/development/plugins.md)检查权限、依赖和兼容范围。
+- 改界面文案时，同步简体中文、英文和日文，运行本地化检查。改动源码后，运行 `./scripts/update-source-index.ps1 -Check`。改插件时，对照[插件手册](docs/development/plugins.md)检查权限、依赖和兼容范围。
+- [源码索引元数据](src/SOURCE_INDEX.metadata.json) 只维护项目说明、特殊归属、支持文件和历史记录。新增普通源码由项目目录自动发现。移动或删除带注释的文件时同步维护对应记录。完整索引由脚本生成，不提交。详见[构建说明](docs/development/build.md)。
 - 运行受影响的测试，确认有用例实际执行。涉及显卡的用例单独串行验证。缺少设备或素材时，列明未验证的场景，保留原有断言和画质标准。
 
 ## 提交拉取请求

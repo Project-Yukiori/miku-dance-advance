@@ -1,6 +1,6 @@
 # 源码入口
 
-本页提供 `src/` 下的模块导航；组件与运行时边界见[运行时与包边界](../docs/development/yukiori-runtime-boundaries.md)，构建方式见[从源码构建](../docs/development/build.md)，[SOURCE_INDEX.json](SOURCE_INDEX.json) 保存实际逐文件归属、依赖与 SHA。文件被索引不等于目标功能已全部验收。
+本页提供 `src/` 下的模块导航；组件与运行时边界见[运行时与包边界](../docs/development/yukiori-runtime-boundaries.md)，构建方式见[从源码构建](../docs/development/build.md)，[SOURCE_INDEX.metadata.json](SOURCE_INDEX.metadata.json) 保存项目归属、例外与历史说明。逐文件清单、依赖和 SHA-256 由构建说明中的索引脚本生成。文件被索引不等于目标功能已全部验收。
 
 ## 模块导航
 

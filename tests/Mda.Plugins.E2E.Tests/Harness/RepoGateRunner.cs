@@ -135,14 +135,26 @@ public static class RepoGateRunner
         return null;
     }
 
+    internal static JsonDocument ReadSourceIndex(string repoRoot)
+    {
+        var start = new ProcessStartInfo("python", "-B scripts/source_index.py --stdout")
+        {
+            WorkingDirectory = repoRoot,
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot inspect source index.");
+        string json = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+        return JsonDocument.Parse(json);
+    }
+
     public static SourceIndexVerificationResult InspectSourceIndex(bool verifyHashes = true)
     {
         string repoRoot = FindRepoRoot();
-        string indexPath = Path.Combine(repoRoot, "src", "SOURCE_INDEX.json");
-        Assert.True(File.Exists(indexPath), $"SOURCE_INDEX.json not found at '{indexPath}'.");
-
-        using var stream = File.OpenRead(indexPath);
-        using var doc = JsonDocument.Parse(stream);
+        using var doc = ReadSourceIndex(repoRoot);
         var root = doc.RootElement;
 
         var coverageMissing = new List<string>();

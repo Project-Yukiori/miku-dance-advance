@@ -1817,6 +1817,7 @@
   "Mda.Text.Ux.File.RecentProjects": "最近開いたプロジェクト",
   "Mda.Text.Ux.File.RecentProjectsEmpty": "最近のプロジェクトはありません",
   "Mda.Text.Ux.File.ClearRecentProjects": "履歴をクリア",
+  "Mda.Text.Ux.File.RecentProjectsClearFailed": "最近開いたプロジェクトの履歴をクリアできませんでした。しばらくしてからもう一度お試しください。",
   "Mda.Text.Ux.File.RecentProjectsCleared": "最近開いたプロジェクトの履歴をクリアしました。",
   "Mda.Text.Ux.File.RecentProjectMissingTitle": "プロジェクトファイルが見つかりません",
   "Mda.Text.Ux.File.RecentProjectMissingMessage": "プロジェクトファイル「{0}」が見つかりません（移動または削除された可能性があります）。\nパス：{1}\n\n最近開いたプロジェクトから削除しますか？",

@@ -1817,6 +1817,7 @@
   "Mda.Text.Ux.File.RecentProjects": "Recent Projects",
   "Mda.Text.Ux.File.RecentProjectsEmpty": "No recent projects",
   "Mda.Text.Ux.File.ClearRecentProjects": "Clear Recent Projects",
+  "Mda.Text.Ux.File.RecentProjectsClearFailed": "Could not clear the recent projects list. Please try again later.",
   "Mda.Text.Ux.File.RecentProjectsCleared": "Cleared the recent projects list.",
   "Mda.Text.Ux.File.RecentProjectMissingTitle": "Project File Not Found",
   "Mda.Text.Ux.File.RecentProjectMissingMessage": "Could not find project file \"{0}\" (it may have been moved or deleted).\nPath: {1}\n\nRemove it from Recent Projects?",

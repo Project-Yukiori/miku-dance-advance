@@ -381,6 +381,72 @@ public sealed partial class EditorRecentProjectsAndIoTests : IAsyncDisposable
             }
         }, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
 
+    public static bool SupportsHistoryFileLocks => OperatingSystem.IsWindows();
+
+    [Theory(Skip = "Requires Windows file sharing semantics.", SkipUnless = nameof(SupportsHistoryFileLocks))]
+    [InlineData("zh-CN", FileShare.None)]
+    [InlineData("en", FileShare.Read)]
+    [InlineData("ja", FileShare.Read)]
+    public Task ClearHistoryReportsFailureAndAllowsRetry(string language, FileShare share) =>
+        CheckHistoryClear(language, share);
+
+    [Fact]
+    public Task ClearHistoryWorksInMemory() => CheckHistoryClear("en", null);
+
+    private async Task CheckHistoryClear(string language, FileShare? share)
+        => await _session.Dispatch(() =>
+        {
+            Directory.CreateDirectory(_directory);
+            string previousLanguage = EditorLocalization.CurrentLanguage;
+            string path = Path.Combine(_directory, "history.json");
+            string project = Path.Combine(_directory, "private.pma");
+            var store = new EditorRecentProjectsStore(path, persistToDisk: share.HasValue);
+            store.RecordProject(project);
+            store.RecordExportDirectory(Path.Combine(_directory, "exports"), isFilePath: false);
+            var (window, shell) = CreateEditor(language);
+            using (shell)
+            try
+            {
+                window.SetRecentProjectsStore(store);
+                var menu = window.FindControl<MenuItem>("RecentProjectsMenuItem")!;
+                void Clear() => Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "ClearRecentProjectsMenuItem")
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+                string cleared = EditorLocalization.Text("Mda.Text.Ux.File.RecentProjectsCleared");
+                if (share is { } access)
+                {
+                    byte[] before = File.ReadAllBytes(path);
+                    using (var blocker = File.Open(path, FileMode.Open, FileAccess.Read, access))
+                    {
+                        if (access == FileShare.Read)
+                            Assert.Equal(before, File.ReadAllBytes(path));
+                        Clear();
+                    }
+                    Assert.Equal(before, File.ReadAllBytes(path));
+                    Assert.Equal(project, Assert.Single(new EditorRecentProjectsStore(path).Load().RecentProjects));
+                    Assert.NotEqual(cleared, shell.OperationStatus);
+                    Assert.Equal(EditorLocalization.Text("Mda.Text.Ux.File.RecentProjectsClearFailed"), shell.OperationStatus);
+                    Assert.Contains(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, project));
+                }
+
+                Clear();
+                Assert.Equal(cleared, shell.OperationStatus);
+                Assert.Equal("RecentProjectsEmptyMenuItem", Assert.Single(menu.Items.OfType<MenuItem>()).Name);
+                Assert.Equal(share.HasValue, File.Exists(path));
+                var saved = (share.HasValue ? new EditorRecentProjectsStore(path) : store).Load(out bool recovered);
+                Assert.False(recovered);
+                Assert.Empty(saved.RecentProjects);
+                Assert.Equal(_directory, saved.LastProjectDirectory);
+                Assert.Equal(Path.Combine(_directory, "exports"), saved.LastExportDirectory);
+                return true;
+            }
+            finally
+            {
+                CloseEditor(window);
+                EditorLocalization.SetLanguage(previousLanguage);
+            }
+        }, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+
     [Fact]
     public async Task SaveAsConfirmAppliesOnlyToTheDisplayedVersion()
         => await _session.Dispatch(async () =>

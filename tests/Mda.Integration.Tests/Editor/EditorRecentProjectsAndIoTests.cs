@@ -325,6 +325,93 @@ public sealed partial class EditorRecentProjectsAndIoTests : IAsyncDisposable
             }
         }, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
 
+    public static bool SupportsRemovalLocks => OperatingSystem.IsWindows();
+
+    [Theory(Skip = "Requires Windows file sharing semantics.", SkipUnless = nameof(SupportsRemovalLocks))]
+    [InlineData("zh-CN", FileShare.Read)]
+    [InlineData("en", FileShare.None)]
+    [InlineData("ja", FileShare.Delete)]
+    public async Task MissingRecentRemovalKeepsHistoryAndReportsUnconfirmedChanges(string language, FileShare share)
+        => await _session.Dispatch(async () =>
+        {
+            string previousLanguage = EditorLocalization.CurrentLanguage;
+            var (window, shell) = CreateEditor(language);
+            using (shell)
+            try
+            {
+                string history = Path.Combine(_directory, "history.json");
+                string missing = Path.Combine(_directory, "missing.pma");
+                string kept = CreatePackage(Path.Combine(_directory, "kept"), "other.pma");
+                var store = new EditorRecentProjectsStore(history);
+                store.RecordProject(kept);
+                store.RecordProject(missing);
+                string assets = Path.Combine(_directory, "assets");
+                store.RecordOpenDirectory(assets, isFilePath: false);
+                window.SetRecentProjectsStore(store);
+                var menu = window.FindControl<MenuItem>("RecentProjectsMenuItem")!;
+                string[] Paths() => menu.Items.OfType<MenuItem>().Select(item => item.Tag).OfType<string>().ToArray();
+                byte[] before = File.ReadAllBytes(history);
+                byte[] package = File.ReadAllBytes(kept);
+
+                var cancelled = window.OpenRecentProjectAsync(missing);
+                ClickCloseOrCancel(await WaitForDialogAsync(window));
+                Assert.False(await cancelled.WaitAsync(Timeout, Token));
+                Assert.Equal(before, File.ReadAllBytes(history));
+                Assert.Equal([missing, kept], Paths());
+
+                var failed = window.OpenRecentProjectAsync(missing);
+                var dialog = await WaitForDialogAsync(window);
+                using (var blocker = File.Open(history, FileMode.Open, FileAccess.Read, share))
+                {
+                    // Release only the transient case at the first failed read on this UI thread.
+                    int caller = Environment.CurrentManagedThreadId;
+                    int conflicts = 0;
+                    void Release(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
+                    {
+                        if (Environment.CurrentManagedThreadId != caller ||
+                            args.Exception is not IOException { HResult: unchecked((int)0x80070020) } error ||
+                            !error.Message.Contains(history, StringComparison.OrdinalIgnoreCase)) return;
+                        conflicts++;
+                        blocker.Dispose();
+                    }
+
+                    if (share == FileShare.Delete) AppDomain.CurrentDomain.FirstChanceException += Release;
+                    try
+                    {
+                        ClickConfirm(dialog);
+                        Assert.False(await failed.WaitAsync(Timeout, Token));
+                    }
+                    finally
+                    {
+                        if (share == FileShare.Delete) AppDomain.CurrentDomain.FirstChanceException -= Release;
+                    }
+                    if (share == FileShare.Delete) Assert.Equal(1, conflicts);
+                }
+                Assert.Equal(before, File.ReadAllBytes(history));
+                Assert.Equal([missing, kept], new EditorRecentProjectsStore(history).Load().RecentProjects);
+                Assert.Equal([missing, kept], Paths());
+                Assert.NotEqual(EditorLocalization.Format("Mda.Text.Ux.File.RecentProjectMissingStatus", Path.GetFileName(missing)),
+                    shell.OperationStatus);
+                Assert.Equal(EditorLocalization.Text("Mda.Text.Ux.File.RecentProjectRemovalFailed"), shell.OperationStatus);
+
+                var retry = window.OpenRecentProjectAsync(missing);
+                ClickConfirm(await WaitForDialogAsync(window));
+                Assert.False(await retry.WaitAsync(Timeout, Token));
+                var saved = new EditorRecentProjectsStore(history).Load();
+                Assert.Equal(kept, Assert.Single(saved.RecentProjects));
+                Assert.Equal(assets, saved.LastOpenDirectory);
+                Assert.Equal(kept, Assert.Single(Paths()));
+                Assert.Equal(package, File.ReadAllBytes(kept));
+                Assert.False(File.Exists(missing));
+                return true;
+            }
+            finally
+            {
+                CloseEditor(window);
+                EditorLocalization.SetLanguage(previousLanguage);
+            }
+        }, Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+
     [Fact]
     public async Task SaveAsConfirmAppliesOnlyToTheDisplayedVersion()
         => await _session.Dispatch(async () =>

@@ -1821,6 +1821,7 @@
   "Mda.Text.Ux.File.RecentProjectMissingTitle": "Project File Not Found",
   "Mda.Text.Ux.File.RecentProjectMissingMessage": "Could not find project file \"{0}\" (it may have been moved or deleted).\nPath: {1}\n\nRemove it from Recent Projects?",
   "Mda.Text.Ux.File.RemoveFromRecentProjects": "Remove from List",
+  "Mda.Text.Ux.File.RecentProjectRemovalFailed": "Could not confirm removal from recent projects. Please try again later.",
   "Mda.Text.Ux.File.RecentProjectMissingStatus": "Project file not found: {0}",
   "Mda.Text.Ux.Io.PoseImported": "Pose imported: {0}",
   "Mda.Text.Ux.Io.SceneMotionExported": "Camera/scene motion exported: {0}",

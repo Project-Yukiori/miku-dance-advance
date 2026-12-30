@@ -37,12 +37,14 @@ public partial class EditorWindow
 
     private void RefreshRecentProjectsMenu(object? sender, RoutedEventArgs args) => RefreshRecentProjectsMenu();
 
-    internal void RefreshRecentProjectsMenu()
+    internal void RefreshRecentProjectsMenu() => RefreshRecentProjectsMenu(null);
+
+    private void RefreshRecentProjectsMenu(EditorRecentProjectsSnapshot? snapshot)
     {
         var menu = this.FindControl<MenuItem>("RecentProjectsMenuItem");
         if (menu is null || _recentProjects is null) return;
 
-        var entries = _recentProjects.Load().RecentProjects;
+        var entries = (snapshot ?? _recentProjects.Load()).RecentProjects;
         menu.Items.Clear();
 
         if (entries.IsDefaultOrEmpty)
@@ -111,7 +113,12 @@ public partial class EditorWindow
             if (remove)
             {
                 _recentProjects.RemoveProject(normalized);
-                RefreshRecentProjectsMenu();
+                // A fallback or the in-memory mutation alone cannot confirm removal on disk.
+                var saved = _recentProjects.Load(out bool recovered);
+                if (recovered || saved.RecentProjects.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+                    shell.OperationStatus = EditorLocalization.Text("Mda.Text.Ux.File.RecentProjectRemovalFailed");
+                else
+                    RefreshRecentProjectsMenu(saved);
             }
             return false;
         }

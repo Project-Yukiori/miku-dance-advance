@@ -1821,6 +1821,7 @@
   "Mda.Text.Ux.File.RecentProjectMissingTitle": "プロジェクトファイルが見つかりません",
   "Mda.Text.Ux.File.RecentProjectMissingMessage": "プロジェクトファイル「{0}」が見つかりません（移動または削除された可能性があります）。\nパス：{1}\n\n最近開いたプロジェクトから削除しますか？",
   "Mda.Text.Ux.File.RemoveFromRecentProjects": "履歴から削除",
+  "Mda.Text.Ux.File.RecentProjectRemovalFailed": "最近開いたプロジェクトの一覧から削除できたか確認できませんでした。しばらくしてからもう一度お試しください。",
   "Mda.Text.Ux.File.RecentProjectMissingStatus": "プロジェクトファイルが見つかりません：{0}",
   "Mda.Text.Ux.Io.PoseImported": "ポーズを読み込みました：{0}",
   "Mda.Text.Ux.Io.SceneMotionExported": "カメラ／シーンモーションを書き出しました：{0}",

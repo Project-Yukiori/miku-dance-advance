@@ -614,6 +614,168 @@ public sealed class EditorPreviewSettingsUiRedesignTests : IAsyncDisposable
         return true;
     }, Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
 
+    [Theory]
+    [InlineData("locked", "zh-CN")]
+    [InlineData("invalid", "en")]
+    [InlineData("invalid", "ja")]
+    [InlineData("missing", "en")]
+    [InlineData("valid", "en")]
+    [InlineData("memory", "en")]
+    [InlineData("classic", "en")]
+    public async Task CustomPresetReadNoticeDistinguishesAnEmptyList(string state, string language)
+    {
+        if (state == "locked" && !OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Requires Windows file sharing semantics.");
+            return;
+        }
+        await session.Dispatch(() =>
+        {
+            string path = Path.Combine(Path.GetTempPath(), $"presets-{Guid.NewGuid():N}.json");
+            string previous = EditorLocalization.CurrentLanguage;
+            try
+            {
+                EditorLocalization.SetLanguage(language);
+                var quality = EditorPreferences.DefaultPreviewQuality;
+                var seed = EditorPreferences.SaveCustomPreviewPreset("Original", quality, path: path);
+                byte[] good = File.ReadAllBytes(path);
+                if (state == "missing") File.Delete(path);
+                if (state is "invalid" or "classic" or "memory") File.WriteAllText(path, "{");
+                byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;
+                bool failed = state is "locked" or "invalid";
+                EditorPreviewSettingsViewModel Load() => new(
+                    state == "classic" ? new(Antialiasing: FrameAntialiasing.Off, SpatialSamples: 1,
+                        SurfaceOrder: SurfaceDrawOrder.Original)
+                        : state == "invalid" ? quality with { Antialiasing = FrameAntialiasing.Taa } : quality,
+                    new EditorPreviewCapabilities(), customPresetsPath: path, hasPhysicalStageMaterial: state == "invalid",
+                    isClassicEngine: state == "classic", persistCustomPresets: state != "memory",
+                    previewMigration: state == "locked" ? new(RetiredDlssInPreview: true, LegacyPreviewDlssQuality: "Quality", StrippedLegacyDlssFields: true) : null);
+
+                EditorPreviewSettingsViewModel vm;
+                using (state == "locked" ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+                    vm = Load();
+                var dialog = new EditorPreviewSettingsWindow(vm);
+                try
+                {
+                    dialog.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    if (state == "valid") Assert.Equal(seed.Id, Assert.Single(vm.CustomPresets).Id);
+                    else Assert.Empty(vm.CustomPresets);
+                    var notice = dialog.FindControl<TextBlock>("CustomPresetReadNotice");
+                    Assert.Equal(failed, notice?.IsEffectivelyVisible ?? false);
+                    if (failed)
+                    {
+                        Assert.NotNull(notice);
+                        Assert.True(notice.Bounds.Height > 0);
+                        Assert.Equal(EditorLocalization.Text("Mda.Text.Preview.CustomPresetListUnavailable"), notice.Text);
+                        Assert.DoesNotContain(path, notice.Text!, StringComparison.OrdinalIgnoreCase);
+                        Assert.False(vm.CanDeleteCustomPreset);
+                        Assert.False(vm.CanRenameCustomPreset);
+                        Assert.False(vm.CanOverwriteCustomPreset);
+                        if (state == "locked")
+                            Assert.True(dialog.FindControl<TextBlock>("PreviewStatusMessage")!.IsEffectivelyVisible);
+                        else
+                            Assert.True(dialog.FindControl<Border>("PhysicalStageConflictBanner")!.IsEffectivelyVisible);
+                    }
+                    Assert.Equal(original, File.Exists(path) ? File.ReadAllBytes(path) : null);
+                    if (state == "locked")
+                    {
+                        vm.CustomPresetName = "Added";
+                        Assert.True(vm.SaveNewCustomPreset(), vm.ValidationMessage);
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.True(notice!.IsEffectivelyVisible);
+                        Assert.Equal("Added", Assert.Single(vm.CustomPresets).Name);
+                    }
+                }
+                finally { dialog.Close(); }
+
+                if (failed)
+                {
+                    if (state == "invalid") File.WriteAllBytes(path, good);
+                    var reopened = new EditorPreviewSettingsWindow(Load());
+                    try
+                    {
+                        reopened.Show();
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.False(reopened.FindControl<TextBlock>("CustomPresetReadNotice")!.IsVisible);
+                        var presets = reopened.ViewModel.CustomPresets;
+                        Assert.Equal(seed.Id, presets[0].Id);
+                        if (state == "locked")
+                        {
+                            Assert.Equal(2, presets.Count);
+                            Assert.Equal(Assert.Single(vm.CustomPresets).Id, presets[1].Id);
+                        }
+                        else
+                        {
+                            Assert.Single(presets);
+                            Assert.Equal(good, File.ReadAllBytes(path));
+                        }
+                    }
+                    finally { reopened.Close(); }
+                }
+                return true;
+            }
+            finally
+            {
+                EditorLocalization.SetLanguage(previous);
+                File.Delete(path);
+            }
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("SaveNewCustomPresetButton")]
+    [InlineData("RenameCustomPresetButton")]
+    [InlineData("OverwriteCustomPresetButton")]
+    [InlineData("DeleteCustomPresetButton")]
+    public async Task CustomPresetActionsHideReadFailureDetails(string button)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Requires Windows file sharing semantics.");
+            return;
+        }
+        await session.Dispatch(() =>
+        {
+            string path = Path.Combine(Path.GetTempPath(), $"private-{Guid.NewGuid():N}.json");
+            var quality = EditorPreferences.DefaultPreviewQuality;
+            var seed = EditorPreferences.SaveCustomPreviewPreset("Original", quality, path: path);
+            byte[] original = File.ReadAllBytes(path);
+            var vm = new EditorPreviewSettingsViewModel(quality, new EditorPreviewCapabilities(), customPresetsPath: path);
+            var dialog = new EditorPreviewSettingsWindow(vm);
+            try
+            {
+                dialog.Show();
+                vm.CustomPresetIndex = 0;
+                vm.CustomPresetName = "Next";
+                Dispatcher.UIThread.RunJobs();
+                var action = dialog.FindControl<Button>(button)!;
+                Assert.True(action.IsEnabled);
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                    action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(original, File.ReadAllBytes(path));
+                Assert.Equal(seed.Id, Assert.Single(vm.CustomPresets).Id);
+                var message = dialog.FindControl<TextBlock>("PreviewValidationMessage")!;
+                Assert.True(message.IsEffectivelyVisible);
+                Assert.DoesNotContain(path, message.Text!, StringComparison.OrdinalIgnoreCase);
+                Assert.Equal(EditorLocalization.Text("Mda.Text.Preview.CustomPresetChangeFailed"), message.Text);
+                action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(vm.HasValidationMessage, vm.ValidationMessage);
+                var saved = EditorPreferences.LoadCustomPreviewPresets(out var diagnostic, path);
+                Assert.Null(diagnostic);
+                Assert.Equal(vm.CustomPresets.Select(p => (p.Id, p.Name)), saved.Select(p => (p.Id, p.Name)));
+                return true;
+            }
+            finally
+            {
+                dialog.Close();
+                File.Delete(path);
+            }
+        }, TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task LoadCustomPreviewPresetsRecoversCleanlyOnNullEmptyOrDuplicateIdsAndGuardsWrites() => await session.Dispatch(() =>
     {

@@ -915,7 +915,8 @@ public sealed partial class EditorPreviewSettingsViewModel
             inheritedAntialiasing,
             inheritedSpatialSamples);
     }
-    public string ValidationMessage => validationError?.Message ?? Text(validationMessage);
+    public string ValidationMessage => validationError?.Error.Message ?? Text(validationMessage);
+    public string DisplayValidationMessage => validationError?.DisplayKey is { } key ? Text(key) : ValidationMessage;
     public bool HasValidationMessage => ValidationMessage.Length > 0;
     public string StatusMessage => string.IsNullOrEmpty(statusTemplate) ? statusMessage : Format(statusTemplate, statusArgs);
     public bool HasStatusMessage => StatusMessage.Length > 0;

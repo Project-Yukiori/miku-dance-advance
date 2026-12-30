@@ -120,10 +120,12 @@ public partial class EditorWindow
 
     internal void ClearRecentProjects()
     {
-        _recentProjects.ClearRecentProjects();
-        RefreshRecentProjectsMenu();
+        _recentProjects.ClearRecentProjects(out bool cleared);
+        if (cleared) RefreshRecentProjectsMenu();
         if (_shell is { } shell)
-            shell.OperationStatus = EditorLocalization.Text("Mda.Text.Ux.File.RecentProjectsCleared");
+            shell.OperationStatus = EditorLocalization.Text(cleared
+                ? "Mda.Text.Ux.File.RecentProjectsCleared"
+                : "Mda.Text.Ux.File.RecentProjectsClearFailed");
     }
 
     private void RememberOpenedOrSavedProject(string path)

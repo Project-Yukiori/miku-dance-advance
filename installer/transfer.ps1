@@ -24,13 +24,19 @@ $componentReader = if ($Phase) { 'installer-components.ps1' } else { '../scripts
 function Assert-LocalPath([string]$Path) {
     if ($Path -notmatch '^[a-z]:\\[^\\]' -or $Path.Substring(3) -match '[:*?"<>|/\x00-\x1f]|[. ](\\|$)|\\\\' -or
         [IO.Path]::GetFullPath($Path) -ne $Path) { Stop-Transfer 'Unsafe' $Path "Invalid setup path: $Path" }
+    $volume = [IO.Path]::GetPathRoot($Path)
     for ($item = $Path; $item; $item = [IO.Path]::GetDirectoryName($item)) {
-        try { $attributes = [IO.File]::GetAttributes($item) }
-        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException], [IO.DriveNotFoundException] {
-            # A missing child can be normal for the destination, a missing volume cannot.
-            if ($item -eq [IO.Path]::GetPathRoot($Path)) {
-                Stop-Transfer 'Drive' $Path "Drive unavailable: $item"
+        try {
+            # Missing destination and backup components are normal. Ask for fresh metadata
+            # without throwing per miss. Call the getter directly so access errors propagate.
+            if ($item -eq $volume) { $attributes = [IO.File]::GetAttributes($item) }
+            else {
+                $attributes = [IO.FileInfo]::new($item).get_Attributes()
+                if ([int]$attributes -eq -1) { continue }
             }
+        }
+        catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException], [IO.DriveNotFoundException] {
+            if ($item -eq $volume) { Stop-Transfer 'Drive' $Path "Drive unavailable: $item" }
             continue
         }
         catch { $_.Exception.GetBaseException().Data['Path'] = $item; throw }

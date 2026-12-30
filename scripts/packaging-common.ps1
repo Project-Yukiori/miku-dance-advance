@@ -358,6 +358,57 @@ function Copy-CoreLegalAndFfmpegNotices {
     }
 }
 
+function Test-ClassicAcceptanceEvidence($Value) {
+    if ($null -eq $Value) { return $false }
+    if ($Value -is [string]) { return -not [string]::IsNullOrWhiteSpace($Value) }
+    if ($Value -is [bool]) { return $Value }
+    if ($Value -is [System.Collections.IEnumerable]) { return @($Value).Count -gt 0 }
+    if ($Value -is [pscustomobject]) { return @($Value.PSObject.Properties).Count -gt 0 }
+    return $false
+}
+
+function Assert-ClassicChecks($Checks, [switch]$Summary) {
+    if ($Checks -isnot [array]) { throw 'Expected a Classic acceptance checklist.' }
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($check in $Checks) {
+        if ($null -eq $check -or $check.id -isnot [string] -or [string]::IsNullOrWhiteSpace($check.id) -or
+            !$seen.Add($check.id) -or $check.status -isnot [string] -or $check.status -cne 'passed') {
+            throw 'Classic acceptance contains a duplicate, invalid or unsuccessful check.'
+        }
+        if (!$Summary -and !(Test-ClassicAcceptanceEvidence $check.evidence)) {
+            throw "Missing Classic acceptance evidence for $($check.id)."
+        }
+    }
+    foreach ($id in 'previewExport', 'realProject', 'portableProject', 'runtimeDeployment') {
+        if (!$seen.Contains($id)) { throw "Missing Classic acceptance check: $id" }
+    }
+}
+
+function Read-ClassicAcceptance([string]$EvidencePath, [string]$AppSha256, [string]$NativeSha256) {
+    # Validate and fingerprint one snapshot, never a second read of a mutable path.
+    $bytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $EvidencePath -ErrorAction Stop).ProviderPath)
+    $text = [Text.UTF8Encoding]::new($false, $true).GetString($bytes).TrimStart([char]0xfeff)
+    $record = ConvertFrom-Json -InputObject $text -ErrorAction Stop
+    if (!$text.TrimStart().StartsWith('{') -or ($record.schemaVersion -isnot [long] -and $record.schemaVersion -isnot [int]) -or
+        $record.schemaVersion -ne 1 -or $record.status -isnot [string] -or $record.status -cne 'passed' -or
+        $record.payload -isnot [pscustomobject] -or $record.payload.appSha256 -isnot [string] -or
+        $record.payload.nativeSha256 -isnot [string] -or $AppSha256 -notmatch '^[a-f0-9]{64}\z' -or
+        $NativeSha256 -notmatch '^[a-f0-9]{64}\z' -or $record.payload.appSha256 -ine $AppSha256 -or
+        $record.payload.nativeSha256 -ine $NativeSha256) {
+        throw 'Classic acceptance is invalid or bound to a different App/native payload.'
+    }
+    Assert-ClassicChecks $record.checks
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+    return [ordered]@{
+        sha256 = $digest
+        appSha256 = $AppSha256
+        nativeSha256 = $NativeSha256
+        checks = @($record.checks | ForEach-Object { [ordered]@{ id = $_.id; status = $_.status } })
+    }
+}
+
 function Get-ClassicRuntimeReadiness([string]$RootDir, [bool]$IncludeClassic) {
     # Modern-only packaging may crop a full publish directory containing classic-host/ or
     # tools/classic/; staging filters exclude them and Assert-ClassicPayload enforces absence
@@ -414,7 +465,14 @@ function Get-ClassicRuntimeReadiness([string]$RootDir, [bool]$IncludeClassic) {
     if ($classicFiles.Count -ne 9) {
         throw "Classic runtime manifest expected 9 file entries (found $($classicFiles.Count))."
     }
+    $expected = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($name in $classicRuntimeFiles) {
+        if ($name -cne $classicRuntimeMarker) { [void]$expected.Add($name) }
+    }
     foreach ($item in $classicFiles) {
+        if ($item.path -isnot [string] -or !$expected.Remove($item.path)) {
+            throw 'Unexpected or duplicate Classic runtime file.'
+        }
         $rel = ([string]$item.path).Replace('\', '/')
         if ([string]::IsNullOrWhiteSpace($rel) -or [IO.Path]::IsPathRooted($rel) -or $rel.Contains('..')) {
             throw "Invalid Classic runtime file path: $rel"
@@ -432,7 +490,18 @@ function Get-ClassicRuntimeReadiness([string]$RootDir, [bool]$IncludeClassic) {
         }
     }
 
-    return [bool]$runtime.productionReady
+    if ($expected.Count -or $runtime.productionReady -isnot [bool]) { throw 'Invalid Classic runtime readiness.' }
+    if ($runtime.productionReady) {
+        $receipt = $provenance.acceptance
+        if ($receipt -isnot [pscustomobject] -or $receipt.sha256 -isnot [string] -or
+            $receipt.sha256 -notmatch '^[a-f0-9]{64}\z') { throw 'Missing Classic acceptance receipt.' }
+        if ($receipt.appSha256 -isnot [string] -or $receipt.appSha256 -ine $actualAppSha -or
+            $receipt.nativeSha256 -isnot [string] -or $receipt.nativeSha256 -ine $actualNativeSha) {
+            throw 'Classic acceptance receipt does not match the staged App/native files.'
+        }
+        Assert-ClassicChecks $receipt.checks -Summary
+    }
+    return $runtime.productionReady
 }
 
 function Assert-ReleaseAcceptanceEvidence([string]$EvidencePath) {

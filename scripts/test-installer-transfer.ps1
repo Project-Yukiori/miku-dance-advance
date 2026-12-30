@@ -130,6 +130,14 @@ function Test-Case([string]$Name, [scriptblock]$Body) {
     Write-Output "PASS $Name"
 }
 
+Test-Case missingChildStillChecksParent {
+    $parent = Join-Path $workspace 'file-as-parent'
+    Assert-LocalPath "$parent\missing\item"
+    Write-Text $parent 'untouched'
+    Expect-Error { Assert-LocalPath "$parent\missing\item" } 'Not a directory'
+    Assert-That ([IO.File]::ReadAllText($parent) -ceq 'untouched') 'parent changed'
+}
+
 Test-Case digest {
     $path = "$workspace\hash [sample].bin"
     Write-Text $path ''
@@ -636,7 +644,7 @@ Test-Case setupDiagnostics {
     foreach ($language in 'english','chinesesimplified','japanese') {
         foreach ($reason in 'Occupied','Changed','Busy','Denied','Missing','Registration','Overlap','Unsafe',
             'PreviousFolder','Fresh','Skipped','PreviousManifest','Drive','DataOverlap','Retry','Incomplete','Recovery','Launch','Shortcut','Association','Registry',
-            'Transfer','Receipt','Log','NoLog','Keep') {
+            'Transfer','Receipt','Log','NoLog','Keep','PreparingFiles','VerifyingFiles','FinishingFiles') {
             $lines = [regex]::Matches($iss, "(?m)^$language\.Setup$reason=(.+)$")
             Assert-That ($lines.Count -eq 1) "$language $reason"
             $text = $lines[0].Groups[1].Value

@@ -240,75 +240,56 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         return count;
     }
 
-    // Index consecutive spans, never reorder primitives. A single unknown projection
-    // must not inflate the envelope of all its neighbours to the whole viewport.
-    private const int LeafSize = 16;
-    private readonly record struct Block(Rect Envelope, Rect Common, int Full);
+    // A depth-first traversal needs only one region at a given depth at a time.
+    // Store partial overlaps from the front and fully covering source indices
+    // from the back. A primitive can occupy at most one slot, regardless of area.
+    private readonly record struct Entry(int Source, int FullBefore);
 
-    private static Block Build(Block[] index, int node, Rect viewport, List<PrimitiveCoverage> items, int start, int end)
+    private static int Partition(Rect region, List<PrimitiveCoverage> coverage, Entry[] entries, out int full)
     {
-        Rect envelope = new(viewport.Right, viewport.Bottom, 0, 0), common = viewport;
-        int full = 0;
-        if (end - start <= LeafSize)
+        int partial = 0;
+        full = 0;
+        for (int i = 0; i < coverage.Count; i++)
         {
-            for (int i = start; i < end; i++)
+            var overlap = region.Intersect(coverage[i].Rect);
+            if (overlap == region)
             {
-                var bounds = items[i].Rect;
-                if (bounds == viewport) full++;
-                else
-                {
-                    envelope = Union(envelope, bounds);
-                    common = common.Intersect(bounds);
-                }
+                full++;
+                entries[^full] = new(i, 0);
             }
+            else if (!overlap.IsEmpty)
+                entries[partial++] = new(i, full);
         }
-        else
-        {
-            int mid = start + (end - start) / 2;
-            var left = Build(index, node * 2, viewport, items, start, mid);
-            var right = Build(index, node * 2 + 1, viewport, items, mid, end);
-            envelope = Union(left.Envelope, right.Envelope);
-            common = left.Common.Intersect(right.Common);
-            full = left.Full + right.Full;
-        }
-        return index[node] = new(envelope, common, full);
-
-        static Rect Union(Rect a, Rect b) => new(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top),
-            Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));
+        return partial;
     }
 
-    // Only skip a whole span when its exact total fits. Descending into the
-    // first excess span preserves the original diagnostic prefix, even across gaps.
-    private static int Scan(Block[] index, int node, List<PrimitiveCoverage> items, int start, int end,
-        Rect tile, int samples, long capacity, ref long fragments, ref long work)
+    private static int Scan(Entry[] entries, int partial, int full, List<PrimitiveCoverage> coverage,
+        Rect tile, int samples, long capacity, ref long fragments)
     {
-        work += 2; // Common and envelope bounds.
-        var block = index[node];
-        int covering = tile.Intersect(block.Common) == tile ? end - start :
-            tile.Intersect(block.Envelope).IsEmpty ? block.Full : -1;
-        if (covering >= 0 && covering <= (capacity - fragments) / (tile.Area * samples))
+        // All full hits cost the same, including those separated by empty gaps.
+        // Between adjacent partial hits recover the first excess by its original
+        // ordinal. The final gap includes every trailing full hit.
+        long unit = tile.Area * samples;
+        int counted = 0;
+        for (int i = 0; ; i++)
         {
-            fragments += covering * tile.Area * samples;
-            return end;
-        }
-        if (end - start <= LeafSize)
-        {
-            for (int i = start; i < end; i++)
+            int before = i == partial ? full : entries[i].FullBefore;
+            if (before > counted)
             {
-                fragments += tile.Intersect(items[i].Rect).Area * samples;
-                if (fragments > capacity)
+                long fit = (capacity - fragments) / unit;
+                if (before - counted > fit)
                 {
-                    work += i + 1 - start;
-                    return i + 1;
+                    fragments += (fit + 1) * unit;
+                    return entries[^(counted + (int)fit + 1)].Source + 1;
                 }
+                fragments += (before - counted) * unit;
+                counted = before;
             }
-            work += end - start;
-            return end;
+            if (i == partial) return coverage.Count;
+            int source = entries[i].Source;
+            fragments += tile.Intersect(coverage[source].Rect).Area * samples;
+            if (fragments > capacity) return source + 1;
         }
-        int mid = start + (end - start) / 2;
-        int visited = Scan(index, node * 2, items, start, mid, tile, samples, capacity, ref fragments, ref work);
-        return fragments > capacity ? visited :
-            Scan(index, node * 2 + 1, items, mid, end, tile, samples, capacity, ref fragments, ref work);
     }
 
     internal static ModernV2TransparencyPlan Create(int width, int height, int samples, List<PrimitiveCoverage> coverage, List<Tile> scratch,
@@ -316,18 +297,20 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
     {
         scratch.Clear();
         var viewport = new Rect(0, 0, width, height);
-        Block[]? index = null;
-        long scalarTests = 0, indexedWork = 0, indexedVisits = 0;
-        bool considerIndex = coverage.Count > LeafSize;
+        Entry[]? index = null;
+        long scalarTests = 0;
+        int regionDepth = -1, partial = 0, full = 0;
+        // Cap even the rounded pool bucket at one fragment buffer's worth of CPU storage.
+        bool considerIndex = coverage.Count <= MaximumBufferBytes / (2 * sizeof(int));
         FullRun[]? runs = null;
         try
         {
             int count = FindFullRuns(viewport, samples, coverage, ref runs);
-            Split(viewport, runs.AsSpan(0, count));
+            Split(viewport, runs.AsSpan(0, count), 0, false);
         }
         finally
         {
-            if (index is not null) ArrayPool<Block>.Shared.Return(index);
+            if (index is not null) ArrayPool<Entry>.Shared.Return(index);
             if (runs is not null) ArrayPool<FullRun>.Shared.Return(runs);
         }
         if (diagnostics is not null) diagnostics.Tiles += scratch.Count;
@@ -343,40 +326,30 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             return true;
         }
 
-        void Split(Rect rect, ReadOnlySpan<FullRun> fullRuns)
+        void Split(Rect rect, ReadOnlySpan<FullRun> fullRuns, int depth, bool filtered)
         {
             long maxFragments = 0;
             // A rasterized triangle contributes at most one fragment to each covered pixel/sample.
             long capacity = (MaximumBufferBytes - 4L - 4L * samples * rect.Area) / NodeBytes;
             int visited = 0;
-            // Amortize the index only after repeated scalar work. Keep non-unit
-            // counts, out-of-range coordinates and unusual arithmetic on the old path.
-            if (considerIndex && scratch.Count >= 2 * LeafSize && scalarTests >= 2L * coverage.Count)
+            // After sustained subdivision, balance scans over regions and over
+            // their descendants by bisecting the observed depth (roughly sqrt
+            // as many regions as leaves). Do not index cheap full-run plans.
+            const int minimumLeaves = 32;
+            if (considerIndex && scratch.Count >= minimumLeaves && scalarTests >= 2L * coverage.Count)
             {
                 considerIndex = false;
-                if (CanIndex())
-                {
-                    int leaves = (int)BitOperations.RoundUpToPowerOf2((uint)((coverage.Count - 1) / LeafSize + 1));
-                    index = ArrayPool<Block>.Shared.Rent(2 * leaves);
-                    Build(index, 1, viewport, coverage, 0, coverage.Count);
-                }
+                if (CanIndex()) regionDepth = Math.Max(depth, BitOperations.Log2((uint)scratch.Count)) / 2;
             }
-            if (index is not null && capacity >= 0)
+            if (depth == regionDepth)
             {
-                visited = Scan(index, 1, coverage, 0, coverage.Count, rect, samples, capacity, ref maxFragments, ref indexedWork);
-                indexedVisits += visited;
-                // Scattered geometry can defeat ordered bounds. After a list's worth
-                // of visits require at least a twofold reduction to pay for traversal.
-                if (indexedVisits >= coverage.Count)
-                {
-                    if (indexedWork > indexedVisits / 2)
-                    {
-                        ArrayPool<Block>.Shared.Return(index);
-                        index = null;
-                    }
-                    indexedWork = indexedVisits = 0;
-                }
+                index ??= ArrayPool<Entry>.Shared.Rent(coverage.Count);
+                partial = Partition(rect, coverage, index, out full);
+                // Avoid indirect lookups if most primitives still need testing.
+                filtered = partial <= coverage.Count / 2;
             }
+            if (filtered && capacity >= 0)
+                visited = Scan(index!, partial, full, coverage, rect, samples, capacity, ref maxFragments);
             else
             {
                 var pending = capacity < 0 ? default : fullRuns;
@@ -418,14 +391,14 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             if (rect.Width >= rect.Height && rect.Width > 1)
             {
                 int mid = rect.Left + rect.Width / 2;
-                Split(rect with { Right = mid }, fullRuns);
-                Split(rect with { Left = mid }, fullRuns);
+                Split(rect with { Right = mid }, fullRuns, depth + 1, filtered);
+                Split(rect with { Left = mid }, fullRuns, depth + 1, filtered);
             }
             else if (rect.Height > 1)
             {
                 int mid = rect.Top + rect.Height / 2;
-                Split(rect with { Bottom = mid }, fullRuns);
-                Split(rect with { Top = mid }, fullRuns);
+                Split(rect with { Bottom = mid }, fullRuns, depth + 1, filtered);
+                Split(rect with { Top = mid }, fullRuns, depth + 1, filtered);
             }
             else
             {

@@ -250,6 +250,17 @@ public sealed class ModernV2TransparencyPlanTests
         Check(Enumerable.Range(0, 2049).Select(i => i % 5 == 0 ? full :
             new ModernV2TransparencyPlan.PrimitiveCoverage(i % 2 == 0
                 ? new(0, 0, 2, 2) : new(width - 2, height - 2, width, height), 1)).ToList());
+        // Full hits separated by gaps, partial overlaps and off-region tails.
+        // The selected region changes at each sibling boundary.
+        var scattered = new List<ModernV2TransparencyPlan.PrimitiveCoverage>();
+        for (int i = 0; i < 1537; i++)
+        {
+            int x = i * 107 % (width - 11), y = i * 53 % (height - 17);
+            scattered.Add(i % 3 == 0 ? full : new(new(x, y, x + 11, y + 17), 1));
+        }
+        Check(scattered);
+        scattered.Reverse();
+        Check(scattered);
         mixed.Add(new(viewport, 2));
         Check(mixed);
 

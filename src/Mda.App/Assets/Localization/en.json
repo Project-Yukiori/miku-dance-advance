@@ -2419,6 +2419,7 @@
   "Mda.Text.Preview.PhysicalStageConflict.SpatialSupersampling": "Spatial supersampling (SSAA > 1×) conflicts with automatic Physical Stage path tracing. Reset SSAA to 1× to restore Physical Stage.",
   "Mda.Text.Preview.PhysicalStageConflict.Taa": "Built-in TAA conflicts with automatic Physical Stage path tracing. Disable TAA to restore Physical Stage.",
   "Mda.Text.Preview.PhysicalStageConflict.Msaa": "Hardware MSAA conflicts with automatic Physical Stage path tracing. Disable MSAA to restore Physical Stage.",
+  "Mda.Text.Preview.ReadFailed": "Could not load preview quality settings. Using defaults. Restart the editor once the settings file is readable.",
   "Mda.Text.Preview.PhysicalStageConflict.FixAction": "Fix Conflicts",
   "Mda.Text.Preview.PtShadingPhysicalWithStyledCharacters": "Physical Stage + Styled Characters",
   "Mda.Text.Preview.Help.Pt.ShadingPhysicalWithStyledCharacters.Title": "Physical Stage + Styled Characters",

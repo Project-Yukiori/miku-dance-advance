@@ -2419,6 +2419,7 @@
   "Mda.Text.Preview.PhysicalStageConflict.SpatialSupersampling": "启用「精细采样 (SSAA > 1×)」时无法自动切换为物理舞台路径追踪。将精细采样设为 1× 即可恢复物理舞台。",
   "Mda.Text.Preview.PhysicalStageConflict.Taa": "启用「内置 TAA」时无法自动切换为物理舞台路径追踪。关闭 TAA 即可恢复物理舞台。",
   "Mda.Text.Preview.PhysicalStageConflict.Msaa": "启用「硬件 MSAA」时无法自动切换为物理舞台路径追踪。关闭 MSAA 即可恢复物理舞台。",
+  "Mda.Text.Preview.ReadFailed": "未能读取预览画质设置，当前使用默认值。请在设置文件可读后重启编辑器重试。",
   "Mda.Text.Preview.PhysicalStageConflict.FixAction": "一键关闭冲突项",
   "Mda.Text.Preview.PtShadingPhysicalWithStyledCharacters": "物理舞台 + 风格化角色",
   "Mda.Text.Preview.Help.Pt.ShadingPhysicalWithStyledCharacters.Title": "物理舞台 + 风格化角色",

@@ -156,7 +156,12 @@ public sealed record EditorPreferences
         => LoadPreviewQuality(out _, path);
 
     public static ViewQualityOptions LoadPreviewQuality(out ViewOutputPresetMigrationInfo migration, string? path = null)
+        => LoadPreviewQuality(out migration, out _, path);
+
+    internal static ViewQualityOptions LoadPreviewQuality(out ViewOutputPresetMigrationInfo migration,
+        out bool readFailed, string? path = null)
     {
+        readFailed = false;
         migration = ViewOutputPresetMigrationInfo.None;
         try
         {
@@ -168,6 +173,7 @@ public sealed record EditorPreferences
         catch (Exception error) when (IsStorageFailure(error))
         {
             migration = ViewOutputPresetMigrationInfo.None;
+            readFailed = true;
             return DefaultPreviewQuality;
         }
     }

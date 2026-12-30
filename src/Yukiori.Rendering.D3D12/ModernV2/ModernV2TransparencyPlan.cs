@@ -44,6 +44,63 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
     internal int SampleCount { get; } = sampleCount;
     internal Tile[] Tiles { get; } = tiles;
 
+    private readonly record struct DrawCoverage(int MaterialIndex, Rect Bounds);
+    private DrawCoverage[]? drawCoverage;
+
+    // Each end is exclusive in the final coverage list, including repeated ends for
+    // known empty draws. Never retain the analyzer's reusable lists or end offsets.
+    internal ModernV2TransparencyPlan WithDrawCoverage(List<int> draws, List<PrimitiveCoverage> coverage, int[]? ends)
+    {
+        drawCoverage = null;
+        if (Tiles.Length < 2 || ends is null || draws.Count == 0 || ends.Length < draws.Count
+            || ends[draws.Count - 1] != coverage.Count)
+            return this;
+
+        var result = new DrawCoverage[draws.Count];
+        int start = 0;
+        for (int i = 0; i < draws.Count; i++)
+        {
+            int end = ends[i];
+            if (end < start || end > coverage.Count) return this;
+            Rect bounds = default;
+            for (int j = start; j < end; j++)
+            {
+                var rect = coverage[j].Rect;
+                if (rect.IsEmpty || coverage[j].Count <= 0) return this;
+                bounds = j == start ? rect : new Rect(
+                    Math.Min(bounds.Left, rect.Left), Math.Min(bounds.Top, rect.Top),
+                    Math.Max(bounds.Right, rect.Right), Math.Max(bounds.Bottom, rect.Bottom));
+                if (bounds == new Rect(0, 0, Width, Height)) break;
+            }
+            result[i] = new(draws[i], bounds);
+            start = end;
+        }
+        drawCoverage = result;
+        return this;
+    }
+
+    internal void RequireGatherProof(Func<int, Rect, bool> provesBounds, int workers = 1)
+    {
+        if (drawCoverage is not { } entries) return;
+        var viewport = new Rect(0, 0, Width, Height);
+        if (workers > 1)
+            Parallel.For(0, entries.Length, new ParallelOptions { MaxDegreeOfParallelism = workers }, Check);
+        else
+            for (int i = 0; i < entries.Length; i++) Check(i);
+
+        void Check(int i)
+        {
+            var draw = entries[i];
+            if (draw.Bounds != viewport && !provesBounds(draw.MaterialIndex, draw.Bounds))
+                entries[i] = new(draw.MaterialIndex, viewport);
+        }
+    }
+
+    internal bool NeedsGather(int ordinal, int materialIndex, Rect tile)
+        => drawCoverage is null || (uint)ordinal >= (uint)drawCoverage.Length
+            || drawCoverage[ordinal].MaterialIndex != materialIndex
+            || !drawCoverage[ordinal].Bounds.Intersect(tile).IsEmpty;
+
     internal static Bounds Project(OriginalVisibilityBounds bounds, Matrix4x4 projection, int width, int height)
     {
         var (min, max) = bounds;
@@ -122,9 +179,11 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         // dot contraction, and rounding of the norms. Each factor is >= 1.
         // Cap the product at 2^32 so even flushed inputs, amplified through
         // the remaining stages, are below the absolute floor of this bound.
-        return end == scene.VertexCount && scale <= 4294967296d
-            ? scale / 65536d : double.PositiveInfinity;
+        return end == scene.VertexCount ? ClipErrorFromScale(scale) : double.PositiveInfinity;
     }
+
+    internal static double ClipErrorFromScale(double scale)
+        => scale <= 4294967296d ? scale / 65536d : double.PositiveInfinity;
 
     // A clipped triangle is a convex combination in homogeneous space. Only
     // reject a common outside plane, never a collection of unrelated outcodes.
@@ -155,76 +214,197 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
     }
 
 
+    // The caller overwrites the active prefix. Never copy stale entries
+    // or shrink when visibility changes by one primitive between frames.
+    internal static void EnsureScratch<T>(ref T[] buffer, int count)
+    {
+        if (count <= buffer.Length) return;
+        uint bucket = BitOperations.RoundUpToPowerOf2((uint)count);
+        buffer = new T[(int)Math.Min(bucket, (uint)Array.MaxLength)];
+    }
+
     private readonly record struct FullRun(int Start, int Length);
 
     // Only batch positive unit contributions. Other inputs retain the scalar arithmetic,
     // including its overflow behavior. Each run needs at least two entries.
-    private static int FindFullRuns(Rect viewport, int samples, List<PrimitiveCoverage> coverage, ref FullRun[]? runs)
+    private static int FindFullRuns(Rect viewport, int samples, List<PrimitiveCoverage> coverage, ref FullRun[]? runs,
+        out int directCost, out bool canIndex)
     {
-        if (samples <= 0 || viewport.Width <= 0 || viewport.Height <= 0 ||
+        directCost = coverage.Count;
+        canIndex = false;
+        if (coverage.Count < 2 || samples <= 0 || viewport.Width <= 0 || viewport.Height <= 0 ||
             viewport.Area > long.MaxValue / 4 / samples)
             return 0;
 
         int count = 0;
+        bool contained = true;
         for (int i = 0; i < coverage.Count;)
         {
             var first = coverage[i++];
             if (first.Count != 1) return 0;
-            if (first.Rect != viewport) continue;
+            if (first.Rect != viewport)
+            {
+                // Reuse this pass. Only positive, contained rectangles allow skipping
+                // nonintersecting items without changing the original arithmetic.
+                var r = first.Rect;
+                contained &= r.Left >= 0 && r.Top >= 0 && r.Right <= viewport.Right && r.Bottom <= viewport.Bottom
+                    && r.Left < r.Right && r.Top < r.Bottom;
+                continue;
+            }
             int start = i - 1;
             while (i < coverage.Count && coverage[i].Rect == viewport && coverage[i].Count == 1)
                 i++;
             if (i - start < 2) continue;
             runs ??= ArrayPool<FullRun>.Shared.Rent(coverage.Count / 2);
             runs[count++] = new(start, i - start);
+            directCost -= i - start - 1;
         }
+        canIndex = contained;
         return count;
     }
 
+    // A depth-first traversal needs only one region at a given depth at a time.
+    // Store partial overlaps from the front and fully covering source indices
+    // from the back. A primitive can occupy at most one slot, regardless of area.
+    private readonly record struct Entry(int Source, int FullBefore);
+
+    private static int Partition(Rect region, List<PrimitiveCoverage> coverage, Entry[] entries, out int full)
+    {
+        int partial = 0;
+        full = 0;
+        for (int i = 0; i < coverage.Count; i++)
+        {
+            var overlap = region.Intersect(coverage[i].Rect);
+            if (overlap == region)
+            {
+                full++;
+                entries[^full] = new(i, 0);
+            }
+            else if (!overlap.IsEmpty)
+                entries[partial++] = new(i, full);
+        }
+        return partial;
+    }
+
+    private static int Scan(Entry[] entries, int partial, int full, List<PrimitiveCoverage> coverage,
+        Rect tile, int samples, long capacity, ref long fragments)
+    {
+        // All full hits cost the same, including those separated by empty gaps.
+        // Between adjacent partial hits recover the first excess by its original
+        // ordinal. The final gap includes every trailing full hit.
+        long unit = tile.Area * samples;
+        int counted = 0;
+        for (int i = 0; ; i++)
+        {
+            int before = i == partial ? full : entries[i].FullBefore;
+            if (before > counted)
+            {
+                long fit = (capacity - fragments) / unit;
+                if (before - counted > fit)
+                {
+                    fragments += (fit + 1) * unit;
+                    return entries[^(counted + (int)fit + 1)].Source + 1;
+                }
+                fragments += (before - counted) * unit;
+                counted = before;
+            }
+            if (i == partial) return coverage.Count;
+            int source = entries[i].Source;
+            fragments += tile.Intersect(coverage[source].Rect).Area * samples;
+            if (fragments > capacity) return source + 1;
+        }
+    }
+
     internal static ModernV2TransparencyPlan Create(int width, int height, int samples, List<PrimitiveCoverage> coverage, List<Tile> scratch,
-        D3D12RecordingDiagnostics? diagnostics = null)
+        D3D12RecordingDiagnostics? diagnostics = null, ModernV2MortonCoverage.Frame? spatial = null)
     {
         scratch.Clear();
         var viewport = new Rect(0, 0, width, height);
+        Entry[]? index = null;
+        long scalarTests = 0;
+        int deepestLeaf = 0, regionDepth = -1, partial = 0, full = 0;
+        // Cap even the rounded pool bucket at one fragment buffer's worth of CPU storage.
+        bool considerIndex, useMorton = false;
+        int directCost, rejectedRegions = 0;
         FullRun[]? runs = null;
         try
         {
-            int count = FindFullRuns(viewport, samples, coverage, ref runs);
-            Split(viewport, runs.AsSpan(0, count));
+            int count = FindFullRuns(viewport, samples, coverage, ref runs, out directCost, out considerIndex);
+            considerIndex &= coverage.Count <= MaximumBufferBytes / (2 * sizeof(int));
+            Split(viewport, runs.AsSpan(0, count), 0, false);
         }
         finally
         {
+            if (index is not null) ArrayPool<Entry>.Shared.Return(index);
             if (runs is not null) ArrayPool<FullRun>.Shared.Return(runs);
         }
         if (diagnostics is not null) diagnostics.Tiles += scratch.Count;
         return new(width, height, samples, scratch.ToArray());
 
-        void Split(Rect rect, ReadOnlySpan<FullRun> fullRuns)
+        void Split(Rect rect, ReadOnlySpan<FullRun> fullRuns, int depth, bool filtered)
         {
             long maxFragments = 0;
             // A rasterized triangle contributes at most one fragment to each covered pixel/sample.
             long capacity = (MaximumBufferBytes - 4L - 4L * samples * rect.Area) / NodeBytes;
             int visited = 0;
-            var pending = capacity < 0 ? default : fullRuns;
-            while (true)
+            // After sustained subdivision, balance scans over regions and over
+            // their descendants by bisecting the observed depth (roughly sqrt
+            // as many regions as leaves). Do not index cheap full-run plans.
+            const int minimumLeaves = 32;
+            if (considerIndex && scratch.Count >= minimumLeaves && scalarTests >= 2L * coverage.Count)
             {
-                int end = pending.IsEmpty ? coverage.Count : pending[0].Start;
-                while (visited < end)
+                considerIndex = false;
+                // The next visit may have ascended several levels. Estimate
+                // the whole tree from completed leaves, not that shallower node.
+                regionDepth = (deepestLeaf + 1) / 2;
+                // Refit only on sustained work with enough subdivision to
+                // amortize the sqrt(N) source groups. No state crosses plans.
+                useMorton = spatial is not null && (1L << Math.Min(31, 2 * deepestLeaf)) >= coverage.Count
+                    && spatial.TryRefit(coverage, width, height, samples);
+            }
+            // Index the current subtree immediately, even partway through a region.
+            if (!useMorton && (depth == regionDepth || (index is null && regionDepth >= 0 && depth > regionDepth)))
+            {
+                index ??= ArrayPool<Entry>.Shared.Rent(coverage.Count);
+                partial = Partition(rect, coverage, index, out full);
+                // Compare with run-compressed scans, not logical visits. Allow
+                // one outlying region before abandoning the index for this plan.
+                filtered = partial <= directCost / 2;
+                rejectedRegions = filtered ? 0 : rejectedRegions + 1;
+                if (rejectedRegions == 2) regionDepth = -1;
+            }
+            if (useMorton && capacity >= 0)
+            {
+                visited = spatial!.Sum(rect, samples, capacity, out maxFragments);
+                if (spatial.Ineffective) useMorton = false;
+            }
+            else if (filtered && capacity >= 0)
+                visited = Scan(index!, partial, full, coverage, rect, samples, capacity, ref maxFragments);
+            else
+            {
+                var pending = capacity < 0 ? default : fullRuns;
+                while (true)
                 {
-                    var primitive = coverage[visited++];
-                    maxFragments += rect.Intersect(primitive.Rect).Area * primitive.Count * samples;
-                    if (maxFragments > capacity) break;
-                }
-                if (maxFragments > capacity || pending.IsEmpty) break;
+                    int end = pending.IsEmpty ? coverage.Count : pending[0].Start;
+                    int first = visited;
+                    while (visited < end)
+                    {
+                        var primitive = coverage[visited++];
+                        maxFragments += rect.Intersect(primitive.Rect).Area * primitive.Count * samples;
+                        if (maxFragments > capacity) break;
+                    }
+                    scalarTests += visited - first;
+                    if (maxFragments > capacity || pending.IsEmpty) break;
 
-                // Each item covers this entire tile. Include the first excess visit, even
-                // when the preceding item exactly filled the budget.
-                long contribution = rect.Area * samples;
-                int take = (int)Math.Min(pending[0].Length, (capacity - maxFragments) / contribution + 1);
-                visited += take;
-                maxFragments += take * contribution;
-                if (maxFragments > capacity) break;
-                pending = pending[1..];
+                    // Each item covers this entire tile. Include the first excess visit, even
+                    // when the preceding item exactly filled the budget.
+                    long contribution = rect.Area * samples;
+                    int take = (int)Math.Min(pending[0].Length, (capacity - maxFragments) / contribution + 1);
+                    visited += take;
+                    maxFragments += take * contribution;
+                    if (maxFragments > capacity) break;
+                    pending = pending[1..];
+                }
             }
             if (diagnostics is not null)
             {
@@ -235,20 +415,21 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
                 return;
             if (maxFragments <= capacity)
             {
+                deepestLeaf = Math.Max(deepestLeaf, depth);
                 scratch.Add(new(rect, checked((int)maxFragments)));
                 return;
             }
             if (rect.Width >= rect.Height && rect.Width > 1)
             {
                 int mid = rect.Left + rect.Width / 2;
-                Split(rect with { Right = mid }, fullRuns);
-                Split(rect with { Left = mid }, fullRuns);
+                Split(rect with { Right = mid }, fullRuns, depth + 1, filtered);
+                Split(rect with { Left = mid }, fullRuns, depth + 1, filtered);
             }
             else if (rect.Height > 1)
             {
                 int mid = rect.Top + rect.Height / 2;
-                Split(rect with { Bottom = mid }, fullRuns);
-                Split(rect with { Top = mid }, fullRuns);
+                Split(rect with { Bottom = mid }, fullRuns, depth + 1, filtered);
+                Split(rect with { Top = mid }, fullRuns, depth + 1, filtered);
             }
             else
             {

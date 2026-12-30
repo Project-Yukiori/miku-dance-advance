@@ -30,6 +30,12 @@ public sealed class SceneVertexRevision
     internal static SceneVertexRevision For(object storage, int vertexCount)
     {
         if (revisions.TryGetValue(storage, out var revision)) return revision;
+        return RegisterRoot(storage, vertexCount);
+    }
+
+    // Keep the capturing factory off the cache-hit path.
+    private static SceneVertexRevision RegisterRoot(object storage, int vertexCount)
+    {
         return revisions.GetValue(storage, _ => CreateRoot(vertexCount));
     }
 

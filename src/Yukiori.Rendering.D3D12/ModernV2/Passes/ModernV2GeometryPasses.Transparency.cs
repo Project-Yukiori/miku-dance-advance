@@ -18,7 +18,7 @@ internal sealed partial class ModernV2GeometryPasses
     private enum TranslucentPassMode { Sorted, Gather, StencilOnly }
 
     private readonly record struct OitDraw(
-        SceneMaterial Material, ulong Constants, uint PrimitiveOrder,
+        SceneMaterial Material, ulong Constants, uint PrimitiveOrder, int MaterialIndex, bool HasPlugin,
         ID3D12PipelineState Gather, ID3D12PipelineState? Stencil, int StencilRef);
 
     private readonly List<OitDraw> oitDrawScratch = [];
@@ -57,7 +57,8 @@ internal sealed partial class ModernV2GeometryPasses
             int stencilRef = ModernV2StencilBits.HairMaskBit | (material.CharacterStencilId << ModernV2StencilBits.CharacterStencilIdShift);
             var draw = BuildDrawConstants(frame, material, options, prevWorld, prepared.AdditionalUvBufferSrv);
             // Use the original IB here: SV_PrimitiveID already indexes the material-local Mikk records.
-            oitDrawScratch.Add(new(material.Material, context.UploadConstants(draw), order, gather, stencil, stencilRef));
+            oitDrawScratch.Add(new(material.Material, context.UploadConstants(draw), order, i,
+                material.PluginSurfaceShader is not null, gather, stencil, stencilRef));
             order = checked(order + (uint)(material.Material.IndexCount / 3));
         }
 
@@ -106,8 +107,12 @@ internal sealed partial class ModernV2GeometryPasses
             commands.RSSetScissorRect(new RawRect(tile.Rect.Left, tile.Rect.Top, tile.Rect.Right, tile.Rect.Bottom));
             commands.OMSetRenderTargets(rtvs, depth);
             ID3D12PipelineState? current = null;
-            foreach (var draw in oitDrawScratch)
+            for (int i = 0; i < oitDrawScratch.Count; i++)
             {
+                var draw = oitDrawScratch[i];
+                // Skip only the gather command. Constants, primitive order and the
+                // independent discard-aware stencil pass still include every draw.
+                if (!draw.HasPlugin && !plan.NeedsGather(i, draw.MaterialIndex, tile.Rect)) continue;
                 if (!ReferenceEquals(current, draw.Gather))
                 {
                     current = draw.Gather;

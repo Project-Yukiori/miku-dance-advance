@@ -218,25 +218,39 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
 
     // Only batch positive unit contributions. Other inputs retain the scalar arithmetic,
     // including its overflow behavior. Each run needs at least two entries.
-    private static int FindFullRuns(Rect viewport, int samples, List<PrimitiveCoverage> coverage, ref FullRun[]? runs)
+    private static int FindFullRuns(Rect viewport, int samples, List<PrimitiveCoverage> coverage, ref FullRun[]? runs,
+        out int directCost, out bool canIndex)
     {
-        if (samples <= 0 || viewport.Width <= 0 || viewport.Height <= 0 ||
+        directCost = coverage.Count;
+        canIndex = false;
+        if (coverage.Count < 2 || samples <= 0 || viewport.Width <= 0 || viewport.Height <= 0 ||
             viewport.Area > long.MaxValue / 4 / samples)
             return 0;
 
         int count = 0;
+        bool contained = true;
         for (int i = 0; i < coverage.Count;)
         {
             var first = coverage[i++];
             if (first.Count != 1) return 0;
-            if (first.Rect != viewport) continue;
+            if (first.Rect != viewport)
+            {
+                // Reuse this pass. Only positive, contained rectangles allow skipping
+                // nonintersecting items without changing the original arithmetic.
+                var r = first.Rect;
+                contained &= r.Left >= 0 && r.Top >= 0 && r.Right <= viewport.Right && r.Bottom <= viewport.Bottom
+                    && r.Left < r.Right && r.Top < r.Bottom;
+                continue;
+            }
             int start = i - 1;
             while (i < coverage.Count && coverage[i].Rect == viewport && coverage[i].Count == 1)
                 i++;
             if (i - start < 2) continue;
             runs ??= ArrayPool<FullRun>.Shared.Rent(coverage.Count / 2);
             runs[count++] = new(start, i - start);
+            directCost -= i - start - 1;
         }
+        canIndex = contained;
         return count;
     }
 
@@ -293,7 +307,7 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
     }
 
     internal static ModernV2TransparencyPlan Create(int width, int height, int samples, List<PrimitiveCoverage> coverage, List<Tile> scratch,
-        D3D12RecordingDiagnostics? diagnostics = null)
+        D3D12RecordingDiagnostics? diagnostics = null, ModernV2MortonCoverage.Frame? spatial = null)
     {
         scratch.Clear();
         var viewport = new Rect(0, 0, width, height);
@@ -301,11 +315,13 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         long scalarTests = 0;
         int deepestLeaf = 0, regionDepth = -1, partial = 0, full = 0;
         // Cap even the rounded pool bucket at one fragment buffer's worth of CPU storage.
-        bool considerIndex = coverage.Count <= MaximumBufferBytes / (2 * sizeof(int));
+        bool considerIndex, useMorton = false;
+        int directCost, rejectedRegions = 0;
         FullRun[]? runs = null;
         try
         {
-            int count = FindFullRuns(viewport, samples, coverage, ref runs);
+            int count = FindFullRuns(viewport, samples, coverage, ref runs, out directCost, out considerIndex);
+            considerIndex &= coverage.Count <= MaximumBufferBytes / (2 * sizeof(int));
             Split(viewport, runs.AsSpan(0, count), 0, false);
         }
         finally
@@ -315,16 +331,6 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         }
         if (diagnostics is not null) diagnostics.Tiles += scratch.Count;
         return new(width, height, samples, scratch.ToArray());
-
-        bool CanIndex()
-        {
-            if (samples <= 0 || width <= 0 || height <= 0 || viewport.Area > long.MaxValue / 4 / samples)
-                return false;
-            foreach (var item in coverage)
-                if (item.Count != 1 || item.Rect.IsEmpty || item.Rect != viewport.Intersect(item.Rect))
-                    return false;
-            return true;
-        }
 
         void Split(Rect rect, ReadOnlySpan<FullRun> fullRuns, int depth, bool filtered)
         {
@@ -341,17 +347,29 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
                 considerIndex = false;
                 // The next visit may have ascended several levels. Estimate
                 // the whole tree from completed leaves, not that shallower node.
-                if (CanIndex()) regionDepth = (deepestLeaf + 1) / 2;
+                regionDepth = (deepestLeaf + 1) / 2;
+                // Refit only on sustained work with enough subdivision to
+                // amortize the sqrt(N) source groups. No state crosses plans.
+                useMorton = spatial is not null && (1L << Math.Min(31, 2 * deepestLeaf)) >= coverage.Count
+                    && spatial.TryRefit(coverage, width, height, samples);
             }
             // Index the current subtree immediately, even partway through a region.
-            if (depth == regionDepth || (index is null && regionDepth >= 0 && depth > regionDepth))
+            if (!useMorton && (depth == regionDepth || (index is null && regionDepth >= 0 && depth > regionDepth)))
             {
                 index ??= ArrayPool<Entry>.Shared.Rent(coverage.Count);
                 partial = Partition(rect, coverage, index, out full);
-                // Avoid indirect lookups if most primitives still need testing.
-                filtered = partial <= coverage.Count / 2;
+                // Compare with run-compressed scans, not logical visits. Allow
+                // one outlying region before abandoning the index for this plan.
+                filtered = partial <= directCost / 2;
+                rejectedRegions = filtered ? 0 : rejectedRegions + 1;
+                if (rejectedRegions == 2) regionDepth = -1;
             }
-            if (filtered && capacity >= 0)
+            if (useMorton && capacity >= 0)
+            {
+                visited = spatial!.Sum(rect, samples, capacity, out maxFragments);
+                if (spatial.Ineffective) useMorton = false;
+            }
+            else if (filtered && capacity >= 0)
                 visited = Scan(index!, partial, full, coverage, rect, samples, capacity, ref maxFragments);
             else
             {

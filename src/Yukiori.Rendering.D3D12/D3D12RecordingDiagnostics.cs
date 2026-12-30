@@ -24,6 +24,8 @@ internal sealed class D3D12RecordingDiagnostics
     internal readonly Stage Plan = new(), SceneSort = new(), DepthSort = new();
     internal long GeometryBytes, BoundsIndices, ProjectedTriangles, Coverage, TileVisits, CoverageTests;
     internal long Tiles, GatherDraws, StencilDraws, ResolveDraws, SortedDraws, DepthDraws;
+    // First failing corner per full triangle on the local proof path.
+    internal long InitialFull, SelectedFull, LocalFull, SdefRejected, QdefRejected, WeightRejected, RangeRejected, ScaleRejected;
     internal bool DepthRequested;
 
     internal sealed class Stage
@@ -63,7 +65,7 @@ internal sealed class D3D12RecordingDiagnostics
             new("render.cpu.editor-depth", Ticks(frame.EditorVisibilityCpuMilliseconds), frame.EditorVisibilityAllocatedBytes,
                 FormattableString.Invariant($"calls={(DepthRequested ? 1 : 0)};draws={DepthDraws}")),
             Plan.Sample("render.cpu.transparent-plan",
-                FormattableString.Invariant($"boundsIndices={BoundsIndices};projectedTriangles={ProjectedTriangles};coverage={Coverage};tileVisits={TileVisits};coverageTests={CoverageTests};tiles={Tiles}")),
+                FormattableString.Invariant($"boundsIndices={BoundsIndices};projectedTriangles={ProjectedTriangles};coverage={Coverage};tileVisits={TileVisits};coverageTests={CoverageTests};tiles={Tiles};initialFull={InitialFull};selectedFull={SelectedFull};localFull={LocalFull};sdefRejected={SdefRejected};qdefRejected={QdefRejected};weightRejected={WeightRejected};rangeRejected={RangeRejected};scaleRejected={ScaleRejected}")),
             SceneSort.Sample("render.cpu.transparent-sort", FormattableString.Invariant($"triangles={SceneSort.Triangles}")),
             DepthSort.Sample("render.cpu.editor-depth-sort", FormattableString.Invariant($"triangles={DepthSort.Triangles}")),
             new("render.gc-pause", pauseTicks, -1, "scope=process;gpuExecution=unknown")

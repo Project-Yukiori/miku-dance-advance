@@ -39,7 +39,18 @@ public sealed record CharacterSample
 public sealed class CharacterAnimator
 {
     private const int SkinningBlockSize = 4096;
-    private const int ParallelSkinningThreshold = 32768;
+    // Synchronous actor batches already partition the available workers.
+    [ThreadStatic] private static bool inActorJob;
+
+    internal static void RunActorJob(Action<int> work, int index)
+    {
+        bool previous = inActorJob;
+        inActorJob = true;
+        try { work(index); }
+        finally { inActorJob = previous; }
+    }
+
+    internal const int ParallelSkinningThreshold = 32768;
     private const long MaximumParallelQdefWorkspaceBytes = 4L * 1024 * 1024;
     private const string ParallelSkinningDegree = "Yukiori.Animation.ParallelSkinning.Degree";
     private readonly CharacterRig rig;
@@ -467,7 +478,7 @@ public sealed class CharacterAnimator
 
     private int SkinningDegree(int vertexCount)
     {
-        if (vertexCount < ParallelSkinningThreshold) return 1;
+        if (inActorJob || vertexCount < ParallelSkinningThreshold) return 1;
         int maximum = Math.Min(16, Math.Max(1, Environment.ProcessorCount));
         if (skinningDegreeOverride is { } degree) return Math.Clamp(degree, 1, maximum);
         object? value = AppContext.GetData(ParallelSkinningDegree);

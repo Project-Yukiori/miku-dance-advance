@@ -104,16 +104,19 @@ public sealed partial class SceneAnimationSession
         }
         var plan = clock!.Value;
         var ticks = plan.Boundaries(frame, elapsed, stackalloc RealtimeBoundary[plan.Steps + 1]);
+        int degree = IndependentDegree(source, token);
         foreach (var tick in ticks)
         {
-            foreach (int index in topology.TopologicalOrder)
+            RunAttachedJobs(topology, degree, EvaluateActor);
+
+            void EvaluateActor(int index)
             {
                 token.ThrowIfCancellationRequested();
                 var entry = source[index];
-                if (entry.Controller is not { } controller) continue;
+                if (entry.Controller is not { } controller) return;
                 var motion = entry.Motion!;
                 bool suppliesParent = topology.ParentObjectIds.Contains(entry.Object.Id);
-                if (!tick.Display && entry.Backend is null && !controller.SoftBodiesEnabled && !suppliesParent) continue;
+                if (!tick.Display && entry.Backend is null && !controller.SoftBodiesEnabled && !suppliesParent) return;
                 try
                 {
                     var parents = BuildBoundaryOutsideParents(source, entry, topology.BindingsByIndex[index],
@@ -400,8 +403,11 @@ public sealed partial class SceneAnimationSession
 
     private bool CanCompletePreviewLeavesInParallel(CancellationToken token, Entry[] source)
     {
-        if (token.CanBeCanceled || previewLeaves.PendingCount < 2
-            || !AppContext.TryGetSwitch(ParallelPreviewSwitch, out bool enabled) || !enabled) return false;
+        if (token.CanBeCanceled || previewLeaves.PendingCount < 2 || Environment.ProcessorCount < 2
+            || PoseEvaluationEventSource.Log.IsEnabled()) return false;
+        bool configured = AppContext.TryGetSwitch(ParallelPreviewSwitch, out bool enabled);
+        if (configured && !enabled) return false;
+        long vertices = 0;
         var controllers = new HashSet<CharacterAnimationController>();
         var models = new HashSet<PmxModel>();
         foreach (var (id, _) in previewLeaves.Pending)
@@ -410,43 +416,39 @@ public sealed partial class SceneAnimationSession
             if (entry.Controller is not { } controller || entry.Motion is not { } motion
                 || controller.HasDeferredRigidPose || !controllers.Add(controller)) return false;
             if (models.Add(motion.Model) && !StandardPreviewModel(motion.Model)) return false;
+            if (!configured)
+            {
+                if (!StandardList(motion.Model.Vertices)) return false;
+                vertices += motion.Model.Vertices.Count;
+            }
         }
-        return true;
+        return configured || vertices >= 2L * CharacterAnimator.ParallelSkinningThreshold;
     }
 
     private void CompletePreviewLeavesParallel(Entry[] next)
     {
         var work = previewLeaves.Pending.Select(item => (Index: Index(item.Key), Id: item.Key, Frame: item.Value)).ToArray();
         var poses = new (OriginalStyleScene Surface, OriginalOutlineData Outline)?[work.Length];
-        var errors = new ExceptionDispatchInfo?[work.Length];
         int maximum = Math.Min(16, Math.Max(1, Environment.ProcessorCount));
         int degree = AppContext.GetData(ParallelPreviewDegree) is int requested ? Math.Clamp(requested, 1, maximum) : maximum;
-        Parallel.For(0, work.Length, new ParallelOptions { MaxDegreeOfParallelism = degree, TaskScheduler = TaskScheduler.Default }, i =>
+        RunBoundaryWorkers(work.Length, degree, i =>
         {
-            try
-            {
-                var item = work[i]; var entry = next[item.Index]; var motion = entry.Motion!;
-                PreviewLeafObserverForTesting?.Invoke(item.Id);
-                bool retained;
-                using (PoseEvaluationMetrics.Measure("preview.visual.retain", item.Id))
-                    retained = entry.Controller!.TryRetainCompleteRigidPlaybackPose(item.Frame, motion.IkEnabled, motion.MorphsEnabled);
-                if (!retained)
-                    using (PoseEvaluationMetrics.Measure("preview.visual.sample", item.Id))
-                        poses[i] = entry.Controller.SampleAt(item.Frame, motion.IkEnabled, motion.MorphsEnabled);
-            }
-            catch (Exception error) { errors[i] = ExceptionDispatchInfo.Capture(error); }
-        });
-        // Join every worker before inspecting failures, then preserve the original enumeration
-        // order, including failures from the per-entry frame/material merge.
-        for (int i = 0; i < work.Length; i++)
+            var item = work[i]; var entry = next[item.Index]; var motion = entry.Motion!;
+            PreviewLeafObserverForTesting?.Invoke(item.Id);
+            bool retained;
+            using (PoseEvaluationMetrics.Measure("preview.visual.retain", item.Id))
+                retained = entry.Controller!.TryRetainCompleteRigidPlaybackPose(item.Frame, motion.IkEnabled, motion.MorphsEnabled);
+            if (!retained)
+                using (PoseEvaluationMetrics.Measure("preview.visual.sample", item.Id))
+                    poses[i] = entry.Controller.SampleAt(item.Frame, motion.IkEnabled, motion.MorphsEnabled);
+        }, i =>
         {
-            errors[i]?.Throw();
             if (poses[i] is { } pose)
             {
                 int index = work[i].Index; var entry = next[index];
                 next[index] = entry with { LocalFrame = SharedLocalFrame(entry, pose) };
             }
-        }
+        });
     }
 
     private void CompletePreviewLeaves(CancellationToken token = default)

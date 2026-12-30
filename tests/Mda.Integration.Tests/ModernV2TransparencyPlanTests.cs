@@ -65,7 +65,7 @@ public sealed class ModernV2TransparencyPlanTests
     [Theory]
     [InlineData(1)]
     [InlineData(4)]
-    public void DeferredBudgetRetainsTheVisibleTriangleAndSparseMorphUncertainty(int samples)
+    public void DeferredBudgetBoundsSparseBdefAndRetainsUncertainCrossings(int samples)
     {
         var analyzer = new ModernV2SceneAnalyzer(null!, null!);
         Vector3[] points = [new(3, 0, -1), new(4, 1, 1), new(4, -1, 1),
@@ -92,10 +92,94 @@ public sealed class ModernV2TransparencyPlanTests
         // Projected width 160 and height 90 plus the existing 2/3-pixel margins.
         Assert.Equal(165 * 95 * samples, tile.MaxFragments);
         Assert.Equal(bounded.Tiles, Plan(SceneSkinKind.Bdef2).Tiles);
-        var fallback = Plan(SceneSkinKind.Bdef2, new(6, [0], [Vector3.UnitY], [Vector2.Zero]));
-        Assert.True(fallback.Tiles.Length > 1);
-        Assert.Equal(2 * 1280 * 720 * samples + tile.MaxFragments, fallback.Tiles.Sum(t => t.MaxFragments));
+        foreach (var kind in new[] { SceneSkinKind.Bdef1, SceneSkinKind.Bdef2, SceneSkinKind.Bdef4 })
+        {
+            // The same listed corner may move, change only UVs, or cross to
+            // the opposite side. Re-evaluate the current pose on every call.
+            foreach (var delta in new[] { Vector3.UnitY, Vector3.Zero })
+                Assert.Equal(bounded.Tiles, Plan(kind, new(6, [0], [delta], [Vector2.One])).Tiles);
+
+            foreach (var delta in new[] { new Vector3(-7, 0, 0), new Vector3(1e10f, 0, 0) })
+            {
+                var fallback = Plan(kind, new(6, [0], [delta], [Vector2.Zero]));
+                Assert.True(fallback.Tiles.Length > 1);
+                Assert.Equal(2 * 1280 * 720 * samples + tile.MaxFragments, fallback.Tiles.Sum(t => t.MaxFragments));
+            }
+        }
         Assert.Equal(bounded.Tiles, Plan(SceneSkinKind.Bdef1).Tiles);
+    }
+
+    [Theory]
+    [InlineData(SceneSkinKind.Sdef)]
+    [InlineData(SceneSkinKind.Qdef)]
+    [InlineData(SceneSkinKind.Bdef1)]
+    public void UnsupportedCornerRetainsBothFullProjections(SceneSkinKind kind)
+    {
+        Vector3[] points = [new(3, 0, -1), new(4, 1, 1), new(4, -1, 1)];
+        var vertices = points.Select(p => new SceneVertex(p, Vector3.UnitZ, Vector2.Zero)).ToArray();
+        var mesh = new SceneSnapshot(vertices, [0, 1, 2, 0, 1, 2],
+            [new SceneMaterial("a", 0, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f),
+             new SceneMaterial("b", 3, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f)]);
+        var single = new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX);
+        var first = new SceneSkinBinding(kind, 0, 0, -1, -1, new(.5f, .5f, 0, 0));
+        var model = new SceneSkinningModel(vertices, [first, single, single],
+            kind == SceneSkinKind.Sdef ? new SceneSdefBinding[3] : [], 1);
+        var pose = new SceneDeformation(model, [Matrix4x4.Identity], model.HasSdef ? [Quaternion.Identity] : [],
+            model.HasQdef ? [Quaternion.Identity] : [], model.HasQdef ? [default] : [],
+            new SceneMorphDeltas(3, [0], [Vector3.Zero], [Vector2.One]), () => throw new InvalidOperationException());
+        var projection = Matrix4x4.Identity;
+        projection.M34 = 1;
+        projection.M44 = 0;
+        var diagnostics = D3D12RecordingDiagnostics.Create(true)!;
+        var analyzer = new ModernV2SceneAnalyzer(null!, null!);
+        var plan = analyzer.PlanTransparency(mesh.WithDeferredDeformation(pose), [0, 1], projection, 1024, 768, 1, diagnostics)!;
+        Assert.Equal(2, diagnostics.InitialFull);
+        Assert.Equal(2, diagnostics.SelectedFull);
+        Assert.Equal(2, diagnostics.LocalFull);
+        Assert.Equal(kind == SceneSkinKind.Sdef ? 2 : 0, diagnostics.SdefRejected);
+        Assert.Equal(kind == SceneSkinKind.Qdef ? 2 : 0, diagnostics.QdefRejected);
+        Assert.Equal(kind == SceneSkinKind.Bdef1 ? 2 : 0, diagnostics.WeightRejected);
+        Assert.Equal(2 * 1024 * 768, plan.Tiles.Sum(t => t.MaxFragments));
+    }
+
+    [Fact]
+    public void SparseCornerCanExcludeAWholeDrawButNotItsVisibleNeighbor()
+    {
+        Vector3[] points = [new(3, 0, -1), new(4, 1, 1), new(4, -1, 1),
+            new(-1, -1, 1), new(1, -1, 1), new(0, 1, 1)];
+        var vertices = points.Select(p => new SceneVertex(p, Vector3.UnitZ, Vector2.Zero)).ToArray();
+        // Enough draws for the gather proof even after only two tiles remain.
+        const int copies = 1024;
+        var indices = Enumerable.Range(0, copies * 3).Select(i => (uint)(i % 3)).ToArray();
+        uint[] visible = [3, 4, 5, 3, 4, 5];
+        var materials = Enumerable.Range(0, copies).Select(i =>
+            new SceneMaterial("cross", i * 3, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f)).ToList();
+        materials.Add(new SceneMaterial("visible", indices.Length, visible.Length, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f));
+        var mesh = new SceneSnapshot(vertices, [.. indices, .. visible], materials.ToArray());
+        var binding = new SceneSkinBinding(SceneSkinKind.Bdef4, 0, 1, 2, 3, new Vector4(.25f));
+        var model = new SceneSkinningModel(vertices, Enumerable.Repeat(binding, vertices.Length).ToArray(), [], 4);
+        var pose = new SceneDeformation(model, Enumerable.Repeat(Matrix4x4.Identity, 4).ToArray(), [], [], [],
+            new SceneMorphDeltas(6, [0, 2, 5], [Vector3.UnitY, Vector3.Zero, Vector3.Zero], new Vector2[3]),
+            () => throw new InvalidOperationException());
+        var projection = Matrix4x4.Identity;
+        projection.M34 = 1;
+        projection.M44 = 0;
+        var analyzer = new ModernV2SceneAnalyzer(null!, null!);
+        var diagnostics = D3D12RecordingDiagnostics.Create(true)!;
+        var draws = Enumerable.Range(0, materials.Count).ToList();
+        var plan = analyzer.PlanTransparency(mesh.WithDeferredDeformation(pose), draws, projection, 1024, 768, 1, diagnostics)!;
+        Assert.Equal(copies + 2, diagnostics.InitialFull);
+        Assert.Equal(2, diagnostics.SelectedFull);
+        Assert.Equal(2, diagnostics.Coverage);
+        Assert.Equal(2, plan.Tiles.Length);
+        Assert.Equal(2 * 1024 * 768, plan.Tiles.Sum(t => t.MaxFragments));
+        foreach (var tile in plan.Tiles)
+        {
+            for (int i = 0; i < copies; i++)
+                Assert.False(plan.NeedsGather(i, i, tile.Rect));
+            Assert.True(plan.NeedsGather(copies, copies, tile.Rect));
+            Assert.True(plan.NeedsGather(0, copies, tile.Rect));
+        }
     }
 
     [Theory]

@@ -415,7 +415,7 @@ public sealed partial class SceneAnimationSession
             TaskScheduler = TaskScheduler.Default,
         }, index =>
         {
-            try { work(index); }
+            try { CharacterAnimator.RunActorJob(work, index); }
             catch (Exception error) { errors[index] = ExceptionDispatchInfo.Capture(error); }
         });
         // Later workers may finish first. Publish frames and rethrow failures in actor order.

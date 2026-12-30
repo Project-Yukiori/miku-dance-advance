@@ -1854,6 +1854,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
 
         var coverage = translucentCoverageScratch;
         int[]? ends = coverageEnds;
+        int selectedFull = full;
         bool provenBounds = false;
         // Only revisit scenes where full projections alone force a split.
         // Keep the original single-pixel overflow path and its exceptions.
@@ -1889,6 +1890,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 {
                     coverage = boundedCoverageScratch;
                     ends = boundedEnds;
+                    selectedFull = remainingFull;
                     provenBounds = true;
                 }
             }
@@ -1915,14 +1917,21 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                             if (allowSpatial) boundedHoles.Add((j - mat.StartIndex) / 3);
                             continue;
                         }
-                        if ((posed || !scene.HasDeferredDeformation) && rect.Width == width && rect.Height == height)
+                        if (rect.Width == width && rect.Height == height)
                         {
+                            if (diagnostics is not null) diagnostics.LocalFull++;
+                            if (!posed && scene.HasDeferredDeformation)
+                            {
+                                if (diagnostics is not null) diagnostics.RangeRejected++;
+                                boundedCoverageScratch.Add(new(rect, 1));
+                                continue;
+                            }
                             bool multi = false;
                             double scale = 1;
                             for (int k = 0; k < corners.Length; k++)
                             {
                                 if (posed)
-                                    scale = Math.Max(scale, VertexScale((int)indices[j + k], scene.DeformationRanges, ref multi));
+                                    scale = Math.Max(scale, VertexScale((int)indices[j + k], scene.DeformationRanges, ref multi, diagnostics));
                                 else
                                 {
                                     var p = Vector3.Abs(corners[k]);
@@ -1930,9 +1939,12 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                                 }
                                 if (!double.IsFinite(scale)) break;
                             }
-                            scale *= projectionNorm;
-                            if (scale <= 4294967296d &&
-                                ModernV2TransparencyPlan.BoundTriangle(corners, viewProjection, width, height, scale / 65536d).IsEmpty)
+                            double localError = ModernV2TransparencyPlan.ClipErrorFromScale(scale * projectionNorm);
+                            if (!double.IsFinite(localError))
+                            {
+                                if (diagnostics is not null && double.IsFinite(scale)) diagnostics.ScaleRejected++;
+                            }
+                            else if (ModernV2TransparencyPlan.BoundTriangle(corners, viewProjection, width, height, localError).IsEmpty)
                             {
                                 removed++;
                                 if (multi) multiRemoved++;
@@ -1956,11 +1968,17 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 if (removed > 0 && boundedCoverageScratch.Count > 0)
                 {
                     coverage = boundedCoverageScratch;
+                    selectedFull = ends is null ? multiRemoved : full - removed;
                     if (ends is not null) ends = boundedEnds;
                 }
             }
         }
-        if (diagnostics is not null) diagnostics.Coverage += coverage.Count;
+        if (diagnostics is not null)
+        {
+            diagnostics.Coverage += coverage.Count;
+            diagnostics.InitialFull += full;
+            diagnostics.SelectedFull += selectedFull;
+        }
         ModernV2TransparencyPlan plan;
         if (allowSpatial && ends is not null && coverage.Count >= ProjectionBlockSize)
         {
@@ -2097,16 +2115,19 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         }
     }
 
-    private static double VertexScale(int vertex, IReadOnlyList<SceneDeformationRange> ranges, ref bool multi)
+    private static double VertexScale(int vertex, IReadOnlyList<SceneDeformationRange> ranges, ref bool multi,
+        D3D12RecordingDiagnostics? diagnostics = null)
     {
         int r = FindDeformationRange(ranges, vertex);
-        if (r < 0) return double.PositiveInfinity;
+        if (r < 0)
+        {
+            if (diagnostics is not null) diagnostics.RangeRejected++;
+            return double.PositiveInfinity;
+        }
         var range = ranges[r];
         int index = vertex - range.Start;
         var deformation = range.Deformation;
         var binding = deformation.Model.Bindings[index];
-        if (deformation.Morphs is { } morphs && morphs.Indices.BinarySearch(index) >= 0)
-            return double.PositiveInfinity;
         int slots = binding.Kind switch
         {
             SceneSkinKind.Bdef1 when binding.Weights.X == 1 => 1,
@@ -2114,7 +2135,16 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             SceneSkinKind.Bdef4 => 4,
             _ => 0
         };
-        if (slots == 0) return double.PositiveInfinity;
+        if (slots == 0)
+        {
+            if (diagnostics is not null)
+            {
+                if (binding.Kind == SceneSkinKind.Sdef) diagnostics.SdefRejected++;
+                else if (binding.Kind == SceneSkinKind.Qdef) diagnostics.QdefRejected++;
+                else diagnostics.WeightRejected++;
+            }
+            return double.PositiveInfinity;
+        }
         multi |= slots > 1;
         double sum = 0, maxSkin = 1;
         for (int j = 0; j < 4; j++)
@@ -2123,16 +2153,37 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             if (w == 0) continue;
             int bone = j switch { 0 => binding.Bone0, 1 => binding.Bone1, 2 => binding.Bone2, _ => binding.Bone3 };
             if (j >= slots || !(w > 0 && w <= 1) || float.IsSubnormal(w) || (uint)bone >= (uint)deformation.SkinMatrices.Length)
+            {
+                if (diagnostics is not null) diagnostics.WeightRejected++;
                 return double.PositiveInfinity;
+            }
             sum += w;
             maxSkin = Math.Max(maxSkin, ModernV2TransparencyPlan.Norm(deformation.SkinMatrices[bone]));
         }
-        if (sum == 0) return double.PositiveInfinity;
+        if (sum == 0)
+        {
+            if (diagnostics is not null) diagnostics.WeightRejected++;
+            return double.PositiveInfinity;
+        }
         var p = Vector3.Abs(deformation.Model.RestVertices[index].Position);
         double rest = Math.Max(1, Math.Max(p.X, Math.Max(p.Y, p.Z)));
+        // SkinDeferredVertexWorld and GpuSkinning both add the same local sparse
+        // position before BDEF. Bound the two operands, not their rounded sum:
+        // even cancellation or a flushed subnormal cannot shrink the envelope.
+        // One extra FP32 addition fits the 128-unit allowance in ClipError.
+        if (deformation.Morphs is { } morphs)
+        {
+            int at = morphs.Indices.BinarySearch(index);
+            if (at >= 0)
+            {
+                var delta = Vector3.Abs(morphs.Positions[at]);
+                rest += Math.Max(delta.X, Math.Max(delta.Y, delta.Z));
+            }
+        }
         // Bound each term before cancellation. Do not reconstruct or normalize weights.
-        return rest * maxSkin * Math.Max(1, sum)
-            * ModernV2TransparencyPlan.Norm(range.World);
+        double scale = rest * maxSkin * Math.Max(1, sum) * ModernV2TransparencyPlan.Norm(range.World);
+        if (diagnostics is not null && !double.IsFinite(scale)) diagnostics.ScaleRejected++;
+        return scale;
     }
 
     internal int BuildSortedTranslucentDraws(

@@ -41,6 +41,9 @@ public sealed record OriginalFrameMaterialFlags(bool CastSelfShadow,bool Receive
     /// <summary>Stable scene-instance identity for modern additional-light receiver selection.
     /// Null is unbound standalone geometry; this does not alter material or shadow eligibility.</summary>
     public Guid? LightReceiverObjectId { get; init; }
+    /// <summary>Runtime instance shared by face, hair and eye materials, independent of light selection.
+    /// Empty leaves grouping to the light receiver or deformation range.</summary>
+    public Guid CharacterGroupId { get; internal init; }
     /// <summary>Derived from an explicit indoor Environment purpose. Uses actual scene lights without the
     /// fixed PMX ambient or toon shadow floor; source materials and character responses remain unchanged.</summary>
     public bool UseSceneLighting { get; init; }

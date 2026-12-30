@@ -32,6 +32,33 @@ public sealed class EditorPmmCameraParentTests : IDisposable
     }
     public void Dispose() => locatorScope.Dispose();
     [Fact]
+    public void ImportedInstancesKeepSeparateReceiversInEditorAndDetachedExport()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            var plan = PmmFaceIdentityTests.Prepare(dir);
+            using var candidate = EditorProjectInterchange.CreatePmmCandidate(plan,
+                (model, ct) => EditorProjectWorkspace.CreateModelAsset(model.Model, model.Path, ct), new NoPhysics(), token: token);
+            var session = candidate.Session;
+            var ids = session.Objects.Select(item => item.Id).ToArray();
+            Assert.Equal(2, ids.Distinct().Count());
+            using var export = session.CaptureOfflinePreviewRequest(false, token).CreateSession(new NoPhysics(), token);
+            foreach (var owner in new[] { session, export })
+            {
+                Assert.Equal(ids, Receivers(owner.Seek(0, token)));
+                Assert.Equal(ids[1], Assert.Single(Receivers(owner.Seek(5, token))));
+                Assert.Equal(ids, Receivers(owner.Seek(0, token)));
+            }
+        }
+        finally { dir.Delete(true); }
+
+        static Guid[] Receivers(OriginalFrameScene frame) =>
+            frame.Materials.Select(flags => Assert.IsType<Guid>(flags.LightReceiverObjectId)).ToArray();
+    }
+
+    [Fact]
     public async Task ImportedFollowSummaryAndLocalCameraRegistrationRetainTheParent()
     {
         using var playback = ResolvedOutputCameraFixture.Playback();

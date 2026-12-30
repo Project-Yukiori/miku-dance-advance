@@ -23,6 +23,130 @@ public sealed class EditorPreviewSettingsAsyncTests : IAsyncDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
+    [InlineData("direct", false)]
+    [InlineData("locked", true)]
+    [InlineData("locked", false)]
+    [InlineData("invalid", true)]
+    [InlineData("missing", false)]
+    [InlineData("valid", true)]
+    public async Task ImplicitPreferenceChangesRespectTheInitialRead(string state, bool theme)
+    {
+        if (state is "locked" or "direct" && !OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Requires Windows file sharing semantics.");
+            return;
+        }
+
+        await session.Dispatch(async () =>
+        {
+            Mda.Testing.EditorTestHost.RequireWorkerDirectory(
+                Environment.GetEnvironmentVariable("ModernCacheRoot"), EditorPreferences.DirectoryPath);
+            string path = EditorPreferences.DefaultPath;
+            byte[]? previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            string language = EditorLocalization.CurrentLanguage;
+            var custom = new EditorPreferences
+            {
+                InvertCameraZoom = true,
+                RecoveryDirectory = Path.Combine(EditorPreferences.DirectoryPath, "custom"),
+                RecoverySearchDirectories = [Path.Combine(EditorPreferences.DirectoryPath, "earlier")]
+            };
+            using var shell = new EditorShellViewModel();
+            EditorWindow? window = null;
+            try
+            {
+                custom.Save();
+                if (state == "missing") File.Delete(path);
+                if (state == "invalid") File.WriteAllText(path, "{");
+                byte[]? original = File.Exists(path) ? File.ReadAllBytes(path) : null;
+                bool failed = state is "locked" or "invalid" or "direct";
+                (EditorPreferences Preferences, bool ReadFailed) loaded;
+                using (var blocker = state is "locked" or "direct" ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+                {
+                    _ = EditorPreferences.Load(out var diagnostic);
+                    Assert.Equal(failed, diagnostic is not null);
+                    loaded = await Task.Run(EditorPreferences.LoadForEditor, Token);
+                    Assert.Equal(failed, loaded.ReadFailed);
+                    if (failed) Assert.Equal(new EditorPreferences(), loaded.Preferences);
+                    if (state == "direct") window = new EditorWindow(true);
+                }
+
+                window ??= new EditorWindow(true, loaded);
+                window.DataContext = shell;
+                var viewport = window.FindControl<EditorViewportHost>("SceneViewport")!;
+                viewport.IsVisible = false;
+                viewport.IsSuspended = true;
+                window.Show();
+                if (theme) shell.SelectedThemeIndex = 1;
+                else shell.ShowWorldGuides = false;
+                Assert.Equal(theme ? 1 : 0, shell.SelectedThemeIndex);
+                Assert.Equal(theme, shell.ShowWorldGuides);
+
+                if (failed)
+                {
+                    Assert.Equal(original, File.ReadAllBytes(path));
+                    async Task<EditorPreferencesWindow> OpenSettings()
+                    {
+                        window.FindControl<Button>("SettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await UntilAsync(() => window.OwnedWindows.OfType<EditorPreferencesWindow>().Any());
+                        return Assert.Single(window.OwnedWindows.OfType<EditorPreferencesWindow>());
+                    }
+
+                    var dialog = await OpenSettings();
+                    dialog.Close();
+                    await UntilAsync(() => !window.OwnedWindows.Contains(dialog));
+                    shell.ShowWorldGuides = !shell.ShowWorldGuides;
+                    Assert.Equal(original, File.ReadAllBytes(path));
+
+                    if (state == "direct")
+                    {
+                        var rejected = await OpenSettings();
+                        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        {
+                            rejected.FindControl<Button>("ApplyPreferencesButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            await UntilAsync(() => window.OwnedWindows.Any(child => child is not EditorPreferencesWindow));
+                            Assert.Single(window.OwnedWindows).Close();
+                        }
+                        shell.SelectedThemeIndex = 1;
+                        Assert.Equal(original, File.ReadAllBytes(path));
+                    }
+
+                    var apply = await OpenSettings();
+                    apply.FindControl<TextBox>("RecoveryDirectoryBox")!.Text = custom.RecoveryDirectory;
+                    apply.FindControl<Button>("ApplyPreferencesButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await UntilAsync(() => !window.OwnedWindows.Contains(apply));
+                    Assert.NotEqual(original, File.ReadAllBytes(path));
+                    shell.ShowWorldGuides = !shell.ShowWorldGuides;
+                }
+
+                var saved = EditorPreferences.Load(out var error);
+                Assert.Null(error);
+                Assert.Equal(shell.SelectedThemeIndex, saved.ThemeIndex);
+                Assert.Equal(shell.ShowWorldGuides, saved.ShowWorldGuides);
+                if (failed) Assert.Equal(custom.RecoveryDirectory, saved.RecoveryDirectory);
+                if (state == "valid")
+                {
+                    Assert.True(saved.InvertCameraZoom);
+                    Assert.Equal(custom.RecoveryDirectory, saved.RecoveryDirectory);
+                    Assert.Equal(custom.RecoverySearchDirectories.ToArray(), saved.RecoverySearchDirectories.ToArray());
+                }
+            }
+            finally
+            {
+                if (window is not null)
+                {
+                    foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+                    window.DataContext = null;
+                    window.Close();
+                }
+                EditorLocalization.SetLanguage(language);
+                if (previous is null) File.Delete(path);
+                else File.WriteAllBytes(path, previous);
+            }
+            return true;
+        }, Token);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ReadOnlyPreferenceReportsFailureAndAllowsTheNextChange(bool theme)

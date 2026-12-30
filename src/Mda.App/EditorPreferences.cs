@@ -435,6 +435,12 @@ public sealed record EditorPreferences
 
     public static EditorPreferences Load() => Load(out _);
 
+    internal static (EditorPreferences Preferences, bool ReadFailed) LoadForEditor()
+    {
+        var preferences = Load(out var diagnostic);
+        return (preferences, diagnostic is not null);
+    }
+
     // Migration must reject unreadable preferences instead of publishing a new default copy.
     // Older schema-one files may omit the recovery location; interpret that default relative
     // to their source layout, independent of the production process's current paths.

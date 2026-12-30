@@ -37,3 +37,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# Generated from source and SOURCE_INDEX.metadata.json
+/src/SOURCE_INDEX.json

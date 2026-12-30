@@ -126,8 +126,11 @@ public sealed class EditorRecentProjectsStore
         });
     }
 
-    public EditorRecentProjectsSnapshot RemoveProject(string projectPath)
+    public EditorRecentProjectsSnapshot RemoveProject(string projectPath) => RemoveProject(projectPath, out _);
+
+    internal EditorRecentProjectsSnapshot RemoveProject(string projectPath, out bool removed)
     {
+        removed = false;
         string? normalized = TryNormalizeFilePath(projectPath);
         if (normalized is null) return Current;
         return Mutate(current =>
@@ -138,7 +141,7 @@ public sealed class EditorRecentProjectsStore
             return remaining.Length == current.RecentProjects.Length
                 ? current
                 : current with { RecentProjects = remaining };
-        });
+        }, out removed);
     }
 
     public EditorRecentProjectsSnapshot ClearRecentProjects() => ClearRecentProjects(out _);

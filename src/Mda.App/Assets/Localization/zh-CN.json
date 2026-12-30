@@ -1822,6 +1822,7 @@
   "Mda.Text.Ux.File.RecentProjectMissingTitle": "找不到工程文件",
   "Mda.Text.Ux.File.RecentProjectMissingMessage": "找不到工程文件“{0}”（可能已被移动或删除）。\n路径：{1}\n\n是否从“最近打开的工程”列表中移除此项？",
   "Mda.Text.Ux.File.RemoveFromRecentProjects": "从列表移除",
+  "Mda.Text.Ux.File.RecentProjectRemovalFailed": "无法确认是否已从最近打开的列表中移除该工程。请稍后重试。",
   "Mda.Text.Ux.File.RecentProjectMissingStatus": "找不到工程文件：{0}",
   "Mda.Text.Ux.Io.PoseImported": "姿态已导入：{0}",
   "Mda.Text.Ux.Io.SceneMotionExported": "镜头／场景动作已导出：{0}",

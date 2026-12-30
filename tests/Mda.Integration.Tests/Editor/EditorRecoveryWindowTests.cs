@@ -288,17 +288,79 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
     }, Token);
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public async Task RecoveryReviewFindsPreviousDirectoryAndPublishesReplacementInTheCurrentDirectory(bool manual, bool autoSave) => await session.Dispatch(async () =>
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoveryReviewDistinguishesOccupiedHistoryFromMissingAndEmpty(bool manual) => await session.Dispatch(async () =>
+    {
+        string directory = Directory.CreateTempSubdirectory("mda-recovery-scan-").FullName;
+        string history = Directory.CreateDirectory(Path.Combine(directory, "history")).FullName;
+        var before = new EditorPreferences { RecoveryDirectory = history, AutoSaveEnabled = false };
+        var preferences = (before with { RecoveryDirectory = Path.Combine(directory, "current") }).WithRecoveryDirectoryHistory(before);
+        string settings = Path.Combine(directory, "preferences.json");
+        preferences.Save(settings);
+        preferences = EditorPreferences.Load(out var diagnostic, settings);
+        Assert.Null(diagnostic);
+        Assert.Equal(history, Assert.Single(preferences.RecoverySearchDirectories));
+        Directory.Delete(history);
+        File.WriteAllBytes(history, "keep"u8.ToArray());
+        using var shell = new EditorShellViewModel();
+        var window = new EditorWindow(false, preferences) { DataContext = shell };
+        window.FindControl<EditorViewportHost>("SceneViewport")!.IsVisible = false;
+        try
+        {
+            window.Show();
+            await window.ReviewRecoveryAsync(includeDeferred: manual);
+            Assert.Equal(EditorLocalization.Format("Mda.Text.Recovery.ScanFailed", 1), shell.OperationStatus);
+            var failed = await EditorRecoveryDiscovery.ScanAsync(preferences, manual, Token);
+            Assert.Empty(failed.Sessions);
+            Assert.Equal(history, Assert.Single(failed.Errors).Data["Recovery.SearchDirectory"]);
+
+            string moved = Path.Combine(directory, "moved");
+            File.Move(history, moved);
+            Assert.Empty((await EditorRecoveryDiscovery.ScanAsync(preferences, manual, Token)).Errors);
+            Assert.False(Directory.Exists(history));
+            Directory.CreateDirectory(history);
+            Assert.Empty((await EditorRecoveryDiscovery.ScanAsync(preferences, manual, Token)).Errors);
+            await window.ReviewRecoveryAsync(includeDeferred: true);
+            Assert.Equal(EditorLocalization.Text("Mda.Text.Recovery.Empty"), shell.OperationStatus);
+            Assert.Equal("keep"u8.ToArray(), File.ReadAllBytes(moved));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(history));
+        }
+        finally
+        {
+            await window.CompleteRecoveryShutdownAsync();
+            window.DataContext = null; window.Close(); Dispatcher.UIThread.RunJobs();
+            Directory.Delete(directory, true);
+        }
+        return true;
+    }, Token);
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    public async Task RecoveryReviewFindsPreviousDirectoryAndPublishesReplacementInTheCurrentDirectory(
+        bool manual, bool autoSave, bool occupiedHistory) => await session.Dispatch(async () =>
     {
         string directory = Path.Combine(Path.GetTempPath(), "mda-recovery-directory-change-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var before = new EditorPreferences { RecoveryDirectory = Path.Combine(directory, "before") };
         var preferences = (before with { AutoSaveEnabled = autoSave, RecoveryDirectory = Path.Combine(directory, "after") }).WithRecoveryDirectoryHistory(before);
+        string blocked = Path.Combine(directory, "blocked");
+        if (occupiedHistory)
+        {
+            Directory.CreateDirectory(blocked);
+            preferences = preferences.WithRecoveryDirectoryHistory(before with { RecoveryDirectory = blocked });
+        }
         string preferencePath = Path.Combine(directory, "preferences.json"); preferences.Save(preferencePath);
         preferences = EditorPreferences.Load(out var diagnostic, preferencePath); Assert.Null(diagnostic);
+        if (occupiedHistory)
+        {
+            Directory.Delete(blocked);
+            File.WriteAllBytes(blocked, "untouched"u8.ToArray());
+        }
         var oldStore = new EditorRecoveryStore(before.RecoveryDirectory);
         EditorRecoveryCheckpoint checkpoint;
         using (var workspace = new EditorProjectWorkspace { PackageCacheDirectory = Path.Combine(directory, "writer-cache") })
@@ -313,6 +375,7 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
             checkpoint = await oldStore.WriteCheckpointAsync(lease, new(null, "previous location", 1, json.RootElement),
                 (path, token) => Task.Run(() => snapshot.Save(path, token), token), Token);
         }
+        byte[]? original = occupiedHistory ? File.ReadAllBytes(checkpoint.PackagePath) : null;
         if (manual) await oldStore.CompleteInactiveSessionStartupOfferAsync(checkpoint.SessionId, Token);
         Assert.False(Directory.Exists(preferences.RecoveryDirectory)); // Crash before B's first checkpoint.
         var shell = new EditorShellViewModel(); shell.Workspace.PackageCacheDirectory = Path.Combine(directory, "reader-cache");
@@ -328,6 +391,8 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
                 picker = window.OwnedWindows.SingleOrDefault(child => child is EditorRecoveryWindow);
             }
             Assert.NotNull(picker);
+            if (occupiedHistory)
+                Assert.Equal(EditorLocalization.Format("Mda.Text.Recovery.ScanFailed", 1), shell.OperationStatus);
             picker.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RestoreRecoveryButton")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await review.WaitAsync(TimeSpan.FromSeconds(30), Token);
@@ -339,6 +404,11 @@ public sealed class EditorRecoveryWindowTests : IAsyncDisposable
             }
             else Assert.Equal(checkpoint.SessionId, Assert.Single(await oldStore.ListRecoverableAsync(Token)).SessionId);
             Assert.True(File.Exists(checkpoint.PackagePath));
+            if (occupiedHistory)
+            {
+                Assert.Equal("untouched"u8.ToArray(), File.ReadAllBytes(blocked));
+                Assert.Equal(original, File.ReadAllBytes(checkpoint.PackagePath));
+            }
         }
         finally
         {

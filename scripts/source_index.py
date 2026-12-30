@@ -183,7 +183,7 @@ def main():
     args = parser.parse_args()
     if args.archive:
         with ZipFile(args.archive, "a") as archive:
-            paths = set(archive.namelist())
+            paths = {e.filename for e in archive.infolist() if not e.is_dir()}
             require(INDEX not in paths, f"Unexpected tracked {INDEX}")
             archive.writestr(INDEX, encode(generate(paths, archive.read)))
         return

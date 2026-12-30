@@ -165,6 +165,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Source index must be ignored' }
           ./scripts/update-source-index.ps1 -Check
           if (Test-Path $index) { throw 'Read-only check wrote the source index' }
+          $zip = ./scripts/package-source.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'source')
+          python -B scripts/test_source_index.py $zip
+          if ($LASTEXITCODE) { throw 'Source index regression' }
           ./scripts/update-source-index.ps1 -Update
           ./scripts/update-source-index.ps1 -Check
       - uses: actions/setup-dotnet@v4

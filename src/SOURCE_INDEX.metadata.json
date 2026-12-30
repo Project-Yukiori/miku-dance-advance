@@ -2000,6 +2000,12 @@
       "productModule": "GUI"
     },
     {
+      "path": "scripts/test_source_index.py",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
       "path": "scripts/check-source-package.py",
       "project": "Mda.App",
       "role": "verification-only",

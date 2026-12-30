@@ -686,6 +686,147 @@ public sealed class PreviewQualityPr4UiWiringTests : IAsyncDisposable
         return true;
     }, Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
 
+    [Theory]
+    [InlineData("locked", "zh-CN")]
+    [InlineData("invalid", "ja")]
+    [InlineData("stale", "en")]
+    [InlineData("draft", "en")]
+    [InlineData("memory", "en")]
+    [InlineData("missing", "en")]
+    [InlineData("classic", "en")]
+    [InlineData("automatic", "en")]
+    public async Task LoadFromExportRespectsSourceAndReadErrors(string source, string language) => await session.Dispatch(() =>
+    {
+        if (source == "locked" && !OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Requires Windows file sharing semantics.");
+            return false;
+        }
+        using var shell = new EditorShellViewModel();
+        string path = Path.Combine(Path.GetTempPath(), $"output-{Guid.NewGuid():N}.json");
+        string previous = EditorLocalization.CurrentLanguage;
+        try
+        {
+            EditorLocalization.SetLanguage(language);
+            Assert.True(shell.CreateOutputSettingsViewModel().TryCreate(out var draft));
+            Assert.NotNull(draft);
+            var quality = new ViewQualityOptions(Antialiasing: FrameAntialiasing.Smaa1X, SpatialSamples: 1);
+            var preset = draft.Preset;
+            draft = draft with
+            {
+                Preset = new ViewOutputPresetDefinition(preset.StableId, preset.Name, preset.Preview,
+                    preset.Export with { Quality = quality }, preset.Encoding, preset.SchemaVersion),
+                Request = draft.Request with { Quality = quality },
+                AutomaticAntialiasing = source == "automatic"
+            };
+            EditorPreferences.SaveOutputSettings(draft, path);
+            byte[] valid = File.ReadAllBytes(path);
+            if (source == "draft") shell.ApplyOutputSettings(draft);
+            if (source is "invalid" or "draft" or "classic") File.WriteAllText(path, "{");
+            if (source is "missing" or "stale") File.Delete(path);
+            int calls = 0;
+            ViewQualityOptions? Load()
+            {
+                calls++;
+                return EditorWindow.LoadExportQualityForPreview(shell, source != "memory", path);
+            }
+
+            bool classic = source == "classic";
+            var vm = new EditorPreviewSettingsViewModel(
+                classic ? new(Antialiasing: FrameAntialiasing.Off, SpatialSamples: 1, SurfaceOrder: SurfaceDrawOrder.Original)
+                    : EditorPreferences.DefaultPreviewQuality,
+                new EditorPreviewCapabilities(), isClassicEngine: classic, getExportQuality: Load, persistCustomPresets: false);
+            var window = new EditorPreviewSettingsWindow(vm);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var button = window.FindControl<Button>("LoadFromExportButton")!;
+                void Click()
+                {
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                }
+                Assert.Equal(!classic, button.IsEnabled);
+                if (source == "stale")
+                {
+                    Click();
+                    Assert.Equal(EditorLocalization.Text("Mda.Text.Preview.LoadedFromExport"), vm.StatusMessage);
+                    File.WriteAllText(path, "{");
+                }
+                if (source is "invalid" or "locked")
+                {
+                    vm.CustomPresets.Add(new("local", "Local", quality));
+                    vm.CustomPresetIndex = 0;
+                    vm.CustomPresetName = "Edited";
+                    vm.RenderScale = 0.75m;
+                }
+                byte[]? Bytes() => File.Exists(path) ? File.ReadAllBytes(path) : null;
+                var before = Bytes();
+                using (source == "locked" ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+                    Click();
+                Assert.Equal(before, Bytes());
+                Assert.Equal(classic ? 0 : source == "stale" ? 2 : 1, calls);
+                if (classic) return true;
+                if (source is "invalid" or "locked" or "stale")
+                {
+                    Assert.False(vm.HasStatusMessage, vm.StatusMessage);
+                    var message = window.FindControl<TextBlock>("PreviewValidationMessage")!;
+                    Assert.True(message.IsEffectivelyVisible);
+                    Assert.Equal(EditorLocalization.Text("Mda.Text.Preview.ExportLoadUnavailable"), message.Text);
+                    if (source != "stale")
+                    {
+                        Assert.Equal(0, vm.CustomPresetIndex);
+                        Assert.Equal("Edited", vm.CustomPresetName);
+                        Assert.Equal(0.75m, vm.RenderScale);
+                    }
+                    Assert.Null(shell.OutputSettings);
+                    if (source != "locked") File.WriteAllBytes(path, valid);
+                    Click();
+                    Assert.Equal(valid, Bytes());
+                }
+                Assert.False(vm.HasValidationMessage, vm.ValidationMessage);
+                Assert.Equal(EditorLocalization.Text("Mda.Text.Preview.LoadedFromExport"), vm.StatusMessage);
+                Assert.False(vm.HasSelectedCustomPreset);
+                Assert.True(vm.TryCreate(out var loaded), vm.ValidationMessage);
+                Assert.Equal(source is "memory" or "missing" or "automatic" ? FrameAntialiasing.Off : FrameAntialiasing.Smaa1X,
+                    loaded!.Antialiasing);
+                if (source != "draft") Assert.Null(shell.OutputSettings);
+                return true;
+            }
+            finally { window.Close(); }
+        }
+        finally
+        {
+            File.Delete(path);
+            EditorLocalization.SetLanguage(previous);
+        }
+    }, Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
+
+    [Fact]
+    public async Task UnreadableExportPreservesPendingPreviewMigration() => await session.Dispatch(() =>
+    {
+        using var shell = new EditorShellViewModel();
+        string path = Path.Combine(Path.GetTempPath(), $"output-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, "{");
+            var vm = new EditorPreviewSettingsViewModel(EditorPreferences.DefaultPreviewQuality,
+                capabilitiesPending: true, persistCustomPresets: false,
+                getExportQuality: () => EditorWindow.LoadExportQualityForPreview(shell, true, path),
+                previewMigration: new(RetiredDlssInPreview: true, LegacyPreviewDlssQuality: "Quality", StrippedLegacyDlssFields: true));
+            Assert.False(vm.LoadFromExport());
+            Assert.True(vm.IsProbingCapabilities);
+            vm.ApplyCapabilities(new EditorPreviewCapabilities());
+            string notice = EditorLocalization.Text("Mda.Text.Preview.Notice.DlssRetiredOff");
+            Assert.Equal(notice, vm.StatusMessage);
+            Assert.False(vm.LoadFromExport());
+            Assert.Equal(notice, vm.StatusMessage);
+        }
+        finally { File.Delete(path); }
+        return true;
+    }, Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
+
     [Fact]
     public async Task CodeRabbitRegressionGuardsWork() => await session.Dispatch(() =>
     {

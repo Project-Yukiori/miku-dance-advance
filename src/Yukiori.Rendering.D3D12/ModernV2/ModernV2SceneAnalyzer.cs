@@ -236,6 +236,9 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
     private uint[] lastTranslucentPrimitiveIds = [];
     private readonly List<ModernV2TransparencyPlan.Bounds> translucentBoundsScratch = [];
     private readonly List<ModernV2TransparencyPlan.PrimitiveCoverage> translucentCoverageScratch = [];
+    private readonly ModernV2MortonCoverage.Frame spatialCoverage = new();
+    private readonly List<int> projectionHoles = [];
+    private readonly List<int> boundedHoles = [];
     private int[] coverageEnds = [];
     private int[] boundedEnds = [];
     private readonly List<ModernV2TransparencyPlan.Tile> translucentTileScratch = [];
@@ -1809,6 +1812,9 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         if (!crosses)
             return null;
 
+        bool allowSpatial = CanUseSpatialCoverage(triangleCount);
+        projectionHoles.Clear();
+        boundedHoles.Clear();
         translucentCoverageScratch.Clear();
         if (coverageEnds.Length < draws.Count) coverageEnds = new int[draws.Count];
         Span<Vector3> corners = stackalloc Vector3[3];
@@ -1844,6 +1850,8 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                     if (projected.Rect.Width == width && projected.Rect.Height == height) full++;
                     if (!projected.Rect.IsEmpty)
                         translucentCoverageScratch.Add(new(projected.Rect, 1));
+                    else if (allowSpatial)
+                        projectionHoles.Add((j - mat.StartIndex) / 3);
                 }
                 coverageEnds[d] = translucentCoverageScratch.Count;
             }
@@ -1877,6 +1885,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                         var rect = ModernV2TransparencyPlan.BoundTriangle(corners, viewProjection, width, height, error);
                         if (rect.Width == width && rect.Height == height) remainingFull++;
                         if (!rect.IsEmpty) boundedCoverageScratch.Add(new(rect, 1));
+                        else if (allowSpatial) boundedHoles.Add((j - mat.StartIndex) / 3);
                     }
                     boundedEnds[draw++] = boundedCoverageScratch.Count;
                 }
@@ -1906,7 +1915,11 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                                 ? PosedWorldPosition((int)indices[j + k], scene, staticView, normalWorld)
                                 : staticView.GetVertex((int)indices[j + k]).Position;
                         var rect = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height).Rect;
-                        if (rect.IsEmpty) continue;
+                        if (rect.IsEmpty)
+                        {
+                            if (allowSpatial) boundedHoles.Add((j - mat.StartIndex) / 3);
+                            continue;
+                        }
                         if ((posed || !scene.HasDeferredDeformation) && rect.Width == width && rect.Height == height)
                         {
                             bool multi = false;
@@ -1928,6 +1941,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                             {
                                 removed++;
                                 if (multi) multiRemoved++;
+                                if (allowSpatial) boundedHoles.Add((j - mat.StartIndex) / 3);
                                 continue;
                             }
                         }
@@ -1952,7 +1966,20 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             }
         }
         if (diagnostics is not null) diagnostics.Coverage += coverage.Count;
-        var plan = ModernV2TransparencyPlan.Create(width, height, samples, coverage, translucentTileScratch, diagnostics);
+        ModernV2TransparencyPlan plan;
+        if (allowSpatial && ends is not null && coverage.Count >= ProjectionBlockSize)
+        {
+            // Only carry holes from the selected projection. A synthetic replay
+            // with unknown ownership has null ends and stays on the normal path.
+            spatialCoverage.Bind(scene, draws, ends, coverage == boundedCoverageScratch ? boundedHoles : projectionHoles);
+            try
+            {
+                plan = ModernV2TransparencyPlan.Create(width, height, samples, coverage, translucentTileScratch, diagnostics, spatialCoverage);
+            }
+            finally { spatialCoverage.Release(); }
+        }
+        else
+            plan = ModernV2TransparencyPlan.Create(width, height, samples, coverage, translucentTileScratch, diagnostics);
         return AttachGatherCoverage(plan, draws, coverage, ends, scene, viewProjection, localBounds, provenBounds);
     }
 
@@ -1960,6 +1987,10 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
     // ordered compaction over several blocks per worker.
     private const int ProjectionBlockSize = 32 * 1024 / (4 * sizeof(int));
     private const int TrianglesPerWorker = 4 * ProjectionBlockSize;
+
+    private static bool CanUseSpatialCoverage(long triangles)
+        => triangles is >= ProjectionBlockSize and <= ModernV2MortonCoverage.MaximumTriangles;
+
     private readonly record struct ProjectionBlock(int FirstIndex, int Output, int Count, bool Posed);
     private readonly List<ProjectionBlock> projectionBlocks = [];
 
@@ -2012,13 +2043,16 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             });
 
             int offset = 0;
+            bool allowSpatial = CanUseSpatialCoverage(triangles);
             for (int d = 0; d < draws.Count; d++)
             {
                 int count = scene.Materials[draws[d]].IndexCount / 3;
-                foreach (var rect in rects.AsSpan(offset, count))
+                for (int i = 0; i < count; i++)
                 {
+                    var rect = rects[offset + i];
                     if (rect.Width == width && rect.Height == height) full++;
                     if (!rect.IsEmpty) translucentCoverageScratch.Add(new(rect, 1));
+                    else if (allowSpatial) projectionHoles.Add(i);
                 }
                 coverageEnds[d] = translucentCoverageScratch.Count;
                 offset += count;

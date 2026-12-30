@@ -17,8 +17,11 @@ namespace Yukiori.Rendering.D3D12.ModernV2;
 internal static class ModernV2MortonCoverage
 {
     private const int LeafSize = 16;
-    // Bound each of the largest long-key and rectangle scratch arrays even after rounding.
-    internal const int MaximumTriangles = Plan.MaximumBufferBytes / sizeof(ulong);
+    // Bound the largest build payload: a centroid, a sort key, one cached
+    // ordinal and two temporary remaps per triangle. This cap is a power
+    // of two, so rounding either temporary pool bucket up stays within it.
+    private const int BuildBytesPerTriangle = 3 * sizeof(float) + sizeof(ulong) + 3 * sizeof(int);
+    internal const int MaximumTriangles = Plan.MaximumBufferBytes / BuildBytesPerTriangle;
     private static readonly ConditionalWeakTable<object, Mesh> meshes = new();
 
     private sealed class Mesh(SceneVertexRevision revision, int count)
@@ -108,6 +111,7 @@ internal static class ModernV2MortonCoverage
         private long[] sums = [];
         private int groupSize, groups, leaves, localCount;
         private long leafTests, logicalVisits;
+        private WeakReference<object>? previousStorage;
         internal bool Ineffective { get; private set; }
 
         internal void Bind(SceneSnapshot source, List<int> materials, int[] offsets, List<int> missing)
@@ -127,10 +131,20 @@ internal static class ModernV2MortonCoverage
             coverage = null;
         }
 
-        private static Mesh GetMesh(SceneSnapshot source, SceneSnapshot geometry)
+        private Mesh? GetMesh(SceneSnapshot source)
         {
-            if (meshes.TryGetValue(source.IndexStorageIdentity, out var mesh)) return mesh;
-            return CreateMesh(source.IndexStorageIdentity, geometry);
+            object key = source.IndexStorageIdentity;
+            if (meshes.TryGetValue(key, out var mesh)) return mesh;
+
+            // Only the planner's expensive-subdivision path gets here. A new
+            // resource must reach it twice before we touch its static vertices.
+            if (previousStorage is null)
+                previousStorage = new(key);
+            else if (previousStorage.TryGetTarget(out var previous) && ReferenceEquals(previous, key))
+                return CreateMesh(key, source.StaticVertexView);
+            else
+                previousStorage.SetTarget(key);
+            return null;
         }
 
         private static Mesh CreateMesh(object key, SceneSnapshot geometry)
@@ -144,6 +158,10 @@ internal static class ModernV2MortonCoverage
                 (long)width * height > long.MaxValue / samples / input.Count)
                 return false;
 
+            if (scene.Indices.Length / 3 > MaximumTriangles) return false;
+            var mesh = GetMesh(scene);
+            if (mesh is null) return false;
+
             // Balance original-order group totals against the final scalar prefix scan.
             groupSize = (int)Math.Sqrt(input.Count);
             groups = (input.Count - 1) / groupSize + 1;
@@ -153,7 +171,7 @@ internal static class ModernV2MortonCoverage
             Ensure(ref ordered, input.Count);
             var viewport = new Rect(0, 0, width, height);
             var geometry = scene.StaticVertexView;
-            var mesh = GetMesh(scene, geometry);
+
             int start = 0, skip = 0;
             localCount = 0;
             for (int d = 0; d < draws.Count; d++)

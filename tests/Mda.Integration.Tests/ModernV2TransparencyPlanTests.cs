@@ -238,6 +238,15 @@ public sealed class ModernV2TransparencyPlanTests
             Check([local, .. run, local, full, full, local]);
         }
 
+        // Mixed full and disjoint projections, odd tail and both child orders.
+        var mixed = Enumerable.Range(0, 1027).Select(i => i % 11 == 0 ? full :
+            new ModernV2TransparencyPlan.PrimitiveCoverage(i < 513 ? new(10, 15, 63, 60) : new(400, 350, 511, 510), 1)).ToList();
+        Check(mixed);
+        mixed.Reverse();
+        Check(mixed);
+        mixed.Add(new(viewport, 2));
+        Check(mixed);
+
         void Check(List<ModernV2TransparencyPlan.PrimitiveCoverage> input)
         {
             var original = input.ToArray();

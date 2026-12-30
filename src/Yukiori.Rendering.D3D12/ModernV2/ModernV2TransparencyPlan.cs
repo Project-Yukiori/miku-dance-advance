@@ -181,11 +181,79 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         return count;
     }
 
+    // Index consecutive spans, never reorder primitives. A single unknown projection
+    // must not inflate the envelope of all its neighbours to the whole viewport.
+    private const int LeafSize = 16;
+    private readonly record struct Block(Rect Envelope, Rect Common, int Full);
+
+    private static Block Build(Block[] index, int node, Rect viewport, List<PrimitiveCoverage> items, int start, int end)
+    {
+        Rect envelope = new(viewport.Right, viewport.Bottom, 0, 0), common = viewport;
+        int full = 0;
+        if (end - start <= LeafSize)
+        {
+            for (int i = start; i < end; i++)
+            {
+                var bounds = items[i].Rect;
+                if (bounds == viewport) full++;
+                else
+                {
+                    envelope = Union(envelope, bounds);
+                    common = common.Intersect(bounds);
+                }
+            }
+        }
+        else
+        {
+            int mid = start + (end - start) / 2;
+            var left = Build(index, node * 2, viewport, items, start, mid);
+            var right = Build(index, node * 2 + 1, viewport, items, mid, end);
+            envelope = Union(left.Envelope, right.Envelope);
+            common = left.Common.Intersect(right.Common);
+            full = left.Full + right.Full;
+        }
+        return index[node] = new(envelope, common, full);
+
+        static Rect Union(Rect a, Rect b) => new(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top),
+            Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));
+    }
+
+    // Only skip a whole span when its exact total fits. Descending into the
+    // first excess span preserves the original diagnostic prefix, even across gaps.
+    private static int Scan(Block[] index, int node, List<PrimitiveCoverage> items, int start, int end,
+        Rect tile, int samples, long capacity, ref long fragments)
+    {
+        var block = index[node];
+        int covering = tile.Intersect(block.Common) == tile ? end - start :
+            tile.Intersect(block.Envelope).IsEmpty ? block.Full : -1;
+        if (covering >= 0 && covering <= (capacity - fragments) / (tile.Area * samples))
+        {
+            fragments += covering * tile.Area * samples;
+            return end;
+        }
+        if (end - start <= LeafSize)
+        {
+            for (int i = start; i < end; i++)
+            {
+                fragments += tile.Intersect(items[i].Rect).Area * samples;
+                if (fragments > capacity) return i + 1;
+            }
+            return end;
+        }
+        int mid = start + (end - start) / 2;
+        int visited = Scan(index, node * 2, items, start, mid, tile, samples, capacity, ref fragments);
+        return fragments > capacity ? visited :
+            Scan(index, node * 2 + 1, items, mid, end, tile, samples, capacity, ref fragments);
+    }
+
     internal static ModernV2TransparencyPlan Create(int width, int height, int samples, List<PrimitiveCoverage> coverage, List<Tile> scratch,
         D3D12RecordingDiagnostics? diagnostics = null)
     {
         scratch.Clear();
         var viewport = new Rect(0, 0, width, height);
+        Block[]? index = null;
+        long scalarTests = 0;
+        bool considerIndex = coverage.Count > LeafSize;
         FullRun[]? runs = null;
         try
         {
@@ -194,10 +262,21 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         }
         finally
         {
+            if (index is not null) ArrayPool<Block>.Shared.Return(index);
             if (runs is not null) ArrayPool<FullRun>.Shared.Return(runs);
         }
         if (diagnostics is not null) diagnostics.Tiles += scratch.Count;
         return new(width, height, samples, scratch.ToArray());
+
+        bool CanIndex()
+        {
+            if (samples <= 0 || width <= 0 || height <= 0 || viewport.Area > long.MaxValue / 4 / samples)
+                return false;
+            foreach (var item in coverage)
+                if (item.Count != 1 || item.Rect.IsEmpty || item.Rect != viewport.Intersect(item.Rect))
+                    return false;
+            return true;
+        }
 
         void Split(Rect rect, ReadOnlySpan<FullRun> fullRuns)
         {
@@ -205,26 +284,45 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
             // A rasterized triangle contributes at most one fragment to each covered pixel/sample.
             long capacity = (MaximumBufferBytes - 4L - 4L * samples * rect.Area) / NodeBytes;
             int visited = 0;
-            var pending = capacity < 0 ? default : fullRuns;
-            while (true)
+            // Amortize the index only after repeated scalar work. Keep non-unit
+            // counts, out-of-range coordinates and unusual arithmetic on the old path.
+            if (considerIndex && scratch.Count >= LeafSize && scalarTests >= 2L * coverage.Count)
             {
-                int end = pending.IsEmpty ? coverage.Count : pending[0].Start;
-                while (visited < end)
+                considerIndex = false;
+                if (CanIndex())
                 {
-                    var primitive = coverage[visited++];
-                    maxFragments += rect.Intersect(primitive.Rect).Area * primitive.Count * samples;
-                    if (maxFragments > capacity) break;
+                    int leaves = (int)BitOperations.RoundUpToPowerOf2((uint)((coverage.Count - 1) / LeafSize + 1));
+                    index = ArrayPool<Block>.Shared.Rent(2 * leaves);
+                    Build(index, 1, viewport, coverage, 0, coverage.Count);
                 }
-                if (maxFragments > capacity || pending.IsEmpty) break;
+            }
+            if (index is not null && capacity >= 0)
+                visited = Scan(index, 1, coverage, 0, coverage.Count, rect, samples, capacity, ref maxFragments);
+            else
+            {
+                var pending = capacity < 0 ? default : fullRuns;
+                while (true)
+                {
+                    int end = pending.IsEmpty ? coverage.Count : pending[0].Start;
+                    int first = visited;
+                    while (visited < end)
+                    {
+                        var primitive = coverage[visited++];
+                        maxFragments += rect.Intersect(primitive.Rect).Area * primitive.Count * samples;
+                        if (maxFragments > capacity) break;
+                    }
+                    scalarTests += visited - first;
+                    if (maxFragments > capacity || pending.IsEmpty) break;
 
-                // Each item covers this entire tile. Include the first excess visit, even
-                // when the preceding item exactly filled the budget.
-                long contribution = rect.Area * samples;
-                int take = (int)Math.Min(pending[0].Length, (capacity - maxFragments) / contribution + 1);
-                visited += take;
-                maxFragments += take * contribution;
-                if (maxFragments > capacity) break;
-                pending = pending[1..];
+                    // Each item covers this entire tile. Include the first excess visit, even
+                    // when the preceding item exactly filled the budget.
+                    long contribution = rect.Area * samples;
+                    int take = (int)Math.Min(pending[0].Length, (capacity - maxFragments) / contribution + 1);
+                    visited += take;
+                    maxFragments += take * contribution;
+                    if (maxFragments > capacity) break;
+                    pending = pending[1..];
+                }
             }
             if (diagnostics is not null)
             {

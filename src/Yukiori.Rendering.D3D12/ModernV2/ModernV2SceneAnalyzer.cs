@@ -4,6 +4,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -158,7 +159,7 @@ internal sealed class ModernV2PreparedScene
 /// resolves semantic material roles, fits PCSM and Scene CSM projections, uploads sRGB+mipmapped textures
 /// and smooth-normal/vertex-color streams, and packs additional scene lights.
 /// </summary>
-internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2TextureManager textures)
+internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2TextureManager textures)
 {
     private sealed class IntArraySequenceComparer : IEqualityComparer<int[]>
     {
@@ -1775,9 +1776,11 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             ? Matrix4x4.Transpose(inv) : scene.World;
         translucentPosedScratch.Clear();
         translucentBoundsScratch.Clear();
+        long triangleCount = 0;
         bool crosses = false;
         foreach (int i in draws)
         {
+            triangleCount += scene.Materials[i].IndexCount / 3;
             var local = localBounds[i];
             ModernV2TransparencyPlan.Bounds bounds;
             if (scene.HasDeferredDeformation && !PerCharacterShadowProjection.Finite(local.Minimum))
@@ -1804,30 +1807,41 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         if (!crosses)
             return null;
 
-        // Bounds have populated the dictionary. Projection and any later depth
-        // sort share storage, never a generation or a handoff of index entries.
-        bool indexProjection = scene.HasDeferredDeformation
-            && depthIndex.TryBegin(scene.VertexCount, translucentPosedScratch.Count);
         translucentCoverageScratch.Clear();
-        int full = 0, triangles = 0;
         Span<Vector3> corners = stackalloc Vector3[3];
-        for (int d = 0; d < draws.Count; d++)
+        int full = 0, triangles = 0;
+        int workers = ProjectionWorkers(triangleCount, Environment.ProcessorCount);
+        if (workers > 1 &&
+            TryProjectParallel(scene, staticView, draws, localBounds, projection, viewProjection,
+                width, height, (int)triangleCount, workers, out full))
         {
-            var mat = scene.Materials[draws[d]];
-            bool posed = scene.HasDeferredDeformation && !PerCharacterShadowProjection.Finite(localBounds[draws[d]].Minimum);
-            if (diagnostics is not null) diagnostics.ProjectedTriangles += mat.IndexCount / 3;
-            int end = mat.StartIndex + mat.IndexCount - 2;
-            for (int j = mat.StartIndex; j < end; j += 3)
+            triangles = (int)triangleCount;
+            if (diagnostics is not null) diagnostics.ProjectedTriangles += triangles;
+        }
+        else
+        {
+            // Bounds have populated the dictionary. Projection and any later depth
+            // sort share storage, never a generation or a handoff of index entries.
+            bool indexProjection = scene.HasDeferredDeformation
+                && depthIndex.TryBegin(scene.VertexCount, translucentPosedScratch.Count);
+            for (int d = 0; d < draws.Count; d++)
             {
-                for (int k = 0; k < corners.Length; k++)
-                    corners[k] = posed
-                        ? ProjectedPosition((int)indices[j + k], scene, staticView, normalWorld, indexProjection)
-                        : staticView.GetVertex((int)indices[j + k]).Position;
-                var projected = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height);
-                triangles++;
-                if (projected.Rect.Width == width && projected.Rect.Height == height) full++;
-                if (!projected.Rect.IsEmpty)
-                    translucentCoverageScratch.Add(new(projected.Rect, 1));
+                var mat = scene.Materials[draws[d]];
+                bool posed = scene.HasDeferredDeformation && !PerCharacterShadowProjection.Finite(localBounds[draws[d]].Minimum);
+                if (diagnostics is not null) diagnostics.ProjectedTriangles += mat.IndexCount / 3;
+                int end = mat.StartIndex + mat.IndexCount - 2;
+                for (int j = mat.StartIndex; j < end; j += 3)
+                {
+                    for (int k = 0; k < corners.Length; k++)
+                        corners[k] = posed
+                            ? ProjectedPosition((int)indices[j + k], scene, staticView, normalWorld, indexProjection)
+                            : staticView.GetVertex((int)indices[j + k]).Position;
+                    var projected = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height);
+                    triangles++;
+                    if (projected.Rect.Width == width && projected.Rect.Height == height) full++;
+                    if (!projected.Rect.IsEmpty)
+                        translucentCoverageScratch.Add(new(projected.Rect, 1));
+                }
             }
         }
 
@@ -1919,6 +1933,78 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         }
         if (diagnostics is not null) diagnostics.Coverage += coverage.Count;
         return ModernV2TransparencyPlan.Create(width, height, samples, coverage, translucentTileScratch, diagnostics);
+    }
+
+    // A block fills 32 KiB of contiguous rectangles. Require at least two
+    // full blocks before paying for scheduling and ordered compaction.
+    private const int ProjectionBlockSize = 32 * 1024 / (4 * sizeof(int));
+    private readonly record struct ProjectionBlock(int FirstIndex, int Output, int Count, bool Posed);
+    private readonly List<ProjectionBlock> projectionBlocks = [];
+
+    internal static int ProjectionWorkers(long triangles, int processors)
+        => triangles > Array.MaxLength ? 1 : Math.Clamp((int)(triangles / ProjectionBlockSize), 1, processors);
+
+    private bool TryProjectParallel(SceneSnapshot scene, SceneSnapshot staticView, List<int> draws,
+        OriginalVisibilityBounds[] bounds, Matrix4x4 projection, Matrix4x4 viewProjection,
+        int width, int height, int triangles, int workers, out int full)
+    {
+        full = 0;
+        projectionBlocks.Clear();
+        int output = 0;
+        foreach (int i in draws)
+        {
+            var mat = scene.Materials[i];
+            bool posed = scene.HasDeferredDeformation && !PerCharacterShadowProjection.Finite(bounds[i].Minimum);
+            int count = mat.IndexCount / 3;
+            for (int start = 0; start < count; start += ProjectionBlockSize)
+            {
+                int length = Math.Min(count - start, ProjectionBlockSize);
+                projectionBlocks.Add(new(mat.StartIndex + 3 * start, output, length, posed));
+                output += length;
+            }
+        }
+
+        var pool = ArrayPool<ModernV2TransparencyPlan.Rect>.Shared;
+        var rects = pool.Rent(triangles);
+        try
+        {
+            // Bounds resolved every posed corner. Workers only read the dictionary,
+            // never reserve entries or touch the direct-mapped depth index.
+            var options = new ParallelOptions { MaxDegreeOfParallelism = workers };
+            Parallel.For(0, projectionBlocks.Count, options, blockIndex =>
+            {
+                var block = projectionBlocks[blockIndex];
+                var matrix = block.Posed ? viewProjection : projection;
+                var indices = scene.Indices;
+                Span<Vector3> corners = stackalloc Vector3[3];
+                int j = block.FirstIndex;
+                for (int r = block.Output; r < block.Output + block.Count; r++)
+                {
+                    for (int k = 0; k < corners.Length; k++)
+                    {
+                        int vertex = (int)indices[j++];
+                        corners[k] = block.Posed ? translucentPosedScratch[vertex] : staticView.GetVertex(vertex).Position;
+                    }
+                    rects[r] = ModernV2TransparencyPlan.Project(corners, matrix, width, height).Rect;
+                }
+            });
+
+            foreach (var rect in rects.AsSpan(0, triangles))
+            {
+                if (rect.Width == width && rect.Height == height) full++;
+                if (!rect.IsEmpty) translucentCoverageScratch.Add(new(rect, 1));
+            }
+            return true;
+        }
+        catch (AggregateException)
+        {
+            // No results published. Replay in draw order for the original first exception.
+            return false;
+        }
+        finally
+        {
+            pool.Return(rects);
+        }
     }
 
     private Vector3 ProjectedPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView,

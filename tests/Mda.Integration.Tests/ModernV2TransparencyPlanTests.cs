@@ -303,4 +303,45 @@ public sealed class ModernV2TransparencyPlanTests
                 Assert.True(plan.Tiles[j].Rect.Intersect(tile.Rect).IsEmpty);
         }
     }
+
+    [Fact]
+    public void ProjectionConcurrencyRequiresWorkAndAvailableProcessors()
+    {
+        Assert.Equal(1, ModernV2SceneAnalyzer.ProjectionWorkers(2, 16));
+        Assert.Equal(1, ModernV2SceneAnalyzer.ProjectionWorkers(100_000, 1));
+        Assert.Equal(3, ModernV2SceneAnalyzer.ProjectionWorkers(100_000, 3));
+        Assert.Equal(1, ModernV2SceneAnalyzer.ProjectionWorkers((long)Array.MaxLength + 1, 4));
+    }
+
+    [Fact]
+    public void LargeProjectionMatchesOrderedCoverageAcrossPoseAndCameraChanges()
+    {
+        const int repeats = 3073;
+        Vector3[] points = [new(-.5f, -.25f, 1), new(.5f, -.25f, 1), new(0, .25f, 1),
+            new(3, 0, 1), new(4, 0, 1), new(4, 1, 1)];
+        var vertices = points.Select(p => new SceneVertex(p, Vector3.UnitZ, Vector2.Zero)).ToArray();
+        var indices = Enumerable.Repeat(new uint[] { 0, 1, 2, 3, 4, 5 }, repeats)
+            .SelectMany(group => group).Concat(new uint[] { 0, 1, 2 }).ToArray();
+        var mesh = new SceneSnapshot(vertices, indices,
+            [new SceneMaterial("mixed", 0, indices.Length - 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f),
+             new SceneMaterial("shared", indices.Length - 3, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f)]);
+        var bindings = Enumerable.Repeat(new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX), vertices.Length).ToArray();
+        var model = new SceneSkinningModel(vertices, bindings, [], 1);
+        var analyzer = new ModernV2SceneAnalyzer(null!, null!);
+        foreach (float shift in new[] { 0f, .25f, -.5f, 0f })
+        {
+            var pose = Matrix4x4.CreateTranslation(shift, 0, 0);
+            var scene = shift == 0 ? mesh : mesh.WithDeferredDeformation(new SceneDeformation(
+                model, [pose], [], [], [], null, () => throw new InvalidOperationException()));
+            var camera = Matrix4x4.CreateTranslation(0, shift, 0);
+            var diagnostics = D3D12RecordingDiagnostics.Create(true)!;
+            var plan = analyzer.PlanTransparency(scene, [1, 0], camera, 96, 64, 1, diagnostics)!;
+            var visible = points.Take(3).Select(p => Vector3.Transform(p, pose)).ToArray();
+            var rect = ModernV2TransparencyPlan.Project(visible, camera, 96, 64).Rect;
+            var expected = ModernV2TransparencyPlan.Create(96, 64, 1, [new(rect, repeats + 1)], []);
+            Assert.Equal(expected.Tiles, plan.Tiles);
+            Assert.Equal(2 * repeats + 1, diagnostics.ProjectedTriangles);
+            Assert.Equal(repeats + 1, diagnostics.Coverage);
+        }
+    }
 }

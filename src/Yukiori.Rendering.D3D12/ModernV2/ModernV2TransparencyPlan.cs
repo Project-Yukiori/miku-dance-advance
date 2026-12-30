@@ -44,6 +44,46 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
     internal int SampleCount { get; } = sampleCount;
     internal Tile[] Tiles { get; } = tiles;
 
+    private readonly record struct DrawCoverage(int MaterialIndex, Rect Bounds);
+    private DrawCoverage[]? drawCoverage;
+
+    // Each end is exclusive in the final coverage list, including repeated ends for
+    // known empty draws. Never retain the analyzer's reusable lists or end offsets.
+    internal ModernV2TransparencyPlan WithDrawCoverage(List<int> draws, List<PrimitiveCoverage> coverage, int[]? ends)
+    {
+        drawCoverage = null;
+        if (Tiles.Length < 2 || ends is null || draws.Count == 0 || ends.Length < draws.Count
+            || ends[draws.Count - 1] != coverage.Count)
+            return this;
+
+        var result = new DrawCoverage[draws.Count];
+        int start = 0;
+        for (int i = 0; i < draws.Count; i++)
+        {
+            int end = ends[i];
+            if (end < start || end > coverage.Count) return this;
+            Rect bounds = default;
+            for (int j = start; j < end; j++)
+            {
+                var rect = coverage[j].Rect;
+                if (rect.IsEmpty || coverage[j].Count <= 0) return this;
+                bounds = j == start ? rect : new Rect(
+                    Math.Min(bounds.Left, rect.Left), Math.Min(bounds.Top, rect.Top),
+                    Math.Max(bounds.Right, rect.Right), Math.Max(bounds.Bottom, rect.Bottom));
+                if (bounds == new Rect(0, 0, Width, Height)) break;
+            }
+            result[i] = new(draws[i], bounds);
+            start = end;
+        }
+        drawCoverage = result;
+        return this;
+    }
+
+    internal bool NeedsGather(int ordinal, int materialIndex, Rect tile)
+        => drawCoverage is null || (uint)ordinal >= (uint)drawCoverage.Length
+            || drawCoverage[ordinal].MaterialIndex != materialIndex
+            || !drawCoverage[ordinal].Bounds.Intersect(tile).IsEmpty;
+
     internal static Bounds Project(OriginalVisibilityBounds bounds, Matrix4x4 projection, int width, int height)
     {
         var (min, max) = bounds;

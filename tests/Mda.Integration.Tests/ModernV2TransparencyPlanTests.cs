@@ -261,6 +261,21 @@ public sealed class ModernV2TransparencyPlanTests
         Check(scattered);
         scattered.Reverse();
         Check(scattered);
+        if (width == 513)
+        {
+            // Batches with many partial hits should fall back without losing
+            // later regions. The long run also changes the cost of a direct scan.
+            var stripe = new ModernV2TransparencyPlan.PrimitiveCoverage(new(0, 1, width, height - 1), 1);
+            var stripes = Enumerable.Repeat(stripe, 512).ToList();
+            Check(stripes);
+            stripes.AddRange(Enumerable.Repeat(full, 256));
+            Check(stripes);
+            // The only invalid index candidate appears past many early exits.
+            stripes.Add(new(new(-1, 2, width, 4), 1));
+            Check(stripes);
+            stripes.Reverse();
+            Check(stripes);
+        }
         mixed.Add(new(viewport, 2));
         Check(mixed);
 

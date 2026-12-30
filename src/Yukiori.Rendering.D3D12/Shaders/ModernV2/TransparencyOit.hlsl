@@ -112,15 +112,14 @@ uint MdaV2OitSort(uint head)
 
 void MdaV2OitComposite(uint headAddress)
 {
-    uint node = g_RwRawBuf[0].Load(headAddress);
-    if (node == MDA_OIT_END)
+    uint head = g_RwRawBuf[0].Load(headAddress);
+    if (head == MDA_OIT_END)
         return;
-    if (MdaV2OitNext(node) != MDA_OIT_END)
-        node = MdaV2OitSort(node);
-    uint resolvedNode = node;
+    uint node = head;
+    if (MdaV2OitNext(head) != MDA_OIT_END)
+        node = MdaV2OitSort(head);
 
-    // Reverse-Z ascending is far to near. Store premultiplied RGBA in the first
-    // node's color, now that the linked list will no longer be traversed.
+    // Reverse-Z ascending is far to near.
     float4 accum = 0.0;
     while (node != MDA_OIT_END)
     {
@@ -128,8 +127,9 @@ void MdaV2OitComposite(uint headAddress)
         accum = float4(color.rgb * color.a, color.a) + accum * (1.0 - color.a);
         node = MdaV2OitNext(node);
     }
-    g_RwRawBuf[0].Store4(MdaV2OitNodeAddress(resolvedNode) + MDA_OIT_NODE_COLOR, asuint(accum));
-    g_RwRawBuf[0].Store(headAddress, resolvedNode);
+    // Resolve reads only the original head's color. This sample owns every
+    // node in the chain, so reuse that color after the last traversal.
+    g_RwRawBuf[0].Store4(MdaV2OitNodeAddress(head) + MDA_OIT_NODE_COLOR, asuint(accum));
 }
 
 [numthreads(8, 8, 1)]

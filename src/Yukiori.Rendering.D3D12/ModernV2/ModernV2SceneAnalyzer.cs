@@ -236,6 +236,8 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
     private uint[] lastTranslucentPrimitiveIds = [];
     private readonly List<ModernV2TransparencyPlan.Bounds> translucentBoundsScratch = [];
     private readonly List<ModernV2TransparencyPlan.PrimitiveCoverage> translucentCoverageScratch = [];
+    private int[] coverageEnds = [];
+    private int[] boundedEnds = [];
     private readonly List<ModernV2TransparencyPlan.Tile> translucentTileScratch = [];
     private readonly List<ModernV2TransparencyPlan.PrimitiveCoverage> boundedCoverageScratch = [];
 
@@ -1808,6 +1810,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             return null;
 
         translucentCoverageScratch.Clear();
+        if (coverageEnds.Length < draws.Count) coverageEnds = new int[draws.Count];
         Span<Vector3> corners = stackalloc Vector3[3];
         int full = 0, triangles = 0;
         int workers = ProjectionWorkers(triangleCount, Environment.ProcessorCount);
@@ -1842,10 +1845,13 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                     if (!projected.Rect.IsEmpty)
                         translucentCoverageScratch.Add(new(projected.Rect, 1));
                 }
+                coverageEnds[d] = translucentCoverageScratch.Count;
             }
         }
 
         var coverage = translucentCoverageScratch;
+        int[]? ends = coverageEnds;
+        bool provenBounds = false;
         // Only revisit scenes where full projections alone force a split.
         // Keep the original single-pixel overflow path and its exceptions.
         long pixels = (long)width * height * samples;
@@ -1854,6 +1860,8 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         if (pixels > 0 && full > 0 && full > (budget - 4 * pixels) / stride / pixels
             && triangles <= (budget - 4L * samples) / stride / samples)
         {
+            if (boundedEnds.Length < draws.Count) boundedEnds = new int[draws.Count];
+            int draw = 0;
             double error = ModernV2TransparencyPlan.ClipError(scene, viewProjection);
             if (double.IsFinite(error))
             {
@@ -1870,10 +1878,15 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                         if (rect.Width == width && rect.Height == height) remainingFull++;
                         if (!rect.IsEmpty) boundedCoverageScratch.Add(new(rect, 1));
                     }
+                    boundedEnds[draw++] = boundedCoverageScratch.Count;
                 }
                 // An empty plan suppresses the separate full-screen stencil pass.
                 if (remainingFull < full && boundedCoverageScratch.Count > 0)
+                {
                     coverage = boundedCoverageScratch;
+                    ends = boundedEnds;
+                    provenBounds = true;
+                }
             }
             else if (scene.World == Matrix4x4.Identity)
             {
@@ -1920,19 +1933,27 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                         }
                         boundedCoverageScratch.Add(new(rect, 1));
                     }
+                    boundedEnds[draw++] = boundedCoverageScratch.Count;
                 }
                 // With no survivors every old entry was a unit full rectangle.
                 // Replay the nonempty single-weight plan without suppressing stencil.
                 if (boundedCoverageScratch.Count == 0 && removed == coverage.Count &&
                     multiRemoved > 0 && multiRemoved < removed)
+                {
+                    ends = null;
                     for (int i = 0; i < multiRemoved; i++)
                         boundedCoverageScratch.Add(coverage[i]);
+                }
                 if (removed > 0 && boundedCoverageScratch.Count > 0)
+                {
                     coverage = boundedCoverageScratch;
+                    if (ends is not null) ends = boundedEnds;
+                }
             }
         }
         if (diagnostics is not null) diagnostics.Coverage += coverage.Count;
-        return ModernV2TransparencyPlan.Create(width, height, samples, coverage, translucentTileScratch, diagnostics);
+        var plan = ModernV2TransparencyPlan.Create(width, height, samples, coverage, translucentTileScratch, diagnostics);
+        return AttachGatherCoverage(plan, draws, coverage, ends, scene, viewProjection, localBounds, provenBounds);
     }
 
     // A block fills 32 KiB of contiguous rectangles. Require at least two
@@ -1989,10 +2010,17 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 }
             });
 
-            foreach (var rect in rects.AsSpan(0, triangles))
+            int offset = 0;
+            for (int d = 0; d < draws.Count; d++)
             {
-                if (rect.Width == width && rect.Height == height) full++;
-                if (!rect.IsEmpty) translucentCoverageScratch.Add(new(rect, 1));
+                int count = scene.Materials[draws[d]].IndexCount / 3;
+                foreach (var rect in rects.AsSpan(offset, count))
+                {
+                    if (rect.Width == width && rect.Height == height) full++;
+                    if (!rect.IsEmpty) translucentCoverageScratch.Add(new(rect, 1));
+                }
+                coverageEnds[d] = translucentCoverageScratch.Count;
+                offset += count;
             }
             return true;
         }

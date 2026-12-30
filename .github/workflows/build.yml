@@ -153,15 +153,23 @@ jobs:
       - name: 校验 CI 测试矩阵覆盖全部测试项目
         shell: pwsh
         run: ./scripts/check-ci-test-matrix.ps1
-      - name: 校验源码索引与项目文件一致
-        shell: pwsh
-        run: ./scripts/update-source-index.ps1 -Check
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.102
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: 校验源码索引与项目文件一致
+        shell: pwsh
+        run: |
+          $index = 'src/SOURCE_INDEX.json'
+          if ((git ls-files -- $index) -or (Test-Path $index)) { throw 'Unexpected source index' }
+          git check-ignore --quiet -- $index
+          if ($LASTEXITCODE) { throw 'Source index must be ignored' }
+          ./scripts/update-source-index.ps1 -Check
+          if (Test-Path $index) { throw 'Read-only check wrote the source index' }
+          ./scripts/update-source-index.ps1 -Update
+          ./scripts/update-source-index.ps1 -Check
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.102
       - uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/.nuget/packages
@@ -335,6 +343,9 @@ jobs:
     name: 测试（${{ matrix.name }}）
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.102
@@ -389,6 +400,7 @@ jobs:
       - name: 运行测试
         shell: pwsh
         run: |
+          if (Test-Path src/SOURCE_INDEX.json) { throw 'Tests require a clean checkout without a generated index' }
           $failed = @()
           foreach ($project in '${{ matrix.projects }}'.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) {
             $trx = "$project.${{ strategy.job-index }}.trx"

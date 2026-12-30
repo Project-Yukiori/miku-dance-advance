@@ -1,0 +1,2172 @@
+{
+  "schemaVersion": 1,
+  "repositoryRoot": ".",
+  "productModules": [
+    "MMD核心",
+    "现代渲染引擎",
+    "传统渲染引擎",
+    "GUI",
+    "视图模块",
+    "插件加载器"
+  ],
+  "solutionFolders": {
+    "MmdCore": "MMD核心",
+    "ModernRendering": "现代渲染引擎",
+    "Compatibility": "传统渲染引擎",
+    "Gui": "GUI",
+    "tests": "verification-only",
+    "tools": "verification-only",
+    "ViewOutput": "视图模块",
+    "Plugins": "插件加载器"
+  },
+  "sourceScope": [
+    "src/**/*.cs",
+    "src/**/*.csproj",
+    "tests/**/*.cs",
+    "tests/**/*.csproj",
+    "tools/PmaCliProbe/**/*.cs",
+    "tools/PmaCliProbe/**/*.csproj",
+    "tools/Yukiori.PmaCli/**/*.cs",
+    "tools/Yukiori.PmaCli/**/*.csproj",
+    "tools/Yukiori.PmxScan/**/*.cs",
+    "tools/Yukiori.PmxScan/**/*.csproj",
+    "tools/Yukiori.ViewOutput.Stage/**/*.cs",
+    "tools/Yukiori.ViewOutput.Stage/**/*.csproj",
+    "examples/**/*.cs",
+    "examples/**/*.csproj"
+  ],
+  "excludedScopes": [
+    "artifacts historical frozen source copies and stage-local independent harnesses; excluded from active source modules",
+    "third_party upstream code and licenses; access through THIRD_PARTY_NOTICES.md",
+    "dist and external deliverables; build outputs are not source modules"
+  ],
+  "interpretation": "Complete file ownership does not mean complete MMD functionality. Historical stage evidence attests only its recorded inputs and scope; current hashes must be compared or reverified.",
+  "hashSnapshotStatus": "2026-10-26 0.1.6 maintenance release: candidate08 native UI/localization, real outside workflow, explicit indoor lighting/import/PCF and fixed renderer once-GI evidence passed. Inno lifecycle07 and actual installed runtime/PMA/startup passed; exact hashes attest only the recorded finite scope.",
+  "latestHistoricalBaseline": {
+    "stage": "PMMv2",
+    "date": "2026-10-19",
+    "tests": 963,
+    "parts": [
+      745,
+      84,
+      114,
+      20
+    ],
+    "applicability": "historical-input-manifest-only; not blanket verification for later native-lights/demo edits"
+  },
+  "currentStage": "gui-workbench",
+  "delivery": {
+    "engineDemo": "../deliverables/EngineDemo",
+    "sourceCheckpoints": "../deliverables/Source",
+    "cache": "../.dev-cache"
+  },
+  "projects": [
+    {
+      "name": "Yukiori.Core",
+      "path": "src/Yukiori.Core/Yukiori.Core.csproj",
+      "directory": "src/Yukiori.Core",
+      "role": "product",
+      "productModule": "MMD核心",
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "中立场景/姿态/材质/光源合同、基础数学与旧PMD读取/蒙皮",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.Formats",
+      "path": "src/Yukiori.Formats/Yukiori.Formats.csproj",
+      "directory": "src/Yukiori.Formats",
+      "role": "product",
+      "productModule": "MMD核心",
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "PMX/VMD/PMMv2读取、校验与中立场景适配",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.Animation",
+      "path": "src/Yukiori.Animation/Yukiori.Animation.csproj",
+      "directory": "src/Yukiori.Animation",
+      "role": "product",
+      "productModule": "MMD核心",
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "曲线、骨骼、IK/append、morph、蒙皮和播放时钟",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.Physics",
+      "path": "src/Yukiori.Physics/Yukiori.Physics.csproj",
+      "directory": "src/Yukiori.Physics",
+      "role": "product",
+      "productModule": "MMD核心",
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "刚体/关节定义、后端接口、固定步与骨骼同步",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.Physics.Bepu",
+      "path": "src/Yukiori.Physics.Bepu/Yukiori.Physics.Bepu.csproj",
+      "directory": "src/Yukiori.Physics.Bepu",
+      "role": "product",
+      "productModule": "MMD核心",
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "Bepu实验物理后端；不等同Bullet",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.Application",
+      "path": "src/Yukiori.Application/Yukiori.Application.csproj",
+      "directory": "src/Yukiori.Application",
+      "role": "product",
+      "productModule": "MMD核心",
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "角色/工程会话、格式到动画/物理适配、外亲与光源编辑事务",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.Rendering.D3D12",
+      "path": "src/Yukiori.Rendering.D3D12/Yukiori.Rendering.D3D12.csproj",
+      "directory": "src/Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎",
+      "relatedProductModules": [
+        "现代渲染引擎"
+      ],
+      "purpose": "D3D12完整基础帧、DXR/软BVH、可选GI/空间降噪/SMAA、GPU资源/展示",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Mda.App",
+      "path": "src/Mda.App/Mda.App.csproj",
+      "directory": "src/Mda.App",
+      "role": "product",
+      "productModule": "GUI",
+      "relatedProductModules": [
+        "GUI"
+      ],
+      "purpose": "Avalonia/MVVM、视口/导入/播放/镜头/截图和当前光源/Demo编排",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Mda.Integration.Tests",
+      "path": "tests/Mda.Integration.Tests/Mda.Integration.Tests.csproj",
+      "directory": "tests/Mda.Integration.Tests",
+      "role": "test",
+      "productModule": null,
+      "relatedProductModules": [
+        "MMD核心",
+        "现代渲染引擎",
+        "传统渲染引擎",
+        "GUI"
+      ],
+      "purpose": "跨模块核心、物理、效果、D3D12 GPU、App和集成测试",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.Formats.Tests",
+      "path": "tests/Yukiori.Formats.Tests/Yukiori.Formats.Tests.csproj",
+      "directory": "tests/Yukiori.Formats.Tests",
+      "role": "test",
+      "productModule": null,
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "PMX/VMD/PMM读取边界与适配测试",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.Application.Tests",
+      "path": "tests/Yukiori.Application.Tests/Yukiori.Application.Tests.csproj",
+      "directory": "tests/Yukiori.Application.Tests",
+      "role": "test",
+      "productModule": null,
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "PMM导入/资源/轨道、材质表情和当前光源编辑测试",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "PmaCliProbe",
+      "path": "tools/PmaCliProbe/PmaCliProbe.csproj",
+      "directory": "tools/PmaCliProbe",
+      "role": "tool",
+      "productModule": null,
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "PMA 命令行离线回环验证",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.PmaCli",
+      "path": "tools/Yukiori.PmaCli/Yukiori.PmaCli.csproj",
+      "directory": "tools/Yukiori.PmaCli",
+      "role": "tool",
+      "productModule": null,
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "PMA 无界面打包、检查与 PMM 转换",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.PmxScan",
+      "path": "tools/Yukiori.PmxScan/Yukiori.PmxScan.csproj",
+      "directory": "tools/Yukiori.PmxScan",
+      "role": "tool",
+      "productModule": null,
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "PMX语料扫描",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.Physics.Bullet",
+      "path": "src/Yukiori.Physics.Bullet/Yukiori.Physics.Bullet.csproj",
+      "directory": "src/Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心",
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "Bullet 2.75 float32 native compatibility solver behind the C# interface",
+      "status": "partial-implementation; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.ViewOutput",
+      "path": "src/Yukiori.ViewOutput/Yukiori.ViewOutput.csproj",
+      "directory": "src/Yukiori.ViewOutput",
+      "role": "product",
+      "productModule": "视图模块",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "purpose": "中立视图合同、独占预览与导出协调、帧lease和PNG输出",
+      "status": "first-milestone-verified; limited scope",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.ViewOutput.FFmpeg",
+      "path": "src/Yukiori.ViewOutput.FFmpeg/Yukiori.ViewOutput.FFmpeg.csproj",
+      "directory": "src/Yukiori.ViewOutput.FFmpeg",
+      "role": "product",
+      "productModule": "视图模块",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "purpose": "显式FFmpeg编码、探测、验证及原子发布",
+      "status": "first-milestone-verified; limited scope",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.ViewOutput.D3D12",
+      "path": "src/Yukiori.ViewOutput.D3D12/Yukiori.ViewOutput.D3D12.csproj",
+      "directory": "src/Yukiori.ViewOutput.D3D12",
+      "role": "product",
+      "productModule": "视图模块",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "purpose": "复用D3D12捕获与原生GPU呈现",
+      "status": "first-milestone-verified; limited scope",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.ViewOutput.Tests",
+      "path": "tests/Yukiori.ViewOutput.Tests/Yukiori.ViewOutput.Tests.csproj",
+      "directory": "tests/Yukiori.ViewOutput.Tests",
+      "role": "test",
+      "productModule": "视图模块",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "purpose": "视图生命周期、背压、时间与PNG事务验证",
+      "status": "first-milestone-verified; limited scope",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.ViewOutput.FFmpeg.Tests",
+      "path": "tests/Yukiori.ViewOutput.FFmpeg.Tests/Yukiori.ViewOutput.FFmpeg.Tests.csproj",
+      "directory": "tests/Yukiori.ViewOutput.FFmpeg.Tests",
+      "role": "test",
+      "productModule": "视图模块",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "purpose": "实际编码矩阵、参数与输出事务验证",
+      "status": "first-milestone-verified; limited scope",
+      "evidence": []
+    },
+    {
+      "name": "Yukiori.ViewOutput.Stage",
+      "path": "tools/Yukiori.ViewOutput.Stage/Yukiori.ViewOutput.Stage.csproj",
+      "directory": "tools/Yukiori.ViewOutput.Stage",
+      "role": "tool",
+      "productModule": "视图模块",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "purpose": "真实D3D12输出集成验证，无GUI",
+      "status": "first-milestone-verified; limited scope",
+      "evidence": []
+    },
+    {
+      "name": "Mda.Rendering.D3D9.Compatibility",
+      "path": "src/Mda.Rendering.D3D9.Compatibility/Mda.Rendering.D3D9.Compatibility.csproj",
+      "directory": "src/Mda.Rendering.D3D9.Compatibility",
+      "role": "product",
+      "productModule": "传统渲染引擎",
+      "relatedProductModules": [
+        "传统渲染引擎"
+      ],
+      "purpose": "实验普通材质native会话与专用owner线程，未注册GUI后端，不提供完整MME或Present",
+      "status": "experimental-isolated-surface-only; evidence-is-scoped",
+      "evidence": [
+        "tests/Mda.Rendering.D3D9.Compatibility.Tests/SurfaceSessionTests.cs"
+      ]
+    },
+    {
+      "name": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "path": "tests/Mda.Rendering.D3D9.Compatibility.Tests/Mda.Rendering.D3D9.Compatibility.Tests.csproj",
+      "directory": "tests/Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "test",
+      "productModule": null,
+      "relatedProductModules": [
+        "传统渲染引擎"
+      ],
+      "purpose": "native互操作布局与专用线程/取消/清理fake回归，不自动创建GPU",
+      "status": "experimental-isolated-surface-only; evidence-is-scoped",
+      "evidence": [
+        "tests/Mda.Rendering.D3D9.Compatibility.Tests/SurfaceSessionTests.cs"
+      ]
+    },
+    {
+      "name": "Mda.ViewOutput.D3D9.Compatibility",
+      "path": "src/Mda.ViewOutput.D3D9.Compatibility/Mda.ViewOutput.D3D9.Compatibility.csproj",
+      "directory": "src/Mda.ViewOutput.D3D9.Compatibility",
+      "role": "product",
+      "productModule": "视图模块",
+      "relatedProductModules": [
+        "视图模块",
+        "传统渲染引擎"
+      ],
+      "purpose": "隔离普通surface同帧编码/离线输出及owner-thread适配",
+      "status": "experimental-isolated-surface-only; native-GPU-integration-pending",
+      "evidence": [
+        "tests/Mda.ViewOutput.D3D9.Compatibility.Tests/SurfaceViewRendererTests.cs"
+      ]
+    },
+    {
+      "name": "Mda.ViewOutput.D3D9.Compatibility.Tests",
+      "path": "tests/Mda.ViewOutput.D3D9.Compatibility.Tests/Mda.ViewOutput.D3D9.Compatibility.Tests.csproj",
+      "directory": "tests/Mda.ViewOutput.D3D9.Compatibility.Tests",
+      "role": "test",
+      "productModule": null,
+      "relatedProductModules": [
+        "视图模块",
+        "传统渲染引擎"
+      ],
+      "purpose": "兼容编码/取消/释放与60fps单一120Hz求值CPUfake回归，不自动使用GPU",
+      "status": "experimental-isolated-surface-only; native-GPU-integration-pending",
+      "evidence": [
+        "tests/Mda.ViewOutput.D3D9.Compatibility.Tests/SurfaceViewRendererTests.cs"
+      ]
+    },
+    {
+      "name": "Yukiori.Plugins.Contracts",
+      "path": "src/Yukiori.Plugins.Contracts/Yukiori.Plugins.Contracts.csproj",
+      "directory": "src/Yukiori.Plugins.Contracts",
+      "role": "product",
+      "productModule": "插件加载器",
+      "relatedProductModules": [
+        "插件加载器"
+      ],
+      "purpose": "中立插件API、生命周期和扩展契约",
+      "status": "implemented; scoped CPU and headless verification",
+      "evidence": [
+        "tests/Yukiori.Plugins.Tests/PluginManagerTests.cs"
+      ]
+    },
+    {
+      "name": "Yukiori.Plugins",
+      "path": "src/Yukiori.Plugins/Yukiori.Plugins.csproj",
+      "directory": "src/Yukiori.Plugins",
+      "role": "product",
+      "productModule": "插件加载器",
+      "relatedProductModules": [
+        "插件加载器"
+      ],
+      "purpose": "插件清单／版本／依赖与加载、启停、注册回滚",
+      "status": "implemented; scoped CPU and headless verification",
+      "evidence": [
+        "tests/Yukiori.Plugins.Tests/PluginManagerTests.cs"
+      ]
+    },
+    {
+      "name": "Yukiori.Plugins.Tests",
+      "path": "tests/Yukiori.Plugins.Tests/Yukiori.Plugins.Tests.csproj",
+      "directory": "tests/Yukiori.Plugins.Tests",
+      "role": "test",
+      "productModule": null,
+      "relatedProductModules": [
+        "插件加载器"
+      ],
+      "purpose": "插件实际DLL与依赖、生命周期和版本校验CPU测试",
+      "status": "implemented; scoped CPU and headless verification",
+      "evidence": [
+        "tests/Yukiori.Plugins.Tests/PluginManagerTests.cs"
+      ]
+    },
+    {
+      "name": "Yukiori.PluginFixture",
+      "path": "tests/Yukiori.PluginFixture/Yukiori.PluginFixture.csproj",
+      "directory": "tests/Yukiori.PluginFixture",
+      "role": "test",
+      "productModule": null,
+      "relatedProductModules": [
+        "插件加载器"
+      ],
+      "purpose": "独立编译插件生命周期夹具",
+      "status": "implemented; scoped CPU and headless verification",
+      "evidence": [
+        "tests/Yukiori.Plugins.Tests/PluginManagerTests.cs"
+      ]
+    },
+    {
+      "name": "Yukiori.PluginFixture.PrivateDependency",
+      "path": "tests/Yukiori.PluginFixture.PrivateDependency/Yukiori.PluginFixture.PrivateDependency.csproj",
+      "directory": "tests/Yukiori.PluginFixture.PrivateDependency",
+      "role": "test",
+      "productModule": null,
+      "relatedProductModules": [
+        "插件加载器"
+      ],
+      "purpose": "插件私有依赖程序集夹具",
+      "status": "implemented; scoped CPU and headless verification",
+      "evidence": [
+        "tests/Yukiori.Plugins.Tests/PluginManagerTests.cs"
+      ]
+    },
+    {
+      "name": "Mda.HelloPlugin",
+      "path": "examples/Mda.HelloPlugin/Mda.HelloPlugin.csproj",
+      "directory": "examples/Mda.HelloPlugin",
+      "role": "example",
+      "productModule": "插件加载器",
+      "relatedProductModules": [
+        "插件加载器"
+      ],
+      "purpose": "仅引用中立契约的可运行示例插件",
+      "status": "implemented; scoped CPU and headless verification",
+      "evidence": [
+        "tests/Yukiori.Plugins.Tests/PluginManagerTests.cs"
+      ]
+    },
+    {
+      "name": "Yukiori.Physics.Runtime",
+      "path": "src/Yukiori.Physics.Runtime/Yukiori.Physics.Runtime.csproj",
+      "directory": "src/Yukiori.Physics.Runtime",
+      "role": "product",
+      "productModule": "MMD核心",
+      "relatedProductModules": [
+        "MMD核心"
+      ],
+      "purpose": "核心内部统一物理构造入口；Bullet正式默认，Bepu冻结保留",
+      "status": "implemented; evidence-is-scoped",
+      "evidence": []
+    },
+    {
+      "name": "Mda.StylePlugin.StarRail",
+      "path": "src/Mda.StylePlugin.StarRail/Mda.StylePlugin.StarRail.csproj",
+      "directory": "src/Mda.StylePlugin.StarRail",
+      "role": "product",
+      "productModule": "插件加载器",
+      "relatedProductModules": [
+        "插件加载器",
+        "现代渲染引擎"
+      ],
+      "purpose": "崩坏：星穹铁道风格现代渲染插件（仅引用中立插件契约）",
+      "status": "implemented; evidence-is-scoped",
+      "evidence": [
+        "docs/development/plugins.md"
+      ]
+    },
+    {
+      "name": "Mda.StylePlugin.WutheringWaves",
+      "path": "src/Mda.StylePlugin.WutheringWaves/Mda.StylePlugin.WutheringWaves.csproj",
+      "directory": "src/Mda.StylePlugin.WutheringWaves",
+      "role": "product",
+      "productModule": "插件加载器",
+      "relatedProductModules": [
+        "插件加载器",
+        "现代渲染引擎"
+      ],
+      "purpose": "鸣潮风格现代渲染插件（仅引用中立插件契约）",
+      "status": "implemented; evidence-is-scoped",
+      "evidence": [
+        "docs/development/plugins.md"
+      ]
+    },
+    {
+      "name": "Mda.StylePlugin.Endfield",
+      "path": "src/Mda.StylePlugin.Endfield/Mda.StylePlugin.Endfield.csproj",
+      "directory": "src/Mda.StylePlugin.Endfield",
+      "role": "product",
+      "productModule": "插件加载器",
+      "relatedProductModules": [
+        "插件加载器",
+        "现代渲染引擎"
+      ],
+      "purpose": "明日方舟：终末地风格现代渲染插件（仅引用中立插件契约）",
+      "status": "implemented; evidence-is-scoped",
+      "evidence": [
+        "docs/development/plugins.md"
+      ]
+    },
+    {
+      "name": "Mda.CustomStylePlugin",
+      "path": "examples/Mda.CustomStylePlugin/Mda.CustomStylePlugin.csproj",
+      "directory": "examples/Mda.CustomStylePlugin",
+      "role": "example",
+      "productModule": "插件加载器",
+      "relatedProductModules": [
+        "插件加载器",
+        "现代渲染引擎"
+      ],
+      "purpose": "水墨赛璐璐第三方画风插件官方示例（仅引用中立插件契约）",
+      "status": "implemented; evidence-is-scoped",
+      "evidence": [
+        "docs/development/plugins.md"
+      ]
+    },
+    {
+      "name": "Mda.ShowcasePlugin",
+      "path": "examples/Mda.ShowcasePlugin/Mda.ShowcasePlugin.csproj",
+      "directory": "examples/Mda.ShowcasePlugin",
+      "role": "example",
+      "productModule": "插件加载器",
+      "relatedProductModules": [
+        "插件加载器",
+        "现代渲染引擎",
+        "GUI"
+      ],
+      "purpose": "API 2 五大能力域综合展示插件官方示例（仅引用中立插件契约）",
+      "status": "implemented; evidence-is-scoped",
+      "evidence": [
+        "docs/development/plugins.md"
+      ]
+    },
+    {
+      "name": "Mda.Plugins.E2E.Tests",
+      "path": "tests/Mda.Plugins.E2E.Tests/Mda.Plugins.E2E.Tests.csproj",
+      "directory": "tests/Mda.Plugins.E2E.Tests",
+      "role": "test",
+      "productModule": null,
+      "relatedProductModules": [
+        "插件加载器",
+        "现代渲染引擎",
+        "GUI"
+      ],
+      "purpose": "插件 API 2 端到端集成与 GPU 场景验证测试",
+      "status": "implemented; evidence-is-scoped",
+      "evidence": [
+        "docs/development/plugins.md"
+      ]
+    }
+  ],
+  "supportingFiles": [
+    {
+      "path": "examples/Mda.HelloPlugin/mda-plugin.json",
+      "project": "Mda.HelloPlugin",
+      "role": "example-support",
+      "productModule": "插件加载器"
+    },
+    {
+      "path": "installer/components.ini",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "installer/MDA.iss",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "installer/transfer.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/LICENSE.Bullet.txt",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/LICENSE.Nanoem.txt",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/mmd_bullet_soft.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/mmd_soft_attachment.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/mmd_soft_plane_collision.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/README.md",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/UPSTREAM.json",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletLicense.txt",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftBody.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftBody.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftBodyConcaveCollisionAlgorithm.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftBodyConcaveCollisionAlgorithm.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftBodyHelpers.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftBodyHelpers.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftBodyInternals.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftBodyRigidBodyCollisionConfiguration.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftBodyRigidBodyCollisionConfiguration.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftRigidCollisionAlgorithm.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftRigidCollisionAlgorithm.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftRigidDynamicsWorld.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftRigidDynamicsWorld.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftSoftCollisionAlgorithm.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSoftSoftCollisionAlgorithm.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/btSparseSDF.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/CMakeLists.txt",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/BulletSoftBody/Jamfile",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet.SoftBody/upstream/UPSTREAM.json",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "third-party-source",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet/CMakeLists.txt",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet/mmd_bullet.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.Bullet/mmd_bullet.h",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/build.py",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/effect_resource_map.hpp",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/emm_configuration.hpp",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/frame_packet.hpp",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/manifest.json",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/mda_d3d9_session.h",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/owner_window.hpp",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/session.cpp",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/surface.fx",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/UPSTREAM.json",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.D3D9.Compatibility/visual_packet.hpp",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "native/Mmd.Modern.Mikktspace/build.ps1",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "optional-native-runtime",
+      "productModule": "现代渲染引擎",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "kind": "supporting-source",
+      "verificationStatus": "evidence-is-scoped-see-current-stage"
+    },
+    {
+      "path": "native/Mmd.Modern.Mikktspace/CMakeLists.txt",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "optional-native-runtime",
+      "productModule": "现代渲染引擎",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "kind": "supporting-source",
+      "verificationStatus": "evidence-is-scoped-see-current-stage"
+    },
+    {
+      "path": "native/Mmd.Modern.Mikktspace/LICENSE.MikkTSpace.txt",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "optional-native-runtime",
+      "productModule": "现代渲染引擎",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "kind": "supporting-source",
+      "verificationStatus": "evidence-is-scoped-see-current-stage"
+    },
+    {
+      "path": "native/Mmd.Modern.Mikktspace/mmd_mikktspace.c",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "optional-native-runtime",
+      "productModule": "现代渲染引擎",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "kind": "supporting-source",
+      "verificationStatus": "evidence-is-scoped-see-current-stage"
+    },
+    {
+      "path": "native/Mmd.Modern.Mikktspace/README.md",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "optional-native-runtime",
+      "productModule": "现代渲染引擎",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "kind": "supporting-source",
+      "verificationStatus": "evidence-is-scoped-see-current-stage"
+    },
+    {
+      "path": "native/Mmd.Modern.Mikktspace/UPSTREAM.json",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "optional-native-runtime",
+      "productModule": "现代渲染引擎",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "kind": "supporting-source",
+      "verificationStatus": "evidence-is-scoped-see-current-stage"
+    },
+    {
+      "path": "native/Mmd.Modern.Mikktspace/upstream/mikktspace.c",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "optional-native-runtime",
+      "productModule": "现代渲染引擎",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "kind": "supporting-source",
+      "verificationStatus": "evidence-is-scoped-see-current-stage"
+    },
+    {
+      "path": "native/Mmd.Modern.Mikktspace/upstream/mikktspace.h",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "optional-native-runtime",
+      "productModule": "现代渲染引擎",
+      "relatedProductModules": [
+        "视图模块"
+      ],
+      "kind": "supporting-source",
+      "verificationStatus": "evidence-is-scoped-see-current-stage"
+    },
+    {
+      "path": "scripts/audit/s04-symlink-probe/s04_symlink_probe.py",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/audit/s04-symlink-probe/test_s04_probe.py",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/build-bullet.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/build-bullet-soft.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/bullet_soft_sources.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/ci-development-notices.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/ci-refresh-ffmpeg-materials.py",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/distribution-notices.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/dotnet.ps1",
+      "project": "solution-wide",
+      "role": "build-support",
+      "productModule": "cross-module-build",
+      "relatedProductModules": [
+        "MMD核心",
+        "现代渲染引擎",
+        "传统渲染引擎",
+        "GUI",
+        "视图模块"
+      ]
+    },
+    {
+      "path": "scripts/dotnet-runtime-notices.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/extract-brand-alpha.py",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/installer-components.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/localize-editor-static.py",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/nuget-upstream-notices.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/package-editor.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/package-source.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/packaging-common.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorBoneEditingProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorBundledPluginsProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorLoadingAnimationProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorLoadingExperienceProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorOptionalRuntimeProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorPreviewPerformanceProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorPublishedRuntimeProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorRuntimeProbePlan.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorShellProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorStartupAnimationProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorStartupPresentationProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorTextureProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorWorkbenchPolishProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/EditorWorkflowProbe.cs",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/probes/new-editor-probe.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/run-app.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/run-coupled-bullet-contracts.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/run-coupled-bullet-probe.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/run-coupled-freeze-cluster-probe.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/run-editor.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/run-soft-cluster-plane-probe.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/run-soft-lifecycle-probe.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/run-soft-shared-cluster-probe.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/run-soft-shared-nodes-probe.py",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "scripts/sdk/test_deployment_isolation.py",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/stage-editor-crt.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/test-ci-publish-release.py",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/test-development-notices.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/test-distribution-notices.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/test-ffmpeg-materials.py",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/test-installer-transfer.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/test-verify.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/update-source-index.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/upscaling-manifest.ps1",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/verify.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/verify-bundled-plugins.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/verify-editor-installation.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/verify-editor-optional-runtimes.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/verify-editor-shell.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/verify-editor-textures.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/verify-editor-workflow.ps1",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/App.axaml",
+      "project": "Mda.App",
+      "role": "product",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/app.manifest",
+      "project": "Mda.App",
+      "role": "product",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Branding/Horizontal03B.Dark.png",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Branding/Horizontal03B.Light.png",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Branding/mda.ico",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Branding/mda-logo-transparent.png",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Fonts/HarmonyOS_Sans_SC_Bold.ttf",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Fonts/HarmonyOS_Sans_SC_Medium.ttf",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Fonts/HarmonyOS_Sans_SC_Regular.ttf",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Fonts/LICENSE_Fonts",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Fonts/provenance.json",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Icons/LICENSE-Phosphor.txt",
+      "project": "Mda.App",
+      "role": "product",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Icons/LICENSE-SukiUI.txt",
+      "project": "Mda.App",
+      "role": "product",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Icons/PhosphorRegular.axaml",
+      "project": "Mda.App",
+      "role": "product",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Localization/en.json",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Localization/ja.json",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Localization/manifest.json",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Localization/README.md",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/Assets/Localization/zh-CN.json",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorAboutWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorAnimationInspector.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorCharacterAssetDock.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorDialogStyles.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorInterpolationWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorLightingWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorLightInspector.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorMainLightInspector.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorModelBrowser.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorModelPropertiesWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorMorphDock.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorPmmImportWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorPopupStyles.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorPreferencesWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorPreviewSettingsWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorRenderEngineSelectionWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorRigSettingsWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorSceneInspector.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorStartupWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/EditorWindow.axaml",
+      "project": "Mda.App",
+      "role": "product",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/ExportRenderStatusWindow.axaml",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/LICENSE.Pfim.txt",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/OutputSettingsWindow.axaml",
+      "project": "Mda.App",
+      "role": "product",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.App/packages.lock.json",
+      "project": "Mda.App",
+      "role": "product",
+      "productModule": "GUI"
+    },
+    {
+      "path": "src/Mda.Rendering.D3D9.Compatibility/LICENSE.MikuDanceStudio.txt",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "src/Mda.Rendering.D3D9.Compatibility/packages.lock.json",
+      "project": "Mda.Rendering.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "src/Mda.ViewOutput.D3D9.Compatibility/packages.lock.json",
+      "project": "Mda.ViewOutput.D3D9.Compatibility",
+      "role": "product-support",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "src/Yukiori.Animation/LICENSE.BabylonMmd.txt",
+      "project": "Yukiori.Animation",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Animation/LICENSE.Saba.txt",
+      "project": "Yukiori.Animation",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Animation/packages.lock.json",
+      "project": "Yukiori.Animation",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Application/packages.lock.json",
+      "project": "Yukiori.Application",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Core/packages.lock.json",
+      "project": "Yukiori.Core",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Formats/LICENSE.MikuDanceStudio.txt",
+      "project": "Yukiori.Formats",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Formats/LICENSE.SharpZipLib.txt",
+      "project": "Yukiori.Formats",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Formats/LICENSE.TinyXFileLoader.txt",
+      "project": "Yukiori.Formats",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Formats/LICENSE.unicode.txt",
+      "project": "Yukiori.Formats",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Formats/packages.lock.json",
+      "project": "Yukiori.Formats",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Formats/Resources/cp932-duplicates.bin",
+      "project": "Yukiori.Formats",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Formats/Resources/README.md",
+      "project": "Yukiori.Formats",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Physics.Bepu/packages.lock.json",
+      "project": "Yukiori.Physics.Bepu",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Physics.Bullet/GIMPACT-LICENSE-ZLIB.TXT",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Physics.Bullet/LICENSE.Bullet.txt",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Physics.Bullet/LICENSE.BulletCredits.txt",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product-support",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Physics.Bullet/LICENSE.Nanoem.txt",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Physics.Bullet/packages.lock.json",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Physics/LICENSE.Saba.txt",
+      "project": "Yukiori.Physics",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Physics/packages.lock.json",
+      "project": "Yukiori.Physics",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "src/Yukiori.Rendering.D3D12/packages.lock.json",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎"
+    },
+    {
+      "path": "src/Yukiori.ViewOutput.D3D12/packages.lock.json",
+      "project": "Yukiori.ViewOutput.D3D12",
+      "role": "product",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "src/Yukiori.ViewOutput.D3D12/README.md",
+      "project": "Yukiori.ViewOutput.D3D12",
+      "role": "product",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "src/Yukiori.ViewOutput.FFmpeg/packages.lock.json",
+      "project": "Yukiori.ViewOutput.FFmpeg",
+      "role": "product",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "src/Yukiori.ViewOutput.FFmpeg/README.md",
+      "project": "Yukiori.ViewOutput.FFmpeg",
+      "role": "product",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "src/Yukiori.ViewOutput/packages.lock.json",
+      "project": "Yukiori.ViewOutput",
+      "role": "product",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "src/Yukiori.ViewOutput/README.md",
+      "project": "Yukiori.ViewOutput",
+      "role": "product",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "tests/Mda.Integration.Tests/packages.lock.json",
+      "project": "Mda.Integration.Tests",
+      "role": "test",
+      "productModule": null
+    },
+    {
+      "path": "tests/Mda.Rendering.D3D9.Compatibility.Tests/packages.lock.json",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/Mda.ViewOutput.D3D9.Compatibility.Tests/packages.lock.json",
+      "project": "Mda.ViewOutput.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "tests/native/d3d9_session/abi.py",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/emm_configuration_contract.cpp",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/frame_uv_parser.cpp",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/generate.py",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/material_metadata_parser.cpp",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/README.md",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/sas_policy_lifetime.cpp",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/scene_fx_hook.cpp",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/scene_fx_policy.cpp",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/verify.py",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/verify_frame_uv.py",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/verify_uv.py",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/verify_visual_uv.py",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/verify_window.py",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/visual_uv_parser.cpp",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/d3d9_session/window_owner.cpp",
+      "project": "Mda.Rendering.D3D9.Compatibility.Tests",
+      "role": "verification-only",
+      "productModule": "传统渲染引擎"
+    },
+    {
+      "path": "tests/native/soft_cluster_plane_probe.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "tests/native/soft_shared_cluster_probe.cpp",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "tests/Yukiori.Application.Tests/Fixtures/original-camera-main.json",
+      "project": "Yukiori.Application.Tests",
+      "role": "verification-only",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "tests/Yukiori.Application.Tests/packages.lock.json",
+      "project": "Yukiori.Application.Tests",
+      "role": "test",
+      "productModule": null
+    },
+    {
+      "path": "tests/Yukiori.Formats.Tests/Fixtures/rich-w1-uv4.pmx",
+      "project": "Yukiori.Formats.Tests",
+      "role": "test",
+      "productModule": null
+    },
+    {
+      "path": "tests/Yukiori.Formats.Tests/packages.lock.json",
+      "project": "Yukiori.Formats.Tests",
+      "role": "test",
+      "productModule": null
+    },
+    {
+      "path": "tests/Yukiori.ViewOutput.FFmpeg.Tests/packages.lock.json",
+      "project": "Yukiori.ViewOutput.FFmpeg.Tests",
+      "role": "test",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "tests/Yukiori.ViewOutput.Tests/packages.lock.json",
+      "project": "Yukiori.ViewOutput.Tests",
+      "role": "test",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "third_party/bullet-2.75/BulletLicense.txt",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "third_party/bullet-2.75/UPSTREAM.json",
+      "project": "Yukiori.Physics.Bullet",
+      "role": "product",
+      "productModule": "MMD核心"
+    },
+    {
+      "path": "third_party/fsr1/ffx_a.h",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎"
+    },
+    {
+      "path": "third_party/fsr1/ffx_fsr1.h",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎"
+    },
+    {
+      "path": "third_party/fsr1/LICENSE.txt",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎"
+    },
+    {
+      "path": "third_party/fsr1/UPSTREAM.md",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎"
+    },
+    {
+      "path": "third_party/fsr-api/LICENSE.md",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎"
+    },
+    {
+      "path": "third_party/fsr-api/UPSTREAM.json",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎"
+    },
+    {
+      "path": "third_party/xess-api/LICENSE.txt",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎"
+    },
+    {
+      "path": "third_party/xess-api/UPSTREAM.json",
+      "project": "Yukiori.Rendering.D3D12",
+      "role": "product",
+      "productModule": "现代渲染引擎"
+    },
+    {
+      "path": "tools/dotnet-runtime/manifest.json",
+      "project": "Mda.App",
+      "role": "product-support",
+      "productModule": "GUI"
+    },
+    {
+      "path": "tools/Yukiori.ViewOutput.Stage/packages.lock.json",
+      "project": "Yukiori.ViewOutput.Stage",
+      "role": "tool",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "tools/Yukiori.ViewOutput.Stage/README.md",
+      "project": "Yukiori.ViewOutput.Stage",
+      "role": "tool",
+      "productModule": "视图模块"
+    },
+    {
+      "path": "scripts/source_index.py",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    },
+    {
+      "path": "scripts/check-source-package.py",
+      "project": "Mda.App",
+      "role": "verification-only",
+      "productModule": "GUI"
+    }
+  ],
+  "verificationEntryPoints": [
+    "scripts/verify.ps1",
+    "scripts/verify.ps1 -SkipGpu",
+    "scripts/run-app.ps1",
+    "tools/Yukiori.PmxScan/Yukiori.PmxScan.csproj",
+    "scripts/run-editor.ps1",
+    "scripts/verify-editor-shell.ps1"
+  ],
+  "plannedModules": {},
+  "primaryProductModules": [
+    "MMD核心",
+    "现代渲染引擎",
+    "传统渲染引擎",
+    "GUI"
+  ],
+  "independentOrchestrationModules": [
+    "视图模块"
+  ],
+  "verificationSummary": "0.1.6: four horizontal inspector pages1220/native77 controls; localization20659/1006keys; focused tracks87; actual indoor import563 and station18frames/144 finite checks with6 once-GI; fixed outside workflow453+1 CP936 skip; Inno0.1.5-to-0.1.6 lifecycle07; installed runtime115/PMA24/startup56,397 file SHA preserved. No product rebuild by external diagnostics, no new human visual or OS full-window claim.",
+  "plannedProductModules": [],
+  "sourceOverrides": [
+    {
+      "path": "examples/Yukiori.RosterRecovery/RosterLog.cs",
+      "project": "Mda.Integration.Tests",
+      "role": "example",
+      "productModule": null,
+      "relatedProductModules": [
+        "MMD核心"
+      ]
+    },
+    {
+      "path": "src/Mda.StylePlugin.Shared/BuiltInStylePluginHelpers.cs",
+      "project": "Mda.StylePlugin.Shared",
+      "role": "product",
+      "productModule": "插件加载器",
+      "relatedProductModules": [
+        "插件加载器",
+        "现代渲染引擎"
+      ]
+    }
+  ],
+  "historicalSources": [
+    "src/Mda.App/App.axaml.cs",
+    "src/Mda.App/LightViewportInteraction.cs",
+    "src/Mda.App/Mda.App.csproj",
+    "src/Mda.App/Program.cs",
+    "src/Mda.App/ViewportFrameDispatch.cs",
+    "src/Yukiori.Animation/BezierCurve.cs",
+    "src/Yukiori.Animation/CharacterAnimator.cs",
+    "src/Yukiori.Animation/CharacterPhysicsSample.cs",
+    "src/Yukiori.Animation/CharacterRig.cs",
+    "src/Yukiori.Animation/FramePlaybackClock.cs",
+    "src/Yukiori.Animation/MmdConstraintEvaluator.cs",
+    "src/Yukiori.Animation/MorphPose.cs",
+    "src/Yukiori.Animation/MotionClip.cs",
+    "src/Yukiori.Animation/RigConstraints.cs",
+    "src/Yukiori.Animation/Yukiori.Animation.csproj",
+    "src/Yukiori.Application/CharacterAnimationController.cs",
+    "src/Yukiori.Application/CharacterPhysicsPlayback.cs",
+    "src/Yukiori.Application/EngineShowcaseController.cs",
+    "src/Yukiori.Application/MmdBoneMotionAdapter.cs",
+    "src/Yukiori.Application/MmdIkMotionAdapter.cs",
+    "src/Yukiori.Application/MmdMorphMotionAdapter.cs",
+    "src/Yukiori.Application/PmmAssetPathResolver.cs",
+    "src/Yukiori.Application/PmmMotionAdapter.cs",
+    "src/Yukiori.Application/PmmProjectImport.cs",
+    "src/Yukiori.Application/PmmProjectPlayback.cs",
+    "src/Yukiori.Application/PmmSceneTracks.cs",
+    "src/Yukiori.Application/PmxCharacterPhysicsAdapter.cs",
+    "src/Yukiori.Application/PmxCharacterRigAdapter.cs",
+    "src/Yukiori.Application/PmxMaterialMorphAdapter.cs",
+    "src/Yukiori.Application/PmxMorphAdapter.cs",
+    "src/Yukiori.Application/ProjectSceneAssembler.cs",
+    "src/Yukiori.Application/SceneCompositionEditor.cs",
+    "src/Yukiori.Application/SceneLightingEditor.cs",
+    "src/Yukiori.Application/Yukiori.Application.csproj",
+    "src/Yukiori.Core/Backends.cs",
+    "src/Yukiori.Core/EngineShowcaseScene.cs",
+    "src/Yukiori.Core/FrameImage.cs",
+    "src/Yukiori.Core/LightingPolicy.cs",
+    "src/Yukiori.Core/Model.cs",
+    "src/Yukiori.Core/ModernDirectionalShadowProjection.cs",
+    "src/Yukiori.Core/OriginalFrameOptions.cs",
+    "src/Yukiori.Core/OriginalFrameScene.cs",
+    "src/Yukiori.Core/OriginalFrustumVisibility.cs",
+    "src/Yukiori.Core/OriginalOutlineData.cs",
+    "src/Yukiori.Core/OriginalShadowTransform.cs",
+    "src/Yukiori.Core/OriginalStyleScene.cs",
+    "src/Yukiori.Core/PmdSceneAdapter.cs",
+    "src/Yukiori.Core/RayGiBvh.cs",
+    "src/Yukiori.Core/RayGiDemoScene.cs",
+    "src/Yukiori.Core/RayGiOptions.cs",
+    "src/Yukiori.Core/RayGiScene.cs",
+    "src/Yukiori.Core/RayGiToonPaletteMath.cs",
+    "src/Yukiori.Core/RenderingPolicy.cs",
+    "src/Yukiori.Core/SceneAppearance.cs",
+    "src/Yukiori.Core/SceneLightingSnapshot.cs",
+    "src/Yukiori.Core/SceneSnapshot.cs",
+    "src/Yukiori.Core/ToonRamp.cs",
+    "src/Yukiori.Core/ViewportOverlaySnapshot.cs",
+    "src/Yukiori.Core/Yukiori.Core.csproj",
+    "src/Yukiori.Formats/PmmDocument.cs",
+    "src/Yukiori.Formats/PmmFormatException.cs",
+    "src/Yukiori.Formats/PmmReader.cs",
+    "src/Yukiori.Formats/PmxFormatException.cs",
+    "src/Yukiori.Formats/PmxModel.cs",
+    "src/Yukiori.Formats/PmxOriginalFrameAdapter.cs",
+    "src/Yukiori.Formats/PmxOriginalOutlineAdapter.cs",
+    "src/Yukiori.Formats/PmxOriginalStyleAdapter.cs",
+    "src/Yukiori.Formats/PmxReader.cs",
+    "src/Yukiori.Formats/PmxSceneAdapter.cs",
+    "src/Yukiori.Formats/VmdFormatException.cs",
+    "src/Yukiori.Formats/VmdMotion.cs",
+    "src/Yukiori.Formats/VmdReader.cs",
+    "src/Yukiori.Formats/Yukiori.Formats.csproj",
+    "src/Yukiori.Physics.Bepu/BepuCharacterPhysicsBackend.cs",
+    "src/Yukiori.Physics.Bepu/BepuPhysicsBackend.cs",
+    "src/Yukiori.Physics.Bepu/Yukiori.Physics.Bepu.csproj",
+    "src/Yukiori.Physics/CharacterPhysicsDefinition.cs",
+    "src/Yukiori.Physics/CharacterPhysicsSession.cs",
+    "src/Yukiori.Physics/ICharacterPhysicsBackend.cs",
+    "src/Yukiori.Physics/Yukiori.Physics.csproj",
+    "src/Yukiori.Rendering.D3D12/AssemblyInfo.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12CaptureTiming.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12ConstructionScope.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12FrameSession.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12GpuCache.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12GpuRuntime.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12HardwareRayGi.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12LightGizmoPass.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12NativeSceneLights.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12RayGiDenoiser.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12RayGiRenderer.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12RayGiShaders.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12RetainedResource.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12SmaaPass.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12SoftwareRayGi.cs",
+    "src/Yukiori.Rendering.D3D12/D3D12SwapchainPresenter.cs",
+    "src/Yukiori.Rendering.D3D12/DxcShaderCompiler.cs",
+    "src/Yukiori.Rendering.D3D12/FullscreenTriangleShaders.cs",
+    "src/Yukiori.Rendering.D3D12/RayGiContracts.cs",
+    "src/Yukiori.Rendering.D3D12/SoftwareTraceHlsl.cs",
+    "src/Yukiori.Rendering.D3D12/Yukiori.Rendering.D3D12.csproj",
+    "tests/Mda.Integration.Tests/Mda.Integration.Tests.csproj",
+    "tests/Yukiori.Application.Tests/MaterialMorphAdapterTests.cs",
+    "tests/Yukiori.Application.Tests/PmmAssetPathResolverTests.cs",
+    "tests/Yukiori.Application.Tests/PmmMotionAdapterTests.cs",
+    "tests/Yukiori.Application.Tests/PmmProjectImportTests.cs",
+    "tests/Yukiori.Application.Tests/SceneLightingEditorTests.cs",
+    "tests/Yukiori.Application.Tests/Yukiori.Application.Tests.csproj",
+    "tests/Yukiori.Formats.Tests/PmmReaderTests.cs",
+    "tests/Yukiori.Formats.Tests/PmxAcceptanceTests.cs",
+    "tests/Yukiori.Formats.Tests/PmxBoundaryRegressionTests.cs",
+    "tests/Yukiori.Formats.Tests/PmxOriginalFrameAdapterTests.cs",
+    "tests/Yukiori.Formats.Tests/PmxOriginalOutlineAdapterTests.cs",
+    "tests/Yukiori.Formats.Tests/PmxOriginalStyleAdapterTests.cs",
+    "tests/Yukiori.Formats.Tests/PmxSceneAdapterTests.cs",
+    "tests/Yukiori.Formats.Tests/VmdIkTrackTests.cs",
+    "tests/Yukiori.Formats.Tests/VmdReaderTests.cs",
+    "tests/Yukiori.Formats.Tests/Yukiori.Formats.Tests.csproj",
+    "tools/Yukiori.PmxScan/Program.cs",
+    "tools/Yukiori.PmxScan/Yukiori.PmxScan.csproj"
+  ]
+}

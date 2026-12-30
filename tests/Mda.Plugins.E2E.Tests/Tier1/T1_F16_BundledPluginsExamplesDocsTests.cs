@@ -163,8 +163,7 @@ public sealed class T1_F16_BundledPluginsExamplesDocsTests
         string renderingDocs = File.ReadAllText(renderingDocsPath);
         Assert.Contains("space2", renderingDocs);
 
-        string indexPath = Path.Combine(repoRoot, "src", "SOURCE_INDEX.json");
-        using var doc = JsonDocument.Parse(File.ReadAllText(indexPath));
+        using var doc = RepoGateRunner.ReadSourceIndex(repoRoot);
         var root = doc.RootElement;
 
         var coverage = root.GetProperty("coverage");

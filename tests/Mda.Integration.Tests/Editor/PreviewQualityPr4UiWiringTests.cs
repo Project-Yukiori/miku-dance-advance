@@ -421,6 +421,148 @@ public sealed class PreviewQualityPr4UiWiringTests : IAsyncDisposable
         return true;
     }, Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
 
+    [Theory]
+    [InlineData("locked", "zh-CN")]
+    [InlineData("invalid", "en")]
+    [InlineData("invalid", "ja")]
+    [InlineData("missing", "en")]
+    [InlineData("valid", "en")]
+    [InlineData("memory", "en")]
+    [InlineData("classic", "en")]
+    public async Task CopyPreviewToExportRespectsStoredDraft(string state, string language)
+    {
+        if (state == "locked" && !OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Requires Windows file sharing semantics.");
+            return;
+        }
+
+        await session.Dispatch(() =>
+        {
+            string path = Path.Combine(Path.GetTempPath(), $"output-{Guid.NewGuid():N}.json");
+            string previous = EditorLocalization.CurrentLanguage;
+            bool classic = state == "classic";
+            bool persist = state != "memory";
+            using var shell = new EditorShellViewModel();
+            EditorPreviewSettingsWindow? dialog = null;
+            try
+            {
+                EditorLocalization.SetLanguage(language);
+                var model = new OutputSettingsViewModel
+                {
+                    MediaKindIndex = 2, EncoderIndex = 1, Width = 864, Height = 486,
+                    StartFrame = 3, EndFrame = 42, PreRoll = 2, TimeoutSeconds = 123,
+                    Destination = Path.ChangeExtension(path, ".mp4")
+                };
+                Assert.True(model.TryCreate(out var original), model.ValidationMessage);
+                Assert.NotNull(original);
+                Assert.NotNull(original.VideoOptions);
+                if (state != "missing") EditorPreferences.SaveOutputSettings(original, path);
+                if (state == "invalid") File.WriteAllText(path, "{");
+                byte[]? before = File.Exists(path) ? File.ReadAllBytes(path) : null;
+                Assert.Null(shell.OutputSettings);
+                var quality = new ViewQualityOptions(Antialiasing: classic ? FrameAntialiasing.Off : FrameAntialiasing.Msaa2X,
+                    SpatialSamples: 1, SurfaceOrder: SurfaceDrawOrder.Original);
+                var vm = new EditorPreviewSettingsViewModel(quality, new EditorPreviewCapabilities(),
+                    isClassicEngine: classic, persistCustomPresets: false,
+                    copyToExportQuality: q => EditorWindow.CopyPreviewQualityToExport(shell, q, persist, classic, path));
+                dialog = new EditorPreviewSettingsWindow(vm);
+                dialog.Show();
+                Dispatcher.UIThread.RunJobs();
+                var button = dialog.FindControl<Button>("CopyToExportButton")!;
+                Assert.Equal(!classic, button.IsEnabled);
+                if (classic)
+                {
+                    Assert.False(vm.CopyToExport());
+                    Assert.Null(shell.OutputSettings);
+                    Assert.Equal(before, File.ReadAllBytes(path));
+                    return true;
+                }
+                void Copy()
+                {
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                if (state is "locked" or "invalid")
+                {
+                    if (state == "locked") CopyWithTransientReadFailure(path, Copy);
+                    else Copy();
+                    Assert.Equal(before, File.ReadAllBytes(path));
+                    Assert.Null(shell.OutputSettings);
+                    var warning = dialog.FindControl<TextBlock>("PreviewValidationMessage")!;
+                    Assert.True(warning.IsEffectivelyVisible);
+                    Assert.Equal(EditorLocalization.Text("Mda.Text.Preview.ExportCopyReadFailed"), warning.Text);
+                    Assert.DoesNotContain(path, warning.Text!, StringComparison.OrdinalIgnoreCase);
+                    if (state == "invalid") EditorPreferences.SaveOutputSettings(original, path);
+                }
+                Copy();
+                Assert.False(vm.HasValidationMessage, vm.ValidationMessage);
+                var applied = shell.OutputSettings;
+                Assert.NotNull(applied);
+                Assert.False(applied.AutomaticAntialiasing);
+                Assert.Equal(FrameAntialiasing.Msaa2X, applied.Request.Quality!.Antialiasing);
+                Assert.Equal(applied.Preset.Export.Quality, applied.Request.Quality);
+                if (!persist)
+                {
+                    Assert.Equal(before, File.ReadAllBytes(path));
+                    Assert.NotEqual(original.Destination, applied.Destination);
+                    return true;
+                }
+
+                var saved = EditorPreferences.LoadOutputSettings(out var diagnostic, path);
+                Assert.Null(diagnostic);
+                Assert.NotNull(saved);
+                Assert.Equal(applied.Request.Quality, saved.Request.Quality);
+                Assert.Equal(saved.Preset.Export.Quality, saved.Request.Quality);
+                Assert.False(saved.AutomaticAntialiasing);
+                if (state != "missing")
+                {
+                    foreach (var draft in new[] { applied, saved })
+                    {
+                        var plan = draft.Request.Plan;
+                        Assert.Equal((864, 486, 3u, 42u, 2u, false), (plan.Width, plan.Height, plan.StartFrame,
+                            plan.EndFrame, plan.PhysicsPreRollFrames, plan.IncludeEndFrame));
+                        Assert.Equal(original.Request.Plan.FrameRate, plan.FrameRate);
+                        Assert.Equal(original.Request.CaptureMemory, draft.Request.CaptureMemory);
+                        Assert.Equal(original.Destination, draft.Destination);
+                        Assert.Equal(original.VideoOptions, draft.VideoOptions);
+                        Assert.Equal(original.Preset.Encoding?.DataJson, draft.Preset.Encoding?.DataJson);
+                        Assert.Equal(original.Preset.Preview, draft.Preset.Preview);
+                        Assert.Equal(original.Preset.Export with { Quality = draft.Request.Quality }, draft.Preset.Export);
+                    }
+                }
+                return true;
+            }
+            finally
+            {
+                dialog?.Close();
+                EditorLocalization.SetLanguage(previous);
+                File.Delete(path);
+            }
+        }, Token);
+    }
+
+    private static void CopyWithTransientReadFailure(string path, Action copy)
+    {
+        using var blocker = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        int thread = Environment.CurrentManagedThreadId;
+        int conflicts = 0;
+        void Release(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
+        {
+            if (Environment.CurrentManagedThreadId != thread ||
+                args.Exception is not IOException { HResult: unchecked((int)0x80070020) } error ||
+                !error.Message.Contains(path, StringComparison.OrdinalIgnoreCase)) return;
+            conflicts++;
+            blocker.Dispose();
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += Release;
+        try { copy(); }
+        finally { AppDomain.CurrentDomain.FirstChanceException -= Release; }
+        Assert.Equal(1, conflicts);
+    }
+
     [Fact]
     public async Task ExportBidirectionalCopyAndCustomPresetJsonRoundTripAllPr1Pr2Pr3FieldsAndLocalize() => await session.Dispatch(() =>
     {

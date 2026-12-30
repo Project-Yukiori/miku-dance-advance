@@ -157,7 +157,13 @@ public partial class EditorWindow
         ArgumentNullException.ThrowIfNull(previewQuality);
         var exportQuality = StripPreviewOnlyForExport(previewQuality);
         exportQuality.Validate();
-        var baseDraft = shell.OutputSettings ?? (persistPreferences ? EditorPreferences.LoadOutputSettings(out _, outputSettingsPath) : null);
+        var baseDraft = shell.OutputSettings;
+        if (baseDraft is null && persistPreferences)
+        {
+            baseDraft = EditorPreferences.LoadOutputSettings(out var diagnostic, outputSettingsPath);
+            if (diagnostic is not null)
+                throw new InvalidOperationException(EditorLocalization.Text("Mda.Text.Preview.ExportCopyReadFailed"));
+        }
         if (baseDraft is null)
         {
             if (!shell.CreateOutputSettingsViewModel().TryCreate(out baseDraft) || baseDraft is null)

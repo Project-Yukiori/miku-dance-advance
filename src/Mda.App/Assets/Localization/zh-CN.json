@@ -1927,6 +1927,7 @@
   "Mda.Text.Preview.LoadFromExport": "从导出载入",
   "Mda.Text.Preview.CopiedToExport": "已将当前画质参数复制到导出设置。",
   "Mda.Text.Preview.LoadedFromExport": "已从导出设置载入画质参数，点击「应用」后生效。",
+  "Mda.Text.Preview.ExportCopyReadFailed": "无法读取导出设置，未复制画质。请在设置文件可读后重试。",
   "Mda.Text.Preview.ExportCopyUnavailable": "当前无法创建或更新导出设置。",
   "Mda.Text.Preview.ExportLoadUnavailable": "当前没有可载入的导出设置。",
   "Mda.Text.Preview.Cat.Overview": "总览与预设",

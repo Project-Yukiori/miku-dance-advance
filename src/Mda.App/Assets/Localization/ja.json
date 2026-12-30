@@ -1927,6 +1927,7 @@
   "Mda.Text.Preview.LoadFromExport": "出力から読込",
   "Mda.Text.Preview.CopiedToExport": "現在の画質設定を出力設定へコピーしました。",
   "Mda.Text.Preview.LoadedFromExport": "出力設定から画質を読み込みました。「適用」で反映されます。",
+  "Mda.Text.Preview.ExportCopyReadFailed": "出力設定を読み込めなかったため、画質はコピーされませんでした。設定ファイルが読み取れる状態で再試行してください。",
   "Mda.Text.Preview.ExportCopyUnavailable": "現在、出力設定を作成または更新できません。",
   "Mda.Text.Preview.ExportLoadUnavailable": "読み込める出力設定がありません。",
   "Mda.Text.Preview.Cat.Overview": "概要とプリセット",

@@ -1927,6 +1927,7 @@
   "Mda.Text.Preview.LoadFromExport": "Load from Export",
   "Mda.Text.Preview.CopiedToExport": "Copied current quality settings to Export settings.",
   "Mda.Text.Preview.LoadedFromExport": "Loaded quality settings from Export settings. Click Apply to keep them.",
+  "Mda.Text.Preview.ExportCopyReadFailed": "Could not read export settings. Quality was not copied. Try again when the settings file is readable.",
   "Mda.Text.Preview.ExportCopyUnavailable": "Unable to create or update Export settings right now.",
   "Mda.Text.Preview.ExportLoadUnavailable": "No Export settings are available to load.",
   "Mda.Text.Preview.Cat.Overview": "Overview & Presets",

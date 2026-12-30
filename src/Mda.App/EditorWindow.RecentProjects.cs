@@ -37,14 +37,12 @@ public partial class EditorWindow
 
     private void RefreshRecentProjectsMenu(object? sender, RoutedEventArgs args) => RefreshRecentProjectsMenu();
 
-    internal void RefreshRecentProjectsMenu() => RefreshRecentProjectsMenu(null);
-
-    private void RefreshRecentProjectsMenu(EditorRecentProjectsSnapshot? snapshot)
+    internal void RefreshRecentProjectsMenu()
     {
         var menu = this.FindControl<MenuItem>("RecentProjectsMenuItem");
         if (menu is null || _recentProjects is null) return;
 
-        var entries = (snapshot ?? _recentProjects.Load()).RecentProjects;
+        var entries = _recentProjects.Load().RecentProjects;
         menu.Items.Clear();
 
         if (entries.IsDefaultOrEmpty)
@@ -112,13 +110,9 @@ public partial class EditorWindow
                 EditorLocalization.Text("Mda.Text.Ux.File.RemoveFromRecentProjects"));
             if (remove)
             {
-                _recentProjects.RemoveProject(normalized);
-                // A fallback or the in-memory mutation alone cannot confirm removal on disk.
-                var saved = _recentProjects.Load(out bool recovered);
-                if (recovered || saved.RecentProjects.Contains(normalized, StringComparer.OrdinalIgnoreCase))
-                    shell.OperationStatus = EditorLocalization.Text("Mda.Text.Ux.File.RecentProjectRemovalFailed");
-                else
-                    RefreshRecentProjectsMenu(saved);
+                _recentProjects.RemoveProject(normalized, out bool removed);
+                if (removed) RefreshRecentProjectsMenu();
+                else shell.OperationStatus = EditorLocalization.Text("Mda.Text.Ux.File.RecentProjectRemovalFailed");
             }
             return false;
         }
@@ -127,10 +121,12 @@ public partial class EditorWindow
 
     internal void ClearRecentProjects()
     {
-        _recentProjects.ClearRecentProjects();
-        RefreshRecentProjectsMenu();
+        _recentProjects.ClearRecentProjects(out bool cleared);
+        if (cleared) RefreshRecentProjectsMenu();
         if (_shell is { } shell)
-            shell.OperationStatus = EditorLocalization.Text("Mda.Text.Ux.File.RecentProjectsCleared");
+            shell.OperationStatus = EditorLocalization.Text(cleared
+                ? "Mda.Text.Ux.File.RecentProjectsCleared"
+                : "Mda.Text.Ux.File.RecentProjectsClearFailed");
     }
 
     private void RememberOpenedOrSavedProject(string path)

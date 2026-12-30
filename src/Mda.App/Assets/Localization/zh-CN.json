@@ -1817,6 +1817,7 @@
   "Mda.Text.Ux.File.RecentProjects": "最近打开的工程",
   "Mda.Text.Ux.File.RecentProjectsEmpty": "暂无最近工程",
   "Mda.Text.Ux.File.ClearRecentProjects": "清空最近工程",
+  "Mda.Text.Ux.File.RecentProjectsClearFailed": "未能清空最近打开的工程列表。请稍后重试。",
   "Mda.Text.Ux.File.RecentProjectsCleared": "已清空最近打开的工程列表。",
   "Mda.Text.Ux.File.RecentProjectMissingTitle": "找不到工程文件",
   "Mda.Text.Ux.File.RecentProjectMissingMessage": "找不到工程文件“{0}”（可能已被移动或删除）。\n路径：{1}\n\n是否从“最近打开的工程”列表中移除此项？",

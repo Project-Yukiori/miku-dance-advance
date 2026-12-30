@@ -417,9 +417,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             coreRoles[i] = baseRole;
             // PtStyled excludes stage draws, but its characters still share the room's lighting.
             hasPhysicalStage |= flags.PhysicalStage && flags.SurfaceEnabled && mat.IndexCount > 0;
-            var groupKey = flags.LightReceiverObjectId is { } receiverId && receiverId != Guid.Empty
-                ? (-1, receiverId)
-                : (FindMaterialDeformationRange(scene, mat), Guid.Empty);
+            var groupKey = CharacterGroup(scene, mat, flags);
             groupKeyByMaterial[i] = groupKey;
             if (coreRoles[i] == MaterialSemanticRole.Face && !(excludePhysicalStage && flags.PhysicalStage))
             {
@@ -433,7 +431,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         }
 
         // Assign per-character Stencil Group IDs (1..31) ONLY to groups having BOTH Hair and Eye/Eyebrow/Eyelash.
-        // Prioritize explicit groups (LightReceiverObjectId != Guid.Empty or DeformationRange >= 0) first,
+        // Prioritize identified instances, receivers and deformation ranges first,
         // then fallback group (-1, Guid.Empty) if slots remain; overflow (>31) gets 0 with no % 31 wrapping.
         var groupParticipation = new Dictionary<(int RangeIdx, Guid ObjectId), (bool HasHair, bool HasEyeOverHair)>();
         var groupOrder = new List<(int RangeIdx, Guid ObjectId)>();
@@ -2280,6 +2278,17 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         entry.FaceMaterialIndices = span.ToArray();
         entry.HasFaceBasis = true;
         return basis;
+    }
+
+    internal static (int RangeIdx, Guid ObjectId) CharacterGroup(SceneSnapshot scene, SceneMaterial mat,
+        OriginalFrameMaterialFlags flags)
+    {
+        // Keep explicit instance keys disjoint from receiver keys, including when a frame is recomposed.
+        if (flags.CharacterGroupId != Guid.Empty)
+            return (-2, flags.CharacterGroupId);
+        return flags.LightReceiverObjectId is { } receiverId && receiverId != Guid.Empty
+            ? (-1, receiverId)
+            : (FindMaterialDeformationRange(scene, mat), Guid.Empty);
     }
 
     private static int FindMaterialDeformationRange(SceneSnapshot scene, SceneMaterial mat)

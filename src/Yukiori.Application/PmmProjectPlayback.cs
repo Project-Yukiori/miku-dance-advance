@@ -17,6 +17,8 @@ public sealed partial class PmmProjectPlayback : IDisposable
 {
     private sealed class Entry(PreparedPmmModel source,OriginalFrameScene rest)
     {
+        // Repeated references can share the model, rest pose and light receiver, but not a head.
+        private readonly Guid characterGroupId = Guid.NewGuid();
         public PreparedPmmModel Source {get;}=source;
         public OriginalFrameScene Rest {get;}=SceneModelShadingPolicy.Apply(rest, source.Purpose.Role);
         public CharacterAnimationController? Controller;
@@ -30,7 +32,9 @@ public sealed partial class PmmProjectPlayback : IDisposable
             set
             {
                 var flags=value.Materials.Select((flags,index)=>flags with
-                    { GiToonResponseOverride=Rest.Materials[index].GiToonResponseOverride??flags.GiToonResponseOverride,
+                    { CharacterGroupId=characterGroupId,
+                      LightReceiverObjectId=Rest.Materials[index].LightReceiverObjectId,
+                      GiToonResponseOverride=Rest.Materials[index].GiToonResponseOverride??flags.GiToonResponseOverride,
                       CharacterToonResponse=Rest.Materials[index].CharacterToonResponse??flags.CharacterToonResponse,
                       CharacterOutlineStyle=Rest.Materials[index].CharacterOutlineStyle??flags.CharacterOutlineStyle });
                 frame=SceneModelShadingPolicy.Apply(new(value.Surface,value.Outline,value.OutlineOptions,

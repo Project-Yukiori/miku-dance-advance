@@ -1956,14 +1956,15 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         return AttachGatherCoverage(plan, draws, coverage, ends, scene, viewProjection, localBounds, provenBounds);
     }
 
-    // A block fills 32 KiB of contiguous rectangles. Require at least two
-    // full blocks before paying for scheduling and ordered compaction.
+    // Keep 32 KiB blocks for load balancing, but amortize scheduling and
+    // ordered compaction over several blocks per worker.
     private const int ProjectionBlockSize = 32 * 1024 / (4 * sizeof(int));
+    private const int TrianglesPerWorker = 4 * ProjectionBlockSize;
     private readonly record struct ProjectionBlock(int FirstIndex, int Output, int Count, bool Posed);
     private readonly List<ProjectionBlock> projectionBlocks = [];
 
     internal static int ProjectionWorkers(long triangles, int processors)
-        => triangles > Array.MaxLength ? 1 : Math.Clamp((int)(triangles / ProjectionBlockSize), 1, processors);
+        => triangles > Array.MaxLength ? 1 : Math.Clamp((int)(triangles / TrianglesPerWorker), 1, processors);
 
     private bool TryProjectParallel(SceneSnapshot scene, SceneSnapshot staticView, List<int> draws,
         OriginalVisibilityBounds[] bounds, Matrix4x4 projection, Matrix4x4 viewProjection,

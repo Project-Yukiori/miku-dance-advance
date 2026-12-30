@@ -323,6 +323,10 @@ public sealed class ModernV2TransparencyPlanTests
     public void ProjectionConcurrencyRequiresWorkAndAvailableProcessors()
     {
         Assert.Equal(1, ModernV2SceneAnalyzer.ProjectionWorkers(2, 16));
+        Assert.Equal(1, ModernV2SceneAnalyzer.ProjectionWorkers(16_383, 8));
+        Assert.Equal(2, ModernV2SceneAnalyzer.ProjectionWorkers(16_384, 8));
+        Assert.Equal(2, ModernV2SceneAnalyzer.ProjectionWorkers(24_575, 8));
+        Assert.Equal(3, ModernV2SceneAnalyzer.ProjectionWorkers(24_576, 8));
         Assert.Equal(1, ModernV2SceneAnalyzer.ProjectionWorkers(100_000, 1));
         Assert.Equal(3, ModernV2SceneAnalyzer.ProjectionWorkers(100_000, 3));
         Assert.Equal(1, ModernV2SceneAnalyzer.ProjectionWorkers((long)Array.MaxLength + 1, 4));
@@ -339,10 +343,11 @@ public sealed class ModernV2TransparencyPlanTests
         SceneSnapshot staticView, List<int> draws, OriginalVisibilityBounds[] bounds, Matrix4x4 projection,
         Matrix4x4 viewProjection, int width, int height, int triangles, int workers, out int full);
 
-    [Fact]
-    public void LargeProjectionMatchesOrderedCoverageAcrossPoseAndCameraChanges()
+    [Theory]
+    [InlineData(3073)]
+    [InlineData(8193)]
+    public void LargeProjectionMatchesOrderedCoverageAcrossPoseAndCameraChanges(int repeats)
     {
-        const int repeats = 3073;
         Vector3[] points = [new(-.5f, -.25f, 1), new(.5f, -.25f, 1), new(0, .25f, 1),
             new(3, 0, 1), new(4, 0, 1), new(4, 1, 1)];
         var vertices = points.Select(p => new SceneVertex(p, Vector3.UnitZ, Vector2.Zero)).ToArray();

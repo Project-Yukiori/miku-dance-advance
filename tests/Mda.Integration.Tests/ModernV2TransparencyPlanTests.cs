@@ -346,6 +346,21 @@ public sealed class ModernV2TransparencyPlanTests
     }
 
     [Fact]
+    public void GrowingCoverageReusesOneBucketAcrossVisibilityChanges()
+    {
+        int[] scratch = [];
+        ModernV2TransparencyPlan.EnsureScratch(ref scratch, 32768);
+        Assert.Equal(32768, scratch.Length);
+        ModernV2TransparencyPlan.EnsureScratch(ref scratch, 32769);
+        Assert.Equal(65536, scratch.Length);
+        int[] grown = scratch;
+        for (int count = 32770; count <= 32800; count++)
+            ModernV2TransparencyPlan.EnsureScratch(ref scratch, count);
+        ModernV2TransparencyPlan.EnsureScratch(ref scratch, 0);
+        Assert.Same(grown, scratch);
+    }
+
+    [Fact]
     public void ProjectionConcurrencyRequiresWorkAndAvailableProcessors()
     {
         Assert.Equal(1, ModernV2SceneAnalyzer.ProjectionWorkers(2, 16));

@@ -214,6 +214,15 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
     }
 
 
+    // The caller overwrites the active prefix. Never copy stale entries
+    // or shrink when visibility changes by one primitive between frames.
+    internal static void EnsureScratch<T>(ref T[] buffer, int count)
+    {
+        if (count <= buffer.Length) return;
+        uint bucket = BitOperations.RoundUpToPowerOf2((uint)count);
+        buffer = new T[(int)Math.Min(bucket, (uint)Array.MaxLength)];
+    }
+
     private readonly record struct FullRun(int Start, int Length);
 
     // Only batch positive unit contributions. Other inputs retain the scalar arithmetic,

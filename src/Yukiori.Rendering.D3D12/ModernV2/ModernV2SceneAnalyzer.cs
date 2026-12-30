@@ -1811,7 +1811,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         projectionHoles.Clear();
         boundedHoles.Clear();
         translucentCoverageScratch.Clear();
-        if (coverageEnds.Length < draws.Count) coverageEnds = new int[draws.Count];
+        ModernV2TransparencyPlan.EnsureScratch(ref coverageEnds, draws.Count);
         Span<Vector3> corners = stackalloc Vector3[3];
         int full = 0, triangles = 0;
         int workers = ProjectionWorkers(triangleCount, Environment.ProcessorCount);
@@ -1863,7 +1863,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         if (pixels > 0 && full > 0 && full > (budget - 4 * pixels) / stride / pixels
             && triangles <= (budget - 4L * samples) / stride / samples)
         {
-            if (boundedEnds.Length < draws.Count) boundedEnds = new int[draws.Count];
+            ModernV2TransparencyPlan.EnsureScratch(ref boundedEnds, draws.Count);
             int draw = 0;
             double error = ModernV2TransparencyPlan.ClipError(scene, viewProjection);
             if (double.IsFinite(error))

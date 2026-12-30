@@ -27,6 +27,8 @@ public sealed record ModernV2ShadowOptions(
     bool EnableSceneCsm = true,
     int SceneCsmCascadeCount = 3,
     int SceneCsmResolution = 2048,
+    // Far limit for fitting the camera slices. The last light map can cover
+    // additional receivers and fades at its own boundary, not at a view plane.
     float SceneCsmMaxDistance = 120f,
     float SceneCsmSplitLambda = 0.65f,
     bool EnableHairOnFaceShadow = true,

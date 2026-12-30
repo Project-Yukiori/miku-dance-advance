@@ -227,6 +227,89 @@ public sealed partial class EditorProjectPersistenceRoutingTests
         }, Token);
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RightsCopiesRespectMovedUpgradeSourceAfterAdoption(bool recovered, bool occupied)
+        => await Headless.Dispatch(() =>
+        {
+            using var files = new Fixture();
+            using var workspace = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("cache") };
+            var source = Legacy(files, classic: false);
+            var original = File.ReadAllBytes(source);
+            workspace.Open(source, Token);
+            if (recovered) RecoverPendingUpgrade(workspace, source, files.Path("checkpoint.pma"));
+            var active = files.Path("active.pma");
+            workspace.SaveAsNew(active, Token);
+            Assert.False(workspace.NeedsUpgradeCopy);
+            Assert.Equal(source, workspace.UpgradeSourcePath);
+            var baseline = File.ReadAllBytes(active);
+            var moved = files.Path("moved.pma");
+            File.Move(source, moved);
+            using var other = new Fixture();
+            if (occupied) File.Copy(Legacy(other, classic: false), source);
+            var occupant = occupied ? File.ReadAllBytes(source) : null;
+
+            workspace.Edit(e => e.Settings = e.Settings with { Height = 900 });
+            var revision = workspace.CaptureRightsRevision();
+            var review = workspace.InspectRights(token: Token);
+            var rejected = Assert.Throws<IOException>(() => workspace.Save(source, Token));
+            Assert.Equal(EditorLocalization.Text("Mda.Text.Project.UpgradeNewFile"), rejected.Message);
+            CheckUnchanged();
+            foreach (var mode in new[] { SaveAudienceMode.PrivateComplete, SaveAudienceMode.PublicSharePackage })
+            {
+                void Export(string path) => workspace.SaveRightsCopy(path, review, mode, new HashSet<string>());
+                foreach (var blocked in new[] { source, active })
+                {
+                    var error = Assert.Throws<IOException>(() => Export(blocked));
+                    Assert.Equal(EditorLocalization.Text("Mda.Text.Project.ChooseAnotherName"), error.Message);
+                    CheckUnchanged();
+                }
+
+                var copy = files.Path(mode + ".pma");
+                Export(copy);
+                CheckUnchanged();
+                if (mode == SaveAudienceMode.PrivateComplete) CheckUpgrade(copy);
+                else
+                {
+                    using var zip = ZipFile.OpenRead(copy);
+                    var manifest = ReadPackageManifest(zip);
+                    Assert.Null(manifest["optionalExtensions"]![Note]);
+                    var paths = manifest["files"]!.AsArray().Select(row => (string)row!["path"]!);
+                    Assert.DoesNotContain(Standard, paths);
+                    Assert.DoesNotContain(Alias, paths);
+                    Assert.Null(zip.GetEntry("blobs/" + Digest(Payload)));
+                }
+                using var opened = new EditorProjectWorkspace { PackageCacheDirectory = files.Path(mode.ToString()) };
+                opened.Open(copy, Token);
+                Assert.Equal(900, opened.Session!.Settings.Height);
+                Assert.Single(opened.Motions);
+            }
+
+            // The adopted destination remains writable through ordinary Save.
+            workspace.Save(active, Token);
+            Assert.False(workspace.IsDirty);
+            CheckUpgrade(active);
+            using var saved = new EditorProjectWorkspace { PackageCacheDirectory = files.Path("saved-cache") };
+            saved.Open(active, Token);
+            Assert.Equal(900, saved.Session!.Settings.Height);
+            return Task.FromResult(true);
+
+            void CheckUnchanged()
+            {
+                Assert.Equal(revision, workspace.CaptureRightsRevision());
+                Assert.Equal(active, workspace.ProjectPath);
+                Assert.True(workspace.IsDirty);
+                Assert.Equal(900, workspace.Session!.Settings.Height);
+                Assert.Equal(original, File.ReadAllBytes(moved));
+                Assert.Equal(baseline, File.ReadAllBytes(active));
+                if (occupant is null) Assert.False(Path.Exists(source));
+                else Assert.Equal(occupant, File.ReadAllBytes(source));
+            }
+        }, Token);
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RightsRequireProtectedUpgradeBeforeBothExports(bool replaced)

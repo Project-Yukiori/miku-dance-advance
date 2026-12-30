@@ -29,11 +29,12 @@ internal static class ModernV2MortonCoverage
         private sealed record Order(int Start, int[] Triangles);
         private readonly Order?[] orders = new Order[count];
 
+        // Do not rebuild on each edit of a mesh that keeps its old index storage.
+        internal bool Matches(SceneSnapshot geometry)
+            => ReferenceEquals(geometry.VertexRevision, revision) && geometry.Materials.Count == orders.Length;
+
         internal int[]? GetOrder(SceneSnapshot geometry, int index)
         {
-            // Do not rebuild on each edit of a mesh that keeps its old index storage.
-            if (!ReferenceEquals(geometry.VertexRevision, revision) || geometry.Materials.Count != orders.Length)
-                return null;
             var material = geometry.Materials[index];
             var order = Volatile.Read(ref orders[index]);
             if (order is null)
@@ -160,18 +161,17 @@ internal static class ModernV2MortonCoverage
 
             if (scene.Indices.Length / 3 > MaximumTriangles) return false;
             var mesh = GetMesh(scene);
-            if (mesh is null) return false;
+            var geometry = scene.StaticVertexView;
+            if (mesh is null || !mesh.Matches(geometry)) return false;
 
             // Balance original-order group totals against the final scalar prefix scan.
             groupSize = (int)Math.Sqrt(input.Count);
             groups = (input.Count - 1) / groupSize + 1;
-            Ensure(ref sums, groups);
-            Ensure(ref full, groups);
+            Plan.EnsureScratch(ref sums, groups);
+            Plan.EnsureScratch(ref full, groups);
             Array.Clear(full, 0, groups);
-            Ensure(ref ordered, input.Count);
+            Plan.EnsureScratch(ref ordered, input.Count);
             var viewport = new Rect(0, 0, width, height);
-            var geometry = scene.StaticVertexView;
-
             int start = 0, skip = 0;
             localCount = 0;
             for (int d = 0; d < draws.Count; d++)
@@ -190,7 +190,7 @@ internal static class ModernV2MortonCoverage
 
                 // Projection compacts away empty rectangles. Reconstruct material-local
                 // ordinals from the holes in the selected pass, never from a previous frame.
-                Ensure(ref ranks, count);
+                Plan.EnsureScratch(ref ranks, count);
                 int rank = start;
                 for (int i = 0; i < count; i++)
                 {
@@ -225,7 +225,7 @@ internal static class ModernV2MortonCoverage
         {
             int used = (localCount - 1) / LeafSize + 1;
             leaves = (int)BitOperations.RoundUpToPowerOf2((uint)used);
-            Ensure(ref boxes, 2 * leaves);
+            Plan.EnsureScratch(ref boxes, 2 * leaves);
             Array.Clear(boxes, leaves, leaves);
             for (int i = 0; i < localCount; i++)
             {
@@ -244,11 +244,6 @@ internal static class ModernV2MortonCoverage
 
         private static Rect Union(Rect a, Rect b) => a.IsEmpty ? b : b.IsEmpty ? a :
             new(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));
-
-        private static void Ensure<T>(ref T[] array, int count)
-        {
-            if (array.Length < count) array = new T[count];
-        }
 
         internal int Sum(Rect tile, int samples, long capacity, out long fragments)
         {

@@ -115,6 +115,40 @@ public sealed class ModernV2MortonCoverageTests
     }
 
     [Fact]
+    public void GrowingVisiblePrefixReusesScratchAfterCrossingBucketBoundary()
+    {
+        const int count = 32800;
+        var mesh = Mesh(count);
+        var frame = new ModernV2MortonCoverage.Frame();
+        var item = new Plan.PrimitiveCoverage(new(0, 0, 2, 2), 1);
+        var coverage = new List<Plan.PrimitiveCoverage>(count);
+        var holes = new List<int>(32);
+        int[] ends = [0];
+        frame.Bind(mesh, [0], ends, holes);
+
+        bool Refit(int visible)
+        {
+            ends[0] = visible;
+            while (coverage.Count < visible) coverage.Add(item);
+            holes.Clear();
+            for (int i = visible; i < count; i++) holes.Add(i);
+            return frame.TryRefit(coverage, 64, 64, 1);
+        }
+
+        Assert.False(Refit(32768));
+        Assert.True(Refit(32768));
+        Assert.True(Refit(32769));
+        bool fitted = true;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 32770; i <= count; i++) fitted &= Refit(i);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(fitted);
+        Assert.Equal(0, allocated);
+        Assert.Equal(count, frame.Sum(new(0, 0, 2, 2), 1, 4 * count, out long fragments));
+        Assert.Equal(4 * count, fragments);
+    }
+
+    [Fact]
     public void IndependentViewsCanInitializeTheSameResourceConcurrently()
     {
         var mesh = Mesh(97);

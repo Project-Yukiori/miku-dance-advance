@@ -18,9 +18,19 @@ internal sealed partial class ModernV2SceneAnalyzer
     {
         if (plan.Tiles.Length < 2 || ends is null || scene.World != Matrix4x4.Identity) return plan;
 
+        // Do not scan coverage and replay geometry to save less than one
+        // projection block of candidate commands. Certified bounds need no replay.
+        long candidates = (long)draws.Count * plan.Tiles.Length;
+        if (!provenBounds && candidates < ProjectionBlockSize) return plan;
         plan.WithDrawCoverage(draws, coverage, ends);
-        if (provenBounds) return plan;
+        if (!provenBounds)
+            VerifyGatherBounds(plan, draws, scene, viewProjection, localBounds, candidates);
+        return plan;
+    }
 
+    private void VerifyGatherBounds(Plan plan, List<int> draws, SceneSnapshot scene,
+        Matrix4x4 viewProjection, OriginalVisibilityBounds[] localBounds, long candidates)
+    {
         // A projected rectangle alone cannot exclude GPU fragments under cancellation.
         // Check even triangles omitted from the final list. Uncertain draws stay on every tile.
         double projectionNorm = Plan.Norm(viewProjection);
@@ -28,9 +38,8 @@ internal sealed partial class ModernV2SceneAnalyzer
         long triangles = 0;
         foreach (int index in draws) triangles += scene.Materials[index].IndexCount / 3;
         // Independent proof reads only the completed pose cache. Recording stays serial.
-        int workers = Math.Min(draws.Count, ProjectionWorkers(triangles, Environment.ProcessorCount));
-        plan.RequireGatherProof(ProvesBounds, workers);
-        return plan;
+        int workers = ProjectionWorkers(Math.Min(triangles, candidates), Environment.ProcessorCount);
+        plan.RequireGatherProof(ProvesBounds, Math.Min(draws.Count, workers));
 
         bool ProvesBounds(int materialIndex, Plan.Rect bounds)
         {

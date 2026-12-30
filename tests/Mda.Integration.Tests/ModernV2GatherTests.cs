@@ -66,12 +66,46 @@ public sealed class ModernV2GatherTests
         var view = Matrix4x4.CreateTranslation(-shift, 0, 0);
         Assert.True(Plan.Project(points.AsSpan(3), view, 1280, 720).Rect.IsEmpty);
         var analyzer = new ModernV2SceneAnalyzer(null!, null!);
-        // Two overlapping submissions force exact transparency despite the last
-        // draw projecting outside the viewport on the CPU.
-        var plan = analyzer.PlanTransparency(scene, [0, 0, 1], view, 1280, 720, 1, null);
+        // Keep the uncertain draw at ordinal two and force enough overlapping
+        // submissions to exercise the proof instead of the small-work fallback.
+        List<int> draws = [0, 0, 1, .. Enumerable.Repeat(0, 64)];
+        var plan = analyzer.PlanTransparency(scene, draws, view, 1280, 720, 1, null);
         Assert.NotNull(plan);
         Assert.True(plan.Tiles.Length > 1);
+        // Under an equivalent well-conditioned transform the same workload
+        // must actually cull the last material.
+        var centered = new SceneSnapshot(points.Select(p => new SceneVertex(
+            p - new Vector3(shift, 0, 0), Vector3.UnitZ, Vector2.Zero)).ToArray(),
+            [0, 1, 2, 0, 1, 2, 3, 4, 5], scene.Materials.ToArray());
+        var control = analyzer.PlanTransparency(centered, draws, Matrix4x4.Identity, 1280, 720, 1, null)!;
+        Assert.Equal(plan.Tiles, control.Tiles);
+        Assert.All(control.Tiles, tile => Assert.False(control.NeedsGather(2, 1, tile.Rect)));
         Assert.All(plan.Tiles, tile => Assert.True(plan.NeedsGather(2, 1, tile.Rect)));
+    }
+
+    [Fact]
+    public void CertifiedBoundsStillCullSmallWorkWithoutReplayingGeometry()
+    {
+        Vector3[] points = [new(-1, -1, 1), new(1, -1, 1), new(0, 1, 1),
+            new(3, 0, -1), new(4, 1, 1), new(4, -1, 1)];
+        var vertices = points.Select(p => new SceneVertex(p, Vector3.UnitZ, Vector2.Zero)).ToArray();
+        var scene = new SceneSnapshot(vertices, [0, 1, 2, 0, 1, 2, 3, 4, 5],
+            [new SceneMaterial("full", 0, 6, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f),
+             new SceneMaterial("outside", 6, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f)]);
+        var bindings = Enumerable.Repeat(new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX), 6).ToArray();
+        var model = new SceneSkinningModel(vertices, bindings, [], 1);
+        var pose = new SceneDeformation(model, [Matrix4x4.Identity], [], [], [], null, () => throw new InvalidOperationException());
+        var view = Matrix4x4.Identity;
+        view.M34 = 1;
+        view.M44 = 0;
+        var analyzer = new ModernV2SceneAnalyzer(null!, null!);
+        var plan = analyzer.PlanTransparency(scene.WithDeferredDeformation(pose), [0, 1], view, 1280, 720, 1, null)!;
+        Assert.True(plan.Tiles.Length > 1);
+        Assert.All(plan.Tiles, tile =>
+        {
+            Assert.True(plan.NeedsGather(0, 0, tile.Rect));
+            Assert.False(plan.NeedsGather(1, 1, tile.Rect));
+        });
     }
 
     [Theory]
@@ -88,7 +122,20 @@ public sealed class ModernV2GatherTests
              new SceneMaterial("right", 6, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f),
              new SceneMaterial("outside", 9, 3, new(1, 1, 1, .5f), Vector3.Zero, Vector3.Zero, 8f)]);
         var analyzer = new ModernV2SceneAnalyzer(null!, null!);
-        var plan = analyzer.PlanTransparency(scene, [2, 1, 0], Matrix4x4.Identity, 1280, 720, samples, null)!;
+        var small = analyzer.PlanTransparency(scene, [2, 1, 0], Matrix4x4.Identity, 1280, 720, samples, null)!;
+        Assert.True(small.Tiles.Length > 1);
+        Assert.All(small.Tiles, tile => Assert.True(small.NeedsGather(0, 2, tile.Rect)));
+
+        // Empty submissions change only the number of candidate commands.
+        // Check both sides of one 32 KiB block of four-int rectangles.
+        const int block = 32 * 1024 / (4 * sizeof(int));
+        Assert.Equal(0, block % small.Tiles.Length);
+        List<int> draws = [2, 1, 0, .. Enumerable.Repeat(2, block / small.Tiles.Length - 4)];
+        var below = analyzer.PlanTransparency(scene, draws, Matrix4x4.Identity, 1280, 720, samples, null)!;
+        Assert.Equal(small.Tiles, below.Tiles);
+        Assert.All(below.Tiles, tile => Assert.True(below.NeedsGather(0, 2, tile.Rect)));
+        draws.Add(2);
+        var plan = analyzer.PlanTransparency(scene, draws, Matrix4x4.Identity, 1280, 720, samples, null)!;
         Assert.Contains(plan.Tiles, t => t.Rect.Right <= 640);
         foreach (var tile in plan.Tiles)
         {

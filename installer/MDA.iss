@@ -18,6 +18,9 @@
 #if !FileExists(StageDir + "\package-manifest.json") || !FileExists(StageDir + "\release-acceptance.json")
   #error Staging manifest and completed release evidence are required.
 #endif
+#ifndef ClassicAccepted
+  #define ClassicAccepted "0"
+#endif
 #define ComponentManifest SourcePath + "\components.ini"
 #define ClassicRuntimeDir StringChange(ReadIni(ComponentManifest, "Classic", "RuntimeDirectory", ""), "/", "\")
 #define ClassicHostDir ReadIni(ComponentManifest, "Classic", "HostDirectory", "")
@@ -193,6 +196,9 @@ english.SetupUnsafe=Invalid or redirected path. Choose a local folder without li
 english.SetupDataOverlap=The installation and personal data folders overlap. Choose separate folders.
 english.SetupRetry=An earlier transfer is pending. Check for conflicts and retry with the same installer, destination and components.
 english.SetupIncomplete=An installed file is missing or failed verification. Check the installer and retry with the same folder and components.
+english.SetupPreparingFiles=Checking files and preparing the previous installation. Please wait.
+english.SetupVerifyingFiles=Verifying installed files. Please wait.
+english.SetupFinishingFiles=Checking the installation and completing the transfer. Please wait.
 english.SetupTransfer=Transfer failed. Check the installer, previous folder and details below.
 english.SetupReceipt=Invalid or missing transfer receipt. Check the installer and temporary folder permissions.
 english.SetupShortcut=Shortcut conflict or verification failure. Check its target. Choose another Start Menu folder or clear the desktop shortcut option.
@@ -260,6 +266,9 @@ chinesesimplified.SetupUnsafe=路径无效或经过链接。请选择没有链�
 chinesesimplified.SetupDataOverlap=安装目录与个人数据目录重叠。请分别选择互不包含的目录。
 chinesesimplified.SetupRetry=上次迁移未完成。请核对冲突项，用原安装包、目标目录和组件重试。
 chinesesimplified.SetupIncomplete=安装文件缺失或校验不符。请核对安装包并使用原目录和组件重试。
+chinesesimplified.SetupPreparingFiles=正在检查文件并准备迁移，请稍候。
+chinesesimplified.SetupVerifyingFiles=正在核对已安装的文件，请稍候。
+chinesesimplified.SetupFinishingFiles=正在复核安装并完成迁移，请稍候。
 chinesesimplified.SetupTransfer=无法完成迁移。请核对安装包、旧版目录和下方错误详情。
 chinesesimplified.SetupReceipt=无法读取有效的迁移回执。请核对安装包及临时目录的访问权限。
 chinesesimplified.SetupShortcut=快捷方式冲突或无法验证。请检查其目标，另选开始菜单文件夹或取消桌面快捷方式。
@@ -303,6 +312,9 @@ japanese.SetupUnsafe=パスが無効かリンクを経由しています。リ�
 japanese.SetupDataOverlap=インストール先と個人データのフォルダーが重なっています。別々の場所を選んでください。
 japanese.SetupRetry=前回の移行が未完了です。競合を確認し、同じインストーラー、保存先、コンポーネントで再試行してください。
 japanese.SetupIncomplete=ファイルが不足しているか検証に失敗しました。パッケージを確認し、同じ場所と構成で再試行してください。
+japanese.SetupPreparingFiles=ファイルを確認し、移行を準備しています。しばらくお待ちください。
+japanese.SetupVerifyingFiles=インストールしたファイルを確認しています。しばらくお待ちください。
+japanese.SetupFinishingFiles=インストールを再確認し、移行を完了しています。しばらくお待ちください。
 japanese.SetupTransfer=移行できません。インストーラー、元のフォルダー、以下の詳細を確認してください。
 japanese.SetupReceipt=移行記録を読み取れません。パッケージと一時フォルダーの権限を確認してください。
 japanese.SetupShortcut=ショートカットが競合しているか確認できません。リンク先を確認し、別のスタートメニューフォルダーを選ぶかデスクトップの選択を解除してください。
@@ -329,19 +341,31 @@ japanese.ThirdPartyLicenseAccept=Microsoft DXC および同梱サードパーテ
 japanese.ThirdPartyLicenseRequired=MDA をインストールするには、サードパーティ製プロプライエタリランタイム条項への同意が必要です。
 
 #ifdef HasClassic
+#if ClassicAccepted == "1"
 english.ClassicComponent=Classic MMD / MME render engine (optional)
+#else
+english.ClassicComponent=Classic MMD / MME files (engine unavailable in this build)
+#endif
 english.ClassicLicenseTitle=Classic component runtime license
 english.ClassicLicenseDescription=The Classic component includes Microsoft.DXSDK.D3DX 9.29.952.8.
 english.ClassicLicensePrompt=Read the Microsoft terms below. These runtime files retain their own license.
 english.ClassicLicenseAccept=I accept the Microsoft runtime license terms.
 english.ClassicLicenseRequired=Accept the Microsoft runtime license terms to install the Classic component.
+#if ClassicAccepted == "1"
 chinesesimplified.ClassicComponent=传统 MMD / MME 渲染引擎（可选）
+#else
+chinesesimplified.ClassicComponent=传统 MMD / MME 文件（本版本无法启用引擎）
+#endif
 chinesesimplified.ClassicLicenseTitle=传统引擎运行库许可
 chinesesimplified.ClassicLicenseDescription=传统引擎组件包含 Microsoft.DXSDK.D3DX 9.29.952.8。
 chinesesimplified.ClassicLicensePrompt=请阅读下列 Microsoft 条款。运行库文件保留其独立许可。
 chinesesimplified.ClassicLicenseAccept=我接受 Microsoft 运行库许可条款。
 chinesesimplified.ClassicLicenseRequired=安装传统引擎组件需要接受 Microsoft 运行库许可条款。
+#if ClassicAccepted == "1"
 japanese.ClassicComponent=従来の MMD / MME レンダリングエンジン（任意）
+#else
+japanese.ClassicComponent=従来の MMD / MME ファイル（この版ではエンジンを使用できません）
+#endif
 japanese.ClassicLicenseTitle=従来エンジンのランタイムライセンス
 japanese.ClassicLicenseDescription=従来エンジンには Microsoft.DXSDK.D3DX 9.29.952.8 が含まれます。
 japanese.ClassicLicensePrompt=以下の Microsoft の条項をお読みください。ランタイムには独自のライセンスが適用されます。
@@ -1145,6 +1169,22 @@ end;
 
 function Transfer(Phase: String): String;
 begin
+  if not WizardSilent then
+  begin
+    if Phase = 'Prepare' then
+    begin
+      WizardForm.PreparingLabel.Caption := CustomMessage('SetupPreparingFiles');
+      WizardForm.PreparingLabel.Update;
+    end
+    else if (Phase = 'Verify') or (Phase = 'Commit') then
+    begin
+      if Phase = 'Verify' then
+        WizardForm.StatusLabel.Caption := CustomMessage('SetupVerifyingFiles')
+      else
+        WizardForm.StatusLabel.Caption := CustomMessage('SetupFinishingFiles');
+      WizardForm.StatusLabel.Update;
+    end;
+  end;
   Result := RunTransfer(Phase, '');
 end;
 

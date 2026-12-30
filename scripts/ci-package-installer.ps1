@@ -159,7 +159,10 @@ $dotnetRuntimeCollection = Export-DotNetRuntimeNotices `
     -RepoRoot $repo `
     -RequirePinnedPatch
 
-Assert-ClassicPayload $payload $includeClassic
+if (!$includeClassic) { Assert-ClassicPayload $payload $false }
+elseif ((Get-ClassicRuntimeReadiness $payload $true) -ne $classicReady) {
+    throw 'Classic runtime readiness changed during staging.'
+}
 Assert-NuGetUpstreamNotices $payload $repo
 Assert-DistributionNotices $payload
 $stagedFiles = @(Get-ChildItem -LiteralPath $payload -Recurse -File | Sort-Object FullName | ForEach-Object {
@@ -237,7 +240,7 @@ if (-not $IsccPath -or -not (Test-Path -LiteralPath $IsccPath -PathType Leaf)) {
     throw '未找到 Inno Setup 编译器 ISCC.exe。'
 }
 
-& $IsccPath '/Qp' ("/DStageDir=$payload") ("/DMdaVersion=$Version") ("/DInstallerOutput=$installerOut") (Join-Path $repo 'installer/MDA.iss')
+& $IsccPath ('/DClassicAccepted=' + [int]$classicReady) '/Qp' ("/DStageDir=$payload") ("/DMdaVersion=$Version") ("/DInstallerOutput=$installerOut") (Join-Path $repo 'installer/MDA.iss')
 if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup 编译失败（退出码 $LASTEXITCODE）。"
 }

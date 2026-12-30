@@ -465,6 +465,37 @@ foreach ($runtimeRel in ($classicNativeFiles + @(
     [IO.File]::WriteAllText($runtimeFilePath, "classic-$runtimeRel", [Text.UTF8Encoding]::new($false))
 }
 $classicNativeSha = (Get-FileHash -LiteralPath (Join-Path $classicRuntimeRoot 'Mda.D3D9.Compatibility.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
+# Synthetic documents exercise the reader only. No actual acceptance is issued.
+$classicAppSha = Get-PackagingSha256 (Join-Path $classicFullPublish 'Mda.App.dll')
+$proofPath = Join-Path $classicCropWork 'fixture.json'
+$fixture = @{
+    schemaVersion = 1; status = 'passed'
+    payload = @{ appSha256 = $classicAppSha; nativeSha256 = $classicNativeSha }
+    checks = @(foreach ($id in 'previewExport','realProject','portableProject','runtimeDeployment') {
+        @{ id = $id; status = 'passed'; evidence = 'private fixture detail' }
+    })
+} | ConvertTo-Json -Depth 5
+foreach ($fault in 'app','native','missing','duplicate','failed','blank','status','empty','type') {
+    $bad = $fixture | ConvertFrom-Json
+    switch ($fault) {
+        app { $bad.payload.appSha256 = 'a' * 64 }
+        native { $bad.payload.nativeSha256 = 'b' * 64 }
+        missing { $bad.checks = $bad.checks[1..3] }
+        duplicate { $bad.checks += $bad.checks[0] }
+        failed { $bad.checks += @{ id='extra'; status='failed'; evidence='sample' } }
+        blank { $bad.checks[0].evidence = ' ' }
+        status { $bad.status = 'PASSED' }
+        empty { $bad.checks[1].evidence = @() }
+        type { $bad.schemaVersion = '1' }
+    }
+    [IO.File]::WriteAllText($proofPath, ($bad | ConvertTo-Json -Depth 5))
+    Assert-Rejected { Read-ClassicAcceptance $proofPath $classicAppSha $classicNativeSha } 'Classic'
+}
+[IO.File]::WriteAllText($proofPath, $fixture)
+$summary = Read-ClassicAcceptance $proofPath $classicAppSha $classicNativeSha
+if ($summary.sha256 -cne (Get-PackagingSha256 $proofPath) -or ($summary | ConvertTo-Json -Depth 5) -match 'private fixture') {
+    throw 'Classic acceptance summary leaked details or hashed the wrong file.'
+}
 [IO.File]::WriteAllText(
     (Join-Path $classicRuntimeRoot 'provenance.json'),
     (@{
@@ -472,6 +503,7 @@ $classicNativeSha = (Get-FileHash -LiteralPath (Join-Path $classicRuntimeRoot 'M
         component = 'MDA.Classic'
         originalMmdOrMmeBinariesIncluded = $false
         native = @{ sha256 = $classicNativeSha }
+        acceptance = $summary
     } | ConvertTo-Json -Depth 5),
     [Text.UTF8Encoding]::new($false)
 )
@@ -482,7 +514,6 @@ $classicRuntimeEntries = @(Get-ChildItem -LiteralPath $classicRuntimeRoot -Recur
         sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     }
 })
-$classicAppSha = (Get-FileHash -LiteralPath (Join-Path $classicFullPublish 'Mda.App.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText(
     (Join-Path $classicRuntimeRoot $classicRuntimeMarker),
     (@{
@@ -501,6 +532,35 @@ if ((Get-ClassicRuntimeReadiness $classicFullPublish $false) -ne $false) {
 if ((Get-ClassicRuntimeReadiness $classicFullPublish $true) -ne $true) {
     throw 'Expected full Get-ClassicRuntimeReadiness to return true for a valid Classic publish.'
 }
+$marker = Join-Path $classicRuntimeRoot $classicRuntimeMarker
+$valid = [IO.File]::ReadAllText($marker)
+$proof = Join-Path $classicRuntimeRoot 'provenance.json'
+$validProof = [IO.File]::ReadAllText($proof)
+foreach ($fault in 'stringFlag','duplicatePath','failedCheck','staleApp','staleNative','missingReceipt') {
+    $bad = $valid | ConvertFrom-Json
+    switch ($fault) {
+        stringFlag { $bad.productionReady = 'false' }
+        duplicatePath { $bad.files[0] = $bad.files[1] }
+        default {
+            $record = $validProof | ConvertFrom-Json
+            switch ($fault) {
+                failedCheck { $record.acceptance.checks[0].status = 'failed' }
+                staleApp { $record.acceptance.appSha256 = 'a' * 64 }
+                staleNative { $record.acceptance.nativeSha256 = 'b' * 64 }
+                missingReceipt { $record.acceptance = $null }
+            }
+            [IO.File]::WriteAllText($proof, ($record | ConvertTo-Json -Depth 6))
+            $row = $bad.files | Where-Object path -eq 'provenance.json'
+            $row.bytes = (Get-Item -LiteralPath $proof).Length
+            $row.sha256 = Get-PackagingSha256 $proof
+        }
+    }
+    [IO.File]::WriteAllText($marker, ($bad | ConvertTo-Json -Depth 6))
+    Assert-Rejected { Get-ClassicRuntimeReadiness $classicFullPublish $true } 'Classic'
+}
+$bad.productionReady = $false
+[IO.File]::WriteAllText($marker, ($bad | ConvertTo-Json -Depth 6))
+if (Get-ClassicRuntimeReadiness $classicFullPublish $true) { throw 'Unapproved Classic component was enabled.' }
 Assert-ClassicPayload $classicStagedPayload $false
 foreach ($classicSubdir in $classicRuntimeDirectory, $classicHostDirectory) {
     $leakedDir = Join-Path $classicStagedPayload $classicSubdir

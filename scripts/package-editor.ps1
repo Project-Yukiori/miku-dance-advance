@@ -177,17 +177,8 @@ if ($includeClassic) {
     if ((Get-FileHash -LiteralPath $hostLicense -Algorithm SHA256).Hash -ne $hostLicenseHash) { throw 'The fixed MIT host license differs from its pin.' }
     $classicFiles.Add([pscustomobject]@{ source = $hostLicense; path = 'licenses/MikuDanceStudio/LICENSE'; sha256 = $hostLicenseHash })
     if ($ClassicReleaseEvidence) {
-        $classicAcceptance = Get-Content -LiteralPath $ClassicReleaseEvidence -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($classicAcceptance.schemaVersion -ne 1 -or $classicAcceptance.status -ne 'passed' -or
-            $classicAcceptance.payload.appSha256 -ne (Get-FileHash -LiteralPath (Join-Path $published 'Mda.App.dll') -Algorithm SHA256).Hash -or
-            $classicAcceptance.payload.nativeSha256 -ne $classicNativeIdentity) { throw 'Classic acceptance is missing or bound to a different App/native payload.' }
-        # portableProject covers the new App import/binding/save/open composition; existing
-        # schema3 FX and X persistence evidence is referenced, not rerun by this packaging step.
-        foreach ($id in @('previewExport', 'realProject', 'portableProject', 'runtimeDeployment')) {
-            if (@($classicAcceptance.checks | Where-Object { $_.id -eq $id -and $_.status -eq 'passed' -and $_.evidence }).Count -ne 1) {
-                throw "Classic acceptance needs one passed check with evidence: $id"
-            }
-        }
+        $classicAppHash = Get-PackagingSha256 (Join-Path $published 'Mda.App.dll')
+        $classicAcceptance = Read-ClassicAcceptance $ClassicReleaseEvidence $classicAppHash $classicNativeIdentity
         $classicReady = $true
     }
     if ($CompileInstaller -and -not $classicReady) { throw 'Classic installer compilation requires -ClassicReleaseEvidence for this exact App/native payload.' }
@@ -200,8 +191,7 @@ if ($includeClassic) {
             packageSha256 = 'ead0906ae8a26c18a7525da7490127a2110f7c58f18293738283e30e97c6ea4b';
             deployment = 'unmodified release x64, Windows application-local'; license = 'Microsoft proprietary; excluded from project MPL-2.0 license';
             licenseAcceptanceRequired = $true };
-        acceptance = if ($classicReady) { @{ sha256 = (Get-FileHash -LiteralPath $ClassicReleaseEvidence -Algorithm SHA256).Hash.ToLowerInvariant();
-            checks = @($classicAcceptance.checks | ForEach-Object { @{ id = $_.id; status = $_.status } }) } } else { $null } }
+        acceptance = if ($classicReady) { $classicAcceptance } else { $null } }
 }
 
 $releasePayloadIdentities = @()
@@ -323,7 +313,7 @@ if ($classicFiles.Count -ne 0) {
     })
     Write-JsonFile ([ordered]@{ schemaVersion = 1; component = 'MDA.Classic'; architecture = 'win-x64'; abiVersion = 1;
         hostRevision = 'bfb6297aa63a37770efcd3f7a599de5dd39be12b'; productionReady = $classicReady;
-        appSha256 = (Get-FileHash -LiteralPath (Join-Path $published 'Mda.App.dll') -Algorithm SHA256).Hash.ToLowerInvariant();
+        appSha256 = if ($classicReady) { $classicAppHash } else { Get-PackagingSha256 (Join-Path $published 'Mda.App.dll') };
         files = $classicIdentities }) (Join-Path $classicDestination $classicRuntimeMarker)
 }
 Copy-One $dxcManifestPath (Join-Path $payload 'tools/dxc/upstream-manifest.json')
@@ -390,7 +380,10 @@ $null = Export-DotNetRuntimeNotices `
     -RepoRoot $projectRoot `
     -RequirePinnedPatch:$CompileInstaller
 if ($CompileInstaller) { Copy-One (Resolve-Path -LiteralPath $ReleaseEvidence).Path (Join-Path $payload 'release-acceptance.json') }
-Assert-ClassicPayload $payload $includeClassic
+if (!$includeClassic) { Assert-ClassicPayload $payload $false }
+elseif ((Get-ClassicRuntimeReadiness $payload $true) -ne $classicReady) {
+    throw 'Classic runtime readiness changed during staging.'
+}
 Assert-NuGetUpstreamNotices $payload $projectRoot
 Assert-DistributionNotices $payload
 $files = @(Get-ChildItem -LiteralPath $payload -Recurse -File | Sort-Object FullName | ForEach-Object {
@@ -421,7 +414,7 @@ if ($CompileInstaller) {
     $installerRoot = Join-Path $workspaceRoot 'deliverables/Installer'
     $installerOutput = Join-Path $installerRoot ([IO.Path]::GetFileName($stage))
     if (Test-Path -LiteralPath $installerOutput) { throw "Installer output must be new: $installerOutput" }
-    & $IsccPath ('/DStageDir=' + $payload) ('/DMdaVersion=' + $Version) ('/DInstallerOutput=' + $installerOutput) (Join-Path $projectRoot 'installer/MDA.iss')
+    & $IsccPath ('/DClassicAccepted=' + [int]$classicReady) ('/DStageDir=' + $payload) ('/DMdaVersion=' + $Version) ('/DInstallerOutput=' + $installerOutput) (Join-Path $projectRoot 'installer/MDA.iss')
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
     Write-Output "Installer compiled for validation: $installerOutput"
     Write-Output 'Installation, upgrade and uninstall validation remain necessary before delivery.'

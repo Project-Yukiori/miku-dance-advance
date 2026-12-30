@@ -281,6 +281,15 @@ Expand-CiZipSelectedEntries -ArchivePath $dxZip -EntryMap @{
     'Microsoft.DXSDK.D3DX.nuspec' = (Join-Path $dxDir 'Microsoft.DXSDK.D3DX.nuspec')
 }
 
+. (Join-Path $PSScriptRoot 'packaging-common.ps1')
+$appSha256 = (Get-FileHash -LiteralPath $appDll -Algorithm SHA256).Hash.ToLowerInvariant()
+$classicReady = $false
+$classicAcceptanceRecord = $null
+if ($ClassicReleaseEvidence) {
+    $classicAcceptanceRecord = Read-ClassicAcceptance $ClassicReleaseEvidence $appSha256 $nativeHash
+    $classicReady = $true
+}
+
 $classicDest = Join-Path $published 'tools/classic'
 if (Test-Path -LiteralPath $classicDest) {
     Remove-Item -LiteralPath $classicDest -Recurse -Force
@@ -325,55 +334,6 @@ foreach ($requiredSource in @('mda_d3d9_session.h', 'session.cpp', 'dependency.c
     $expectedRel = 'native/Mmd.Modern.D3D9.Compatibility/' + $requiredSource
     if (-not ($nativeSourceInputs | Where-Object { $_.path -ceq $expectedRel })) {
         throw "缺少 Classic 原生源文件：$expectedRel"
-    }
-}
-
-function Test-ClassicAcceptanceEvidence($Value) {
-    if ($null -eq $Value) { return $false }
-    if ($Value -is [string]) { return -not [string]::IsNullOrWhiteSpace($Value) }
-    if ($Value -is [bool]) { return $Value }
-    if ($Value -is [System.Collections.IEnumerable]) { return @($Value).Count -gt 0 }
-    if ($Value -is [pscustomobject]) { return @($Value.PSObject.Properties).Count -gt 0 }
-    return $true
-}
-
-$appSha256 = (Get-FileHash -LiteralPath $appDll -Algorithm SHA256).Hash.ToLowerInvariant()
-$classicReady = $false
-$classicAcceptanceRecord = $null
-if (-not [string]::IsNullOrWhiteSpace($ClassicReleaseEvidence)) {
-    if (-not (Test-Path -LiteralPath $ClassicReleaseEvidence -PathType Leaf)) {
-        throw "未找到指定的 Classic 验收凭据文件：$ClassicReleaseEvidence"
-    }
-    $classicAcceptance = Get-Content -LiteralPath $ClassicReleaseEvidence -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($classicAcceptance.schemaVersion -ne 1 -or [string]$classicAcceptance.status -cne 'passed' -or
-        $classicAcceptance.payload.appSha256 -ine $appSha256 -or
-        $classicAcceptance.payload.nativeSha256 -ine $nativeHash) {
-        throw 'Classic 验收凭据无效，或未绑定当前 Mda.App.dll 与 Mda.D3D9.Compatibility.dll。'
-    }
-    $allChecks = @($classicAcceptance.checks)
-    if ($allChecks.Count -eq 0 -or @($allChecks | Where-Object {
-        $null -eq $_ -or
-        $_.PSObject.Properties.Match('status').Count -eq 0 -or
-        [string]$_.status -cne 'passed'
-    }).Count -ne 0) {
-        throw 'Classic 验收凭据存在未通过或状态非 passed 的检查项。'
-    }
-    foreach ($checkId in @('previewExport', 'realProject', 'portableProject', 'runtimeDeployment')) {
-        $matchedChecks = @($allChecks | Where-Object {
-            $_.PSObject.Properties.Match('id').Count -gt 0 -and
-            ([string]$_.id -ceq $checkId) -and
-            ([string]$_.status -ceq 'passed') -and
-            $_.PSObject.Properties.Match('evidence').Count -gt 0 -and
-            (Test-ClassicAcceptanceEvidence $_.evidence)
-        })
-        if ($matchedChecks.Count -ne 1) {
-            throw "Classic 验收凭据缺少带证据的通过项：$checkId"
-        }
-    }
-    $classicReady = $true
-    $classicAcceptanceRecord = [ordered]@{
-        sha256 = (Get-FileHash -LiteralPath $ClassicReleaseEvidence -Algorithm SHA256).Hash.ToLowerInvariant()
-        checks = @($allChecks | ForEach-Object { [ordered]@{ id = $_.id; status = $_.status } })
     }
 }
 

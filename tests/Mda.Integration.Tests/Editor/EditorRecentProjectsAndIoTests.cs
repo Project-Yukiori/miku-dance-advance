@@ -80,6 +80,62 @@ public sealed partial class EditorRecentProjectsAndIoTests : IAsyncDisposable
         Assert.Equal(relinkDir, afterClear.LastRelinkDirectory, StringComparer.OrdinalIgnoreCase);
     }
 
+    public static bool SupportsWindowsFileSharing => OperatingSystem.IsWindows();
+
+    [Theory(Skip = "Requires Windows file sharing semantics.", SkipUnless = nameof(SupportsWindowsFileSharing))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RecentProjectsStorePreservesUnreadableHistoryWhenReplacementIsAllowed(bool recordProject)
+    {
+        string path = Path.Combine(_directory, "editor-recent.json");
+        string first = Path.Combine(_directory, "first.pma");
+        string second = Path.Combine(_directory, "second.pmc");
+        string assets = Path.Combine(_directory, "assets");
+        string exports = Path.Combine(_directory, "exports");
+        var seed = new EditorRecentProjectsStore(path);
+        seed.RecordProject(first);
+        seed.RecordOpenDirectory(assets, isFilePath: false);
+        var original = File.ReadAllBytes(path);
+        var writer = recordProject ? new EditorRecentProjectsStore(path) : seed;
+
+        void Record()
+        {
+            if (recordProject) writer.RecordProject(second);
+            else writer.RecordExportDirectory(exports, isFilePath: false);
+        }
+
+        // Release the conflicting handle at the failed read, before the store can publish a replacement.
+        // Keeping it open throughout would also prevent File.Move from overwriting the destination.
+        using var blocker = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Delete);
+        int caller = Environment.CurrentManagedThreadId;
+        int conflicts = 0;
+        void ReleaseOnConflict(object? sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args)
+        {
+            const int sharingViolation = unchecked((int)0x80070020);
+            if (Environment.CurrentManagedThreadId != caller ||
+                args.Exception is not IOException { HResult: sharingViolation } error ||
+                !error.Message.Contains(path, StringComparison.OrdinalIgnoreCase)) return;
+            conflicts++;
+            blocker.Dispose();
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += ReleaseOnConflict;
+        try { Record(); }
+        finally { AppDomain.CurrentDomain.FirstChanceException -= ReleaseOnConflict; }
+        Assert.Equal(1, conflicts);
+        Assert.False(blocker.CanRead);
+        var intact = new EditorRecentProjectsStore(path).Load();
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Equal([first], intact.RecentProjects);
+        Assert.Equal(assets, intact.LastOpenDirectory);
+
+        Record();
+        var updated = new EditorRecentProjectsStore(path).Load();
+        Assert.Equal(recordProject ? new[] { second, first } : new[] { first }, updated.RecentProjects);
+        Assert.Equal(assets, updated.LastOpenDirectory);
+        Assert.Equal(recordProject ? null : exports, updated.LastExportDirectory);
+    }
+
     [Theory]
     [InlineData("{not-valid-json")]
     [InlineData("")]

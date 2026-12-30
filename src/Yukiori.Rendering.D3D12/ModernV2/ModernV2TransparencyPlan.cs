@@ -79,6 +79,18 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         return this;
     }
 
+    internal void RequireGatherProof(Func<int, Rect, bool> provesBounds)
+    {
+        if (drawCoverage is null) return;
+        var viewport = new Rect(0, 0, Width, Height);
+        for (int i = 0; i < drawCoverage.Length; i++)
+        {
+            var draw = drawCoverage[i];
+            if (draw.Bounds != viewport && !provesBounds(draw.MaterialIndex, draw.Bounds))
+                drawCoverage[i] = new(draw.MaterialIndex, viewport);
+        }
+    }
+
     internal bool NeedsGather(int ordinal, int materialIndex, Rect tile)
         => drawCoverage is null || (uint)ordinal >= (uint)drawCoverage.Length
             || drawCoverage[ordinal].MaterialIndex != materialIndex

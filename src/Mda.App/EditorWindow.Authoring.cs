@@ -135,11 +135,11 @@ public partial class EditorWindow
             if (_persistPreferences && !isClassic)
             {
                 EditorPreferences.SavePreviewQuality(quality);
-                ClearPreviewQualityMigration();
+                ClearPreviewQualityNotices();
             }
             else if (!isClassic)
             {
-                ClearPreviewQualityMigration();
+                ClearPreviewQualityNotices();
             }
             ApplyPreviewQuality(viewport, quality);
         }
@@ -294,8 +294,9 @@ public partial class EditorWindow
             EditorPreviewCapabilities.QueryInstalledCached(runtime.Width, runtime.Height, runtime.AdapterName, forceRefresh, token), token);
     }
 
-    private void ClearPreviewQualityMigration()
+    private void ClearPreviewQualityNotices()
     {
+        this.FindControl<TextBlock>("PreviewReadFailureText")!.IsVisible = false;
         _previewQualityMigration = ViewOutputPresetMigrationInfo.None;
         CancelStartupPreviewMigrationProbe();
     }
@@ -404,7 +405,7 @@ public partial class EditorWindow
             if (_persistPreferences && EditorRenderEngineOptions.UsesModernQualityPreferences(shell.Workspace.RenderEngine))
             {
                 EditorPreferences.SavePreviewQuality(resolved);
-                ClearPreviewQualityMigration();
+                ClearPreviewQualityNotices();
             }
             ApplyPreviewQuality(viewport, resolved);
         }

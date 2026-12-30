@@ -456,6 +456,118 @@ public sealed class EditorPreviewSettingsAsyncTests : IAsyncDisposable
         return true;
     }, Token).WaitAsync(TimeSpan.FromSeconds(15), Token);
 
+    [Theory]
+    [InlineData("locked", "zh-CN")]
+    [InlineData("invalid", "en")]
+    [InlineData("invalid", "ja")]
+    [InlineData("missing", "en")]
+    [InlineData("valid", "zh-CN")]
+    public async Task PreviewReadFailureIsVisibleUntilExplicitApply(string state, string language)
+    {
+        if (state == "locked" && !OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Requires Windows file sharing semantics.");
+            return;
+        }
+        await session.Dispatch(async () =>
+        {
+            Mda.Testing.EditorTestHost.RequireWorkerDirectory(
+                Environment.GetEnvironmentVariable("ModernCacheRoot"), EditorPreferences.DirectoryPath);
+            string path = Path.Combine(EditorPreferences.DirectoryPath, "editor-preview.json");
+            byte[]? previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            string output = EditorPreferences.DefaultOutputPath;
+            byte[]? previousOutput = File.Exists(output) ? File.ReadAllBytes(output) : null;
+            bool invalidOutput = language == "en";
+            string originalLanguage = EditorLocalization.CurrentLanguage;
+            using var shell = new EditorShellViewModel();
+            var window = new EditorWindow(true, new EditorPreferences { Language = language })
+            {
+                PreviewCapabilitiesQueryOverride = (_, _, _) => Task.FromResult(new EditorPreviewCapabilities(
+                    SpatialUpscalingAvailable: true, FsrStatus: ViewFsrRuntimeStatus.ContextCreated))
+            };
+            var viewport = window.FindControl<EditorViewportHost>("SceneViewport")!;
+            viewport.IsVisible = false;
+            viewport.IsSuspended = true;
+            try
+            {
+                Directory.CreateDirectory(EditorPreferences.DirectoryPath);
+                if (invalidOutput) File.WriteAllText(output, "{");
+                else File.Delete(output);
+                var defaults = EditorPreferences.DefaultPreviewQuality;
+                var custom = defaults with { ModernV2 = defaults.EffectiveModernV2 with { ExposureEv = 0.75f } };
+                EditorPreferences.SavePreviewQuality(custom);
+                if (state == "missing") File.Delete(path);
+                if (state == "invalid") File.WriteAllText(path, "{");
+                byte[]? before = File.Exists(path) ? File.ReadAllBytes(path) : null;
+                using (state == "locked" ? File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+                    window.DataContext = shell;
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                if (state == "valid") Assert.Equal(0.75f, viewport.Quality.EffectiveModernV2.ExposureEv);
+                else Assert.Equal(defaults, viewport.Quality);
+
+                var eval = ViewQualityCompatibility.EvaluatePhysicalStageConflict(
+                    defaults, true, true, FrameAntialiasing.Taa, 4);
+                Assert.False(eval.HasConflict);
+                window.FindControl<Button>("PhysicalStageConflictFixButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(before, File.Exists(path) ? File.ReadAllBytes(path) : null);
+
+                if (invalidOutput)
+                {
+                    Assert.Null(EditorPreferences.LoadOutputSettings(out var diagnostic));
+                    Assert.NotNull(diagnostic);
+                    Assert.Equal(diagnostic, shell.OperationStatus);
+                }
+                var notice = window.FindControl<TextBlock>("PreviewReadFailureText");
+                if (state is "valid" or "missing")
+                {
+                    Assert.False(notice?.IsVisible ?? false);
+                    return true;
+                }
+                Assert.NotNull(notice);
+                Assert.True(notice.IsEffectivelyVisible);
+                Assert.True(notice.Bounds.Height > 0);
+                Assert.False(string.IsNullOrWhiteSpace(notice.Text));
+                Assert.Equal(EditorLocalization.Text("Mda.Text.Preview.ReadFailed"), notice.Text);
+                Assert.DoesNotContain("Mda.Text.", notice.Text!, StringComparison.Ordinal);
+                Assert.DoesNotContain(path, notice.Text!, StringComparison.OrdinalIgnoreCase);
+
+                async Task<EditorPreviewSettingsWindow> OpenQuality()
+                {
+                    window.FindControl<Button>("ViewportQualityButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var dialog = await WaitForOwnedDialogAsync<EditorPreviewSettingsWindow>(window);
+                    await UntilAsync(() => dialog.ViewModel.CapabilitiesReady);
+                    return dialog;
+                }
+                var cancelled = await OpenQuality();
+                cancelled.Close();
+                await UntilAsync(() => !window.OwnedWindows.Contains(cancelled));
+                Assert.True(notice.IsEffectivelyVisible);
+                Assert.Equal(before, File.ReadAllBytes(path));
+                var apply = await OpenQuality();
+                apply.FindControl<Button>("ApplyPreviewSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await UntilAsync(() => !window.OwnedWindows.Contains(apply));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(notice.IsVisible);
+                Assert.NotEqual(before, File.ReadAllBytes(path));
+                Assert.Equal(viewport.Quality.EffectiveModernV2.ExposureEv,
+                    EditorPreferences.LoadPreviewQuality().EffectiveModernV2.ExposureEv);
+                return true;
+            }
+            finally
+            {
+                foreach (var child in window.OwnedWindows.ToArray()) child.Close();
+                window.DataContext = null;
+                window.Close();
+                EditorLocalization.SetLanguage(originalLanguage);
+                if (previous is null) File.Delete(path);
+                else File.WriteAllBytes(path, previous);
+                if (previousOutput is null) File.Delete(output);
+                else File.WriteAllBytes(output, previousOutput);
+            }
+        }, Token);
+    }
+
     [Fact]
     public async Task EditorWindowHostStartupFallbackSettingsPromptAndPostSaveClearWorkEndToEnd() => await session.Dispatch(async () =>
     {

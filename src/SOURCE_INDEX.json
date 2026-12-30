@@ -1,6 +1,6 @@
 ﻿{
     "schemaVersion":  1,
-    "generatedAtUtc":  "2026-12-29T23:52:58.1703185Z",
+    "generatedAtUtc":  "2026-12-30T00:50:29.3680923Z",
     "repositoryRoot":  ".",
     "productModules":  [
                            "MMD核心",
@@ -2989,8 +2989,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  35135,
-                      "sha256":  "2effe388e5f13ce9e618711b08753196161e2004b85c39649dc77e25a8abe446",
+                      "bytes":  35407,
+                      "sha256":  "a47f741f12d67192b7f4d2d12ce01b304cf868ec9ccd4bb3675d4662c8693df8",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -4055,8 +4055,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  27145,
-                      "sha256":  "6c64b3a82efd1d8357fcadf5dea47cbd1e6f1114abe14216f53e859305bc36a7",
+                      "bytes":  27219,
+                      "sha256":  "da91e13033f049bc9fb0a07fd6766322fc95cf2701252904839718f83e6dbd43",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -4068,8 +4068,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  27468,
-                      "sha256":  "b3e70e88c6cd28f1f9fdc0d9f83b69c5aedb32ef395859846021b092acbce841",
+                      "bytes":  27582,
+                      "sha256":  "f73ed9a10d9c1aa536b3aa478f4e207d386e7600ceb4fb95ad1ab2817850284c",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -16379,8 +16379,8 @@
                                                     "GUI"
                                                 ],
                       "kind":  "csharp",
-                      "bytes":  35093,
-                      "sha256":  "21545d87b17ae7b6eef4622d5ee3f9f8e5308f15b50fc53f958bb00e67eaf919",
+                      "bytes":  41269,
+                      "sha256":  "2bff2f6f2b74768aee6a8b063daaf9c43a92d6ebaa62298127cfc6479ffd6137",
                       "verificationStatus":  "evidence-is-scoped-see-current-stage"
                   },
                   {
@@ -31445,16 +31445,16 @@
                                 "project":  "Mda.App",
                                 "role":  "product-support",
                                 "productModule":  "GUI",
-                                "bytes":  217286,
-                                "sha256":  "308dd09febbac6db1e3d5c124e651d30ed294ad5e657c9ff5ab22f22e22facef"
+                                "bytes":  217435,
+                                "sha256":  "be850d7330366c9580676cc82bdd10dfede49fe747fe8bd4e240b6a64591497c"
                             },
                             {
                                 "path":  "src/Mda.App/Assets/Localization/ja.json",
                                 "project":  "Mda.App",
                                 "role":  "product-support",
                                 "productModule":  "GUI",
-                                "bytes":  270517,
-                                "sha256":  "1e47221ee4c1cc79abbd414a63c6b57a860a2e882b69beb0885ebc4d867f810b"
+                                "bytes":  270750,
+                                "sha256":  "92166d21dbb7bd1f615af015bc3e629188149bfa63ba013561ad322a75379693"
                             },
                             {
                                 "path":  "src/Mda.App/Assets/Localization/manifest.json",
@@ -31477,8 +31477,8 @@
                                 "project":  "Mda.App",
                                 "role":  "product-support",
                                 "productModule":  "GUI",
-                                "bytes":  212557,
-                                "sha256":  "0d2d376c51ebe7a58906a0c055c3f650bb907b69b37c2379eb9fdbbe1edff644"
+                                "bytes":  212703,
+                                "sha256":  "201ddadf7ecff2c519b31c9ac37aaf9e471fe52d875e18679d95063c16756a39"
                             },
                             {
                                 "path":  "src/Mda.App/EditorAboutWindow.axaml",
@@ -31637,8 +31637,8 @@
                                 "project":  "Mda.App",
                                 "role":  "product",
                                 "productModule":  "GUI",
-                                "bytes":  159757,
-                                "sha256":  "382604ab3c487d945f53b98c52638cde1c573a112f3d97c9b2a0b02abc18f77d"
+                                "bytes":  159945,
+                                "sha256":  "5f7c5068e7ab35be81b3151fd0ced51c7ce3e491e3a4900eab1d4e332bacbb95"
                             },
                             {
                                 "path":  "src/Mda.App/ExportRenderStatusWindow.axaml",

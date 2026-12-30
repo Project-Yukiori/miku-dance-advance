@@ -2416,6 +2416,7 @@
   "Mda.Text.Preview.PhysicalStageConflict.SpatialSupersampling": "スーパーサンプリング（SSAA > 1×）が有効な場合、物理ステージのパストレーシングは使用できません。1× に戻すと復帰できます。",
   "Mda.Text.Preview.PhysicalStageConflict.Taa": "内蔵 TAA が有効な場合、物理ステージのパストレーシングは使用できません。TAA を無効にすると復帰できます。",
   "Mda.Text.Preview.PhysicalStageConflict.Msaa": "ハードウェア MSAA が有効な場合、物理ステージのパストレーシングは使用できません。MSAA を無効にすると復帰できます。",
+  "Mda.Text.Preview.ReadFailed": "プレビュー画質の設定を読み込めなかったため、既定値を使用しています。設定ファイルが読み取れる状態でエディターを再起動してください。",
   "Mda.Text.Preview.PhysicalStageConflict.FixAction": "競合を自動解除",
   "Mda.Text.Preview.PtShadingPhysicalWithStyledCharacters": "物理ステージ + スタイル化キャラクター",
   "Mda.Text.Preview.Help.Pt.ShadingPhysicalWithStyledCharacters.Title": "物理ステージ + スタイル化キャラクター",

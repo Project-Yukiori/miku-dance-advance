@@ -6,7 +6,7 @@
 
 # Package one committed tree. Local edits must be committed first. Untracked files never enter the archive.
 [CmdletBinding()]
-param([string]$OutputDirectory, [string]$EvidenceDirectory)
+param([string]$OutputDirectory, [string]$EvidenceDirectory, [string]$Commit = 'HEAD')
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -19,9 +19,9 @@ $partial = Join-Path $output ([IO.Path]::GetRandomFileName())
 # Do not accidentally archive a parent repository when running from an extracted source tree.
 $prefix = & git -C $projectRoot rev-parse --show-prefix
 if ($LASTEXITCODE -ne 0 -or $prefix) { throw 'Run this script from a Git checkout of the project.' }
-$commit = & git -C $projectRoot rev-parse --verify HEAD
+$commit = & git -C $projectRoot rev-parse --verify --end-of-options "${Commit}^{commit}"
 if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the source commit.' }
-& git -C $projectRoot diff --quiet --no-ext-diff $commit --
+& git -C $projectRoot diff --quiet --no-ext-diff HEAD --
 if ($LASTEXITCODE -ne 0) { throw 'Source packaging requires a clean tracked tree.' }
 
 Add-Type -AssemblyName System.IO.Compression
@@ -30,6 +30,9 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 try {
     & git -C $projectRoot archive --format=zip "--output=$partial" $commit
     if ($LASTEXITCODE -ne 0) { throw 'Git source archive failed.' }
+    # Read only archived data. Never execute scripts from the requested revision.
+    & python -B (Join-Path $PSScriptRoot 'source_index.py') --archive $partial
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot generate the archived source index.' }
     $archive = [IO.Compression.ZipFile]::OpenRead($partial)
     try {
         $moduleIndex = 'src/SOURCE_INDEX.json'

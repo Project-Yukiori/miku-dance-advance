@@ -151,6 +151,10 @@ if ($LASTEXITCODE) { throw 'Documentation failed' }
 ./scripts/check-ci-test-matrix.ps1
 ```
 
+源码索引使用 Python 3 标准库和 Windows PowerShell 5.1 或 pwsh 7。`-Check` 只读检查项目、引用和`src/SOURCE_INDEX.metadata.json`。已有 `src/SOURCE_INDEX.json` 时还会逐字节核对完整清单。切换分支或修改源码后，可执行 `./scripts/update-source-index.ps1 -Update` 重新生成并检查。无参数等同于更新。请勿提交生成文件。
+
+源码包由 `scripts/package-source.ps1` 从干净检出的 HEAD 生成，也可用 `-Commit` 指定含元数据的提交。打包只读取该提交的归档内容生成清单。对不带附加验证材料的包，运行 `python -B scripts/check-source-package.py <压缩包路径>` 核对提交、清单与实际内容。
+
 <a id="32-测试并行与串行约定"></a>
 
 ### 测试隔离与并行

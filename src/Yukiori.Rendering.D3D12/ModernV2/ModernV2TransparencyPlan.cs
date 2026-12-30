@@ -44,6 +44,63 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
     internal int SampleCount { get; } = sampleCount;
     internal Tile[] Tiles { get; } = tiles;
 
+    private readonly record struct DrawCoverage(int MaterialIndex, Rect Bounds);
+    private DrawCoverage[]? drawCoverage;
+
+    // Each end is exclusive in the final coverage list, including repeated ends for
+    // known empty draws. Never retain the analyzer's reusable lists or end offsets.
+    internal ModernV2TransparencyPlan WithDrawCoverage(List<int> draws, List<PrimitiveCoverage> coverage, int[]? ends)
+    {
+        drawCoverage = null;
+        if (Tiles.Length < 2 || ends is null || draws.Count == 0 || ends.Length < draws.Count
+            || ends[draws.Count - 1] != coverage.Count)
+            return this;
+
+        var result = new DrawCoverage[draws.Count];
+        int start = 0;
+        for (int i = 0; i < draws.Count; i++)
+        {
+            int end = ends[i];
+            if (end < start || end > coverage.Count) return this;
+            Rect bounds = default;
+            for (int j = start; j < end; j++)
+            {
+                var rect = coverage[j].Rect;
+                if (rect.IsEmpty || coverage[j].Count <= 0) return this;
+                bounds = j == start ? rect : new Rect(
+                    Math.Min(bounds.Left, rect.Left), Math.Min(bounds.Top, rect.Top),
+                    Math.Max(bounds.Right, rect.Right), Math.Max(bounds.Bottom, rect.Bottom));
+                if (bounds == new Rect(0, 0, Width, Height)) break;
+            }
+            result[i] = new(draws[i], bounds);
+            start = end;
+        }
+        drawCoverage = result;
+        return this;
+    }
+
+    internal void RequireGatherProof(Func<int, Rect, bool> provesBounds, int workers = 1)
+    {
+        if (drawCoverage is not { } entries) return;
+        var viewport = new Rect(0, 0, Width, Height);
+        if (workers > 1)
+            Parallel.For(0, entries.Length, new ParallelOptions { MaxDegreeOfParallelism = workers }, Check);
+        else
+            for (int i = 0; i < entries.Length; i++) Check(i);
+
+        void Check(int i)
+        {
+            var draw = entries[i];
+            if (draw.Bounds != viewport && !provesBounds(draw.MaterialIndex, draw.Bounds))
+                entries[i] = new(draw.MaterialIndex, viewport);
+        }
+    }
+
+    internal bool NeedsGather(int ordinal, int materialIndex, Rect tile)
+        => drawCoverage is null || (uint)ordinal >= (uint)drawCoverage.Length
+            || drawCoverage[ordinal].MaterialIndex != materialIndex
+            || !drawCoverage[ordinal].Bounds.Intersect(tile).IsEmpty;
+
     internal static Bounds Project(OriginalVisibilityBounds bounds, Matrix4x4 projection, int width, int height)
     {
         var (min, max) = bounds;
@@ -122,9 +179,11 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         // dot contraction, and rounding of the norms. Each factor is >= 1.
         // Cap the product at 2^32 so even flushed inputs, amplified through
         // the remaining stages, are below the absolute floor of this bound.
-        return end == scene.VertexCount && scale <= 4294967296d
-            ? scale / 65536d : double.PositiveInfinity;
+        return end == scene.VertexCount ? ClipErrorFromScale(scale) : double.PositiveInfinity;
     }
+
+    internal static double ClipErrorFromScale(double scale)
+        => scale <= 4294967296d ? scale / 65536d : double.PositiveInfinity;
 
     // A clipped triangle is a convex combination in homogeneous space. Only
     // reject a common outside plane, never a collection of unrelated outcodes.

@@ -560,9 +560,6 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         }
         bool enableFrustumCulling = !scene.IsEmpty && (frame.Options?.EnableFrustumCulling ?? true);
         var activeCamera = frame.Options?.CameraOverride ?? scene.Camera;
-        Vector3 activeCameraForward = SafeNormalizeOrZero(activeCamera.Target - activeCamera.Eye);
-        if (activeCameraForward.LengthSquared() < 1e-6f)
-            activeCameraForward = Vector3.UnitZ;
         Matrix4x4 cullingViewProj = enableFrustumCulling
             ? (cameraViewProjection ?? activeCamera.ViewProjection(renderWidth, renderHeight))
             : Matrix4x4.Identity;
@@ -841,9 +838,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
                 if (effStylizedShading.FaceLightDirection is { } explicitFaceDir && explicitFaceDir.LengthSquared() > 1e-8f)
                     stylizedFaceLightDir = Vector3.Normalize(explicitFaceDir);
                 else
-                    stylizedFaceLightDir = Vector3.Dot(matFaceForward, activeCameraForward) < 0f
-                        ? matFaceForward
-                        : -activeCameraForward;
+                    stylizedFaceLightDir = matFaceForward;
             }
 
             resolvedMaterials.Add(new ModernV2ResolvedMaterial(

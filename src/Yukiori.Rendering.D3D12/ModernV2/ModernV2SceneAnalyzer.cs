@@ -138,6 +138,7 @@ internal sealed class ModernV2PreparedScene
     internal IReadOnlyList<int> NativeShadowCasters { get; init; } = [];
     internal uint NativeShadowMatricesBufferSrv { get; init; } = uint.MaxValue;
     internal bool HasPhysicalStage { get; init; }
+    internal bool HasIndoorStage { get; init; }
     internal Vector4 CharacterAmbient { get; init; }
     internal Vector3 AmbientSkyTintLinear { get; init; }
     internal Vector3 AmbientGroundTintLinear { get; init; }
@@ -398,6 +399,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         var groupKeyByMaterial = new (int RangeIdx, Guid ObjectId)[matCount];
 
         bool hasPhysicalStage = false;
+        bool hasIndoorStage = false;
         var coreRoles = new MaterialSemanticRole[matCount];
         var pluginDraws = pluginStyles is not null ? new ModernV2PluginMaterialDrawData?[matCount] : null;
         bool pluginNeedsExtras = false;
@@ -423,7 +425,10 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             }
             coreRoles[i] = baseRole;
             // PtStyled excludes stage draws, but its characters still share the room's lighting.
-            hasPhysicalStage |= flags.PhysicalStage && flags.SurfaceEnabled && mat.IndexCount > 0;
+            bool visibleSurface = flags.SurfaceEnabled && mat.IndexCount > 0;
+            hasPhysicalStage |= flags.PhysicalStage && visibleSurface;
+            hasIndoorStage |= !flags.PhysicalStage && flags.UseSceneLighting && visibleSurface
+                && (baseRole == MaterialSemanticRole.Stage || !MaterialSemanticClassifier.IsCharacterRole(baseRole));
             var groupKey = CharacterGroup(scene, mat, flags);
             groupKeyByMaterial[i] = groupKey;
             if (coreRoles[i] == MaterialSemanticRole.Face && !(excludePhysicalStage && flags.PhysicalStage))
@@ -1180,6 +1185,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             NativeShadowCasters = nativeShadowCasters,
             NativeShadowMatricesBufferSrv = nativeShadowMatricesSrv,
             HasPhysicalStage = hasPhysicalStage,
+            HasIndoorStage = hasIndoorStage,
             CharacterAmbient = allowCharacterSky ? new(skyTint, skyIntensity) : new(baselineTint, sceneFill),
             AmbientSkyTintLinear = skyTint,
             AmbientGroundTintLinear = groundTint,

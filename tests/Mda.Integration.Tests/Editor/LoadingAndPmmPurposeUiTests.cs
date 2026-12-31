@@ -54,6 +54,8 @@ public sealed class LoadingAndPmmPurposeUiTests : IAsyncDisposable
             Assert.False(light.Receivers.Affects(Guid.NewGuid()));
             Assert.InRange(light.Direction.Y, -1.0001f, -.9999f);
             Assert.InRange(light.Position.Y, roof ? 7f : .1f, roof ? 7.999f : 4f);
+            Assert.Equal(EditorIndoorImportLighting.DefaultIndoorLightColor, light.Color);
+            Assert.True(light.Color.X > light.Color.Y && light.Color.Y > light.Color.Z && light.Color.Z >= 0.8f);
             Assert.True(light.AreaSize!.Value.X > 0 && light.CastShadows);
             Assert.Null(EditorIndoorImportLighting.CreatePhysicalStage(source, stage, focus, new SceneLightingSnapshot([light])));
             var other = Guid.NewGuid();

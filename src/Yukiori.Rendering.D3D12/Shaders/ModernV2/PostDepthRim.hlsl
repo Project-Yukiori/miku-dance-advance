@@ -24,6 +24,24 @@ cbuffer PostCB : register(b2, space0)
 // g_Post.Color0:      rgb = user rim tint override (1,1,1 = pure scene-aware), a = overrideMix
 // g_Post.TexIndices0: x=sceneColorHdrIdx, y=depthTexIdx, z=worldNormalTexIdx, w=semanticMaskTexIdx
 
+float LoadRimDepth(int2 coord, uint sampleIndex)
+{
+#ifdef MDA_V2_DEPTH_RIM_MSAA
+    return LoadBindlessDepthMs(g_Post.TexIndices0.y, coord, (int)sampleIndex);
+#else
+    return LoadBindlessDepth(g_Post.TexIndices0.y, coord);
+#endif
+}
+
+float4 LoadRimAttribute(uint index, int2 coord, uint sampleIndex)
+{
+#ifdef MDA_V2_DEPTH_RIM_MSAA
+    return LoadBindless2DMs(index, coord, (int)sampleIndex);
+#else
+    return LoadBindless2D(index, coord);
+#endif
+}
+
 float EvalDepthJumpV2(float centerDist, float zSample, float zOpp, bool isOrtho, float threshold)
 {
     float expectedZ = centerDist;
@@ -45,6 +63,7 @@ float EvalDepthJumpV2(float centerDist, float zSample, float zOpp, bool isOrtho,
 float EvalRingRimV2(
     int2 coord,
     int2 size,
+    uint sampleIndex,
     float centerDist,
     float threshold,
     float radiusPixels,
@@ -75,8 +94,8 @@ float EvalRingRimV2(
         bool outP = any(coordP < 0) || any(coordP >= size);
         bool outM = any(coordM < 0) || any(coordM >= size);
 
-        float rawP = outP ? 0.0 : LoadBindlessDepth(g_Post.TexIndices0.y, coordP);
-        float rawM = outM ? 0.0 : LoadBindlessDepth(g_Post.TexIndices0.y, coordM);
+        float rawP = outP ? 0.0 : LoadRimDepth(coordP, sampleIndex);
+        float rawM = outM ? 0.0 : LoadRimDepth(coordM, sampleIndex);
 
         bool bgP = !outP && rawP <= 0.0;
         bool bgM = !outM && rawM <= 0.0;
@@ -105,18 +124,25 @@ float EvalRingRimV2(
     return maxRim;
 }
 
-float4 PSDepthRim(FullscreenVSOut input) : SV_Target0
+float4 PSDepthRim(FullscreenVSOut input
+#ifdef MDA_V2_DEPTH_RIM_MSAA
+    , uint sampleIndex : SV_SampleIndex
+#endif
+) : SV_Target0
 {
+#ifndef MDA_V2_DEPTH_RIM_MSAA
+    uint sampleIndex = 0u;
+#endif
     int2 size = max(int2(g_Post.Metrics.xy), int2(1, 1));
     int2 maxCoord = size - 1;
     int2 coord = clamp(int2(input.Position.xy), int2(0, 0), maxCoord);
 
-    float4 sceneColor = LoadBindless2D(g_Post.TexIndices0.x, coord);
-    float centerDepth = LoadBindlessDepth(g_Post.TexIndices0.y, coord);
+    float4 sceneColor = LoadRimAttribute(g_Post.TexIndices0.x, coord, sampleIndex);
+    float centerDepth = LoadRimDepth(coord, sampleIndex);
     if (centerDepth <= 0.0 || g_Post.Params0.x <= 1e-4)
         return sceneColor;
 
-    float4 semRaw = LoadBindless2D(g_Post.TexIndices0.w, coord);
+    float4 semRaw = LoadRimAttribute(g_Post.TexIndices0.w, coord, sampleIndex);
     uint role, semFlags;
     float reactive, aoWeight;
     DecodeSemanticMask(semRaw, role, semFlags, reactive, aoWeight);
@@ -127,7 +153,7 @@ float4 PSDepthRim(FullscreenVSOut input) : SV_Target0
 
     float2 centerUv = (float2(coord) + 0.5) * g_Post.Metrics.zw;
     float3 worldPos = ReconstructWorldPosition(centerUv, centerDepth);
-    float3 worldN = SafeNormalize(LoadBindless2D(g_Post.TexIndices0.z, coord).xyz, float3(0.0, 1.0, 0.0));
+    float3 worldN = SafeNormalize(LoadRimAttribute(g_Post.TexIndices0.z, coord, sampleIndex).xyz, float3(0.0, 1.0, 0.0));
     float3 viewDir = ComputeViewDirection(worldPos);
     float3 lightDir = SafeNormalize(g_PrimaryLightDirAndStrength.xyz, float3(0.0, 1.0, 0.0));
 
@@ -150,8 +176,8 @@ float4 PSDepthRim(FullscreenVSOut input) : SV_Target0
     float lightBias = saturate(g_Post.Params1.y);
     float fullRadius = clamp(g_Post.Params0.y, 0.75, 2.5);
     float innerRadius = max(fullRadius * 0.45, 0.5);
-    float edgeOuter = EvalRingRimV2(coord, size, centerDist, threshold, fullRadius, lightUvDir, hasScreenLight, lightBias, isOrtho);
-    float edgeInner = EvalRingRimV2(coord, size, centerDist, threshold, innerRadius, lightUvDir, hasScreenLight, lightBias, isOrtho);
+    float edgeOuter = EvalRingRimV2(coord, size, sampleIndex, centerDist, threshold, fullRadius, lightUvDir, hasScreenLight, lightBias, isOrtho);
+    float edgeInner = EvalRingRimV2(coord, size, sampleIndex, centerDist, threshold, innerRadius, lightUvDir, hasScreenLight, lightBias, isOrtho);
     float depthEdge = saturate(edgeOuter * 0.45 + edgeInner * 0.55);
     float celDepthEdge = smoothstep(0.18, 0.72, depthEdge);
 

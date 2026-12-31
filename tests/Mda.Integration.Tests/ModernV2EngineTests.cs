@@ -134,10 +134,13 @@ public sealed class ModernV2EngineTests
                 ("OutlinePass.hlsl", "VSOutline", "vs_6_0", new() { ["MDA_V2_HAS_VERTEX_EXTRAS"] = "1" }),
                 ("OutlinePass.hlsl", "PSOutline", "ps_6_0", null),
                 ("PostSsaoGtao.hlsl", "PSSsaoRaw", "ps_6_0", null),
+                ("PostSsaoGtao.hlsl", "PSSsaoRaw", "ps_6_0", new() { ["MDA_V2_SSAO_MSAA"] = "1" }),
                 ("PostSsaoGtao.hlsl", "PSSsaoBilateralComposite", "ps_6_0", null),
+                ("PostSsaoGtao.hlsl", "PSSsaoBilateralComposite", "ps_6_0", new() { ["MDA_V2_SSAO_MSAA"] = "1" }),
                 ("PostContactShadow.hlsl", "PSContactShadow", "ps_6_0", null),
                 ("PostContactShadow.hlsl", "PSContactShadow", "ps_6_0", new() { ["MDA_V2_CONTACT_MSAA"] = "1" }),
                 ("PostDepthRim.hlsl", "PSDepthRim", "ps_6_0", null),
+                ("PostDepthRim.hlsl", "PSDepthRim", "ps_6_0", new() { ["MDA_V2_DEPTH_RIM_MSAA"] = "1" }),
                 ("PostBloom.hlsl", "PSBloomPrefilter", "ps_6_0", null),
                 ("PostBloom.hlsl", "PSBloomDownsample", "ps_6_0", null),
                 ("PostBloom.hlsl", "PSBloomUpsample", "ps_6_0", null),
@@ -3708,11 +3711,12 @@ public sealed class ModernV2EngineGpuTests
             new(new( 0.9f, -0.9f, 0.15f), -Vector3.UnitZ, new(1f, 1f)),
             new(new( 0.9f,  0.9f, 0.15f), -Vector3.UnitZ, new(1f, 0f)),
             new(new(-0.9f,  0.9f, 0.15f), -Vector3.UnitZ, new(0f, 0f)),
-            // Material 2: Alpha-textured dark blue Hair bangs in front (z = -0.30); UVs stay in opaque bottom-right quadrant (a=255).
-            new(new(-1.4f, -1.4f, -0.30f), -Vector3.UnitZ, new(0.55f, 0.95f)),
-            new(new( 1.4f, -1.4f, -0.30f), -Vector3.UnitZ, new(0.95f, 0.95f)),
-            new(new( 1.4f,  1.4f, -0.30f), -Vector3.UnitZ, new(0.95f, 0.55f)),
-            new(new(-1.4f,  1.4f, -0.30f), -Vector3.UnitZ, new(0.55f, 0.55f)),
+            // Material 2: Alpha-textured dark blue Hair bangs in front (z = -0.30); UVs span the full hair texture so
+            // the wispy tip texel (0,0, a=128) is inside the material's UV region while the center remains opaque (a=255).
+            new(new(-1.4f, -1.4f, -0.30f), -Vector3.UnitZ, new(0f, 1f)),
+            new(new( 1.4f, -1.4f, -0.30f), -Vector3.UnitZ, new(1f, 1f)),
+            new(new( 1.4f,  1.4f, -0.30f), -Vector3.UnitZ, new(1f, 0f)),
+            new(new(-1.4f,  1.4f, -0.30f), -Vector3.UnitZ, new(0f, 0f)),
         };
         uint[] indices = [0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6, 8, 10, 9, 8, 11, 10];
         var mats = new[]

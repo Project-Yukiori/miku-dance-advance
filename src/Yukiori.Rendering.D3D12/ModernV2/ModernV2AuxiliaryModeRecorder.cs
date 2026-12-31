@@ -317,6 +317,14 @@ internal sealed class ModernV2AuxiliaryModeRecorder
         graphComposer.AddOpaqueContactShadowPass(width, height, sampleCount: 1, options.EffectiveShadow,
             rgHdr, rgSceneDepth, resources.Normal, resources.Semantic, () => activeFrameCbv, _ => { });
 
+        var activeHdr = rgHdr;
+        if (frameCtx.SsaoActive || frameCtx.DepthRimActive)
+        {
+            activeHdr = graphComposer.AddLinearScreenSpacePasses(
+                frame, in frameCtx, depthRimOptions: null,
+                rgHdr, rgSceneDepth, resources.Normal, resources.Semantic, () => activeFrameCbv, _ => { });
+        }
+
         if (frameCtx.TranslucentActive)
         {
             renderGraph.AddPass("V2.PtStyled.Translucent",
@@ -326,14 +334,14 @@ internal sealed class ModernV2AuxiliaryModeRecorder
                         b, resources.Pcsm, resources.Csm, resources.HairDepth, resources.NativeShadow,
                         pcsmActive, csmCascadeCount, hairDepthActive, nativeShadowActive);
                     b.Write(rgSceneDepth, RgResourceUsage.DepthWrite);
-                    ModernV2RenderGraphComposer.WriteGeometryMrts(b, rgHdr, resources.Normal, resources.Velocity, resources.Semantic);
+                    ModernV2RenderGraphComposer.WriteGeometryMrts(b, activeHdr, resources.Normal, resources.Velocity, resources.Semantic);
                 },
                 ctx =>
                 {
                     EnsureShadowSrvsBound(ctx);
                     localDraws += geometryPasses.RecordTranslucentPass(
                         ctx.RecordingContext, frame, prepared, vertexBuffer, vertexBuffer, indexBuffer,
-                        ModernV2RenderGraphComposer.GetGeometryRtvs(ctx, rgHdr, resources.Normal, resources.Velocity, resources.Semantic),
+                        ModernV2RenderGraphComposer.GetGeometryRtvs(ctx, activeHdr, resources.Normal, resources.Velocity, resources.Semantic),
                         ctx.GetDsv(rgSceneDepth), width, height, activeFrameCbv, options, scene.World, sampleCount: 1);
                 });
         }
@@ -347,29 +355,23 @@ internal sealed class ModernV2AuxiliaryModeRecorder
                         b, resources.Pcsm, resources.Csm, resources.HairDepth, resources.NativeShadow,
                         pcsmActive, csmCascadeCount, hairDepthActive, nativeShadowActive);
                     b.Read(rgSceneDepth, RgResourceUsage.DepthRead);
-                    ModernV2RenderGraphComposer.WriteGeometryMrts(b, rgHdr, resources.Normal, resources.Velocity, resources.Semantic);
+                    ModernV2RenderGraphComposer.WriteGeometryMrts(b, activeHdr, resources.Normal, resources.Velocity, resources.Semantic);
                 },
                 ctx =>
                 {
                     EnsureShadowSrvsBound(ctx);
                     localDraws += geometryPasses.RecordEyeOverHairPass(
                         ctx.RecordingContext, frame, prepared, vertexBuffer, vertexBuffer, indexBuffer,
-                        ModernV2RenderGraphComposer.GetGeometryRtvs(ctx, rgHdr, resources.Normal, resources.Velocity, resources.Semantic),
+                        ModernV2RenderGraphComposer.GetGeometryRtvs(ctx, activeHdr, resources.Normal, resources.Velocity, resources.Semantic),
                         ctx.GetReadOnlyDsv(rgSceneDepth), width, height, activeFrameCbv, options, scene.World, sampleCount: 1);
                 });
         }
 
-        if (frameCtx.SsaoActive || frameCtx.DepthRimActive)
+        if (activeHdr != rgHdr)
         {
-            var postHdr = graphComposer.AddLinearScreenSpacePasses(
-                frame, in frameCtx, depthRimOptions: null,
-                rgHdr, rgSceneDepth, resources.Normal, resources.Semantic, () => activeFrameCbv, _ => { });
-            if (postHdr != rgHdr)
-            {
-                renderGraph.AddPass("V2.PtStyled.CopyBack",
-                    b => { b.Read(postHdr, RgResourceUsage.CopySource); b.Write(rgHdr, RgResourceUsage.CopyDest); },
-                    ctx => ctx.Commands.CopyResource(ctx.GetResource(rgHdr), ctx.GetResource(postHdr)));
-            }
+            renderGraph.AddPass("V2.PtStyled.CopyBack",
+                b => { b.Read(activeHdr, RgResourceUsage.CopySource); b.Write(rgHdr, RgResourceUsage.CopyDest); },
+                ctx => ctx.Commands.CopyResource(ctx.GetResource(rgHdr), ctx.GetResource(activeHdr)));
         }
 
         var rgStats = renderGraph.Execute(context);

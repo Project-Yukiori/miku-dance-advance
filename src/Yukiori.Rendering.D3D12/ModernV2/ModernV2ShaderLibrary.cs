@@ -48,7 +48,7 @@ internal sealed class ModernV2ShaderLibrary : IDxcIncludeSource, IDisposable
             ["MDA_V2_HAS_VERTEX_EXTRAS"] = "1",
         };
 
-        var requests = new List<DxcShaderWarmupRequest>(34);
+        var requests = new List<DxcShaderWarmupRequest>(37);
         void Add(string fileName, string entryPoint, string profile, IReadOnlyDictionary<string, string?>? defines = null)
             => requests.Add(new DxcShaderWarmupRequest(
                 ReadEmbedded(fileName),
@@ -82,11 +82,15 @@ internal sealed class ModernV2ShaderLibrary : IDxcIncludeSource, IDisposable
         Add("SkyBackground.hlsl", "FullscreenVSMain", "vs_6_0");
         Add("SkyBackground.hlsl", "PSSkyBackground", "ps_6_0");
 
+        var ssaoMsaaDefines = new Dictionary<string, string?>(StringComparer.Ordinal) { ["MDA_V2_SSAO_MSAA"] = "1" };
         Add("PostSsaoGtao.hlsl", "PSSsaoRaw", "ps_6_0");
+        Add("PostSsaoGtao.hlsl", "PSSsaoRaw", "ps_6_0", ssaoMsaaDefines);
         Add("PostSsaoGtao.hlsl", "PSSsaoBilateralComposite", "ps_6_0");
+        Add("PostSsaoGtao.hlsl", "PSSsaoBilateralComposite", "ps_6_0", ssaoMsaaDefines);
         Add("PostContactShadow.hlsl", "PSContactShadow", "ps_6_0");
         Add("PostContactShadow.hlsl", "PSContactShadow", "ps_6_0", new Dictionary<string, string?> { ["MDA_V2_CONTACT_MSAA"] = "1" });
         Add("PostDepthRim.hlsl", "PSDepthRim", "ps_6_0");
+        Add("PostDepthRim.hlsl", "PSDepthRim", "ps_6_0", new Dictionary<string, string?> { ["MDA_V2_DEPTH_RIM_MSAA"] = "1" });
         Add("PostBloom.hlsl", "PSBloomPrefilter", "ps_6_0");
         Add("PostBloom.hlsl", "PSBloomDownsample", "ps_6_0");
         Add("PostBloom.hlsl", "PSBloomUpsample", "ps_6_0");

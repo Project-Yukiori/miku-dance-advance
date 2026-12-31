@@ -24,10 +24,13 @@ internal sealed class ModernV2PostPasses(ModernV2ShaderLibrary shaders, ModernV2
     private byte[]? fullscreenVs;
     private byte[]? skyPs;
     private byte[]? ssaoRawPs;
+    private byte[]? ssaoRawMsaaPs;
     private byte[]? ssaoCompositePs;
+    private byte[]? ssaoCompositeMsaaPs;
     private byte[]? contactShadowPs;
     private byte[]? contactShadowMsaaPs;
     private byte[]? depthRimPs;
+    private byte[]? depthRimMsaaPs;
     private byte[]? bloomPrefilterPs;
     private byte[]? bloomDownPs;
     private byte[]? bloomUpPs;
@@ -92,7 +95,8 @@ internal sealed class ModernV2PostPasses(ModernV2ShaderLibrary shaders, ModernV2
         uint normalSrv,
         uint semanticMaskSrv,
         ScreenSpaceAoOptions? ssaoOptions,
-        bool enableSemanticShield)
+        bool enableSemanticShield,
+        int sampleCount = 1)
     {
         float strength = ssaoOptions is { IsActive: true } s ? s.Strength : 0.45f;
         float radius = ssaoOptions is { IsActive: true } s2 ? s2.Radius : 0.65f;
@@ -104,12 +108,16 @@ internal sealed class ModernV2PostPasses(ModernV2ShaderLibrary shaders, ModernV2
         {
             Metrics = new Vector4(width, height, 1f / width, 1f / height),
             Params0 = new Vector4(strength, radius, bias, power),
-            Params1 = new Vector4(enableSemanticShield ? 1f : 0f, samples, 120f, 0f),
+            Params1 = new Vector4(enableSemanticShield ? 1f : 0f, samples, 120f, sampleCount),
             TexIndices0 = new UInt4(depthSrv, normalSrv, semanticMaskSrv, uint.MaxValue),
         };
+        string key = sampleCount > 1 ? "v2:ssao-raw:r8:ms-in" : "v2:ssao-raw:r8";
         RecordFullscreen(context, dstRtv, width, height, frameCbvAddress, cb,
-            GetFullscreenPso("v2:ssao-raw:r8", Format.R8_UNorm,
-                () => ssaoRawPs ??= shaders.CompilePixel("PostSsaoGtao.hlsl", "PSSsaoRaw")));
+            GetFullscreenPso(key, Format.R8_UNorm,
+                () => sampleCount > 1
+                    ? (ssaoRawMsaaPs ??= shaders.CompilePixel("PostSsaoGtao.hlsl", "PSSsaoRaw",
+                        new Dictionary<string, string?> { ["MDA_V2_SSAO_MSAA"] = "1" }))
+                    : (ssaoRawPs ??= shaders.CompilePixel("PostSsaoGtao.hlsl", "PSSsaoRaw"))));
     }
 
     internal void RecordSsaoBilateralComposite(
@@ -118,23 +126,26 @@ internal sealed class ModernV2PostPasses(ModernV2ShaderLibrary shaders, ModernV2
         int width,
         int height,
         ulong frameCbvAddress,
-        uint colorHdrSrv,
         uint rawAoSrv,
         uint depthSrv,
         uint normalSrv,
         uint semanticMaskSrv,
-        bool enableSemanticShield)
+        bool enableSemanticShield,
+        int sampleCount = 1)
     {
         var cb = new ModernV2PostConstants
         {
             Metrics = new Vector4(width, height, 1f / width, 1f / height),
             Params1 = new Vector4(enableSemanticShield ? 1f : 0f, 0f, 0f, 0f),
-            TexIndices0 = new UInt4(colorHdrSrv, rawAoSrv, depthSrv, normalSrv),
-            TexIndices1 = new UInt4(semanticMaskSrv, uint.MaxValue, uint.MaxValue, uint.MaxValue),
+            TexIndices0 = new UInt4(rawAoSrv, depthSrv, normalSrv, semanticMaskSrv),
         };
         RecordFullscreen(context, dstRtv, width, height, frameCbvAddress, cb,
-            GetFullscreenPso("v2:ssao-composite:hdr16f", Format.R16G16B16A16_Float,
-                () => ssaoCompositePs ??= shaders.CompilePixel("PostSsaoGtao.hlsl", "PSSsaoBilateralComposite")));
+            GetFullscreenPso($"v2:ssao-composite:rgb:ms={sampleCount}", Format.R16G16B16A16_Float,
+                () => sampleCount > 1
+                    ? (ssaoCompositeMsaaPs ??= shaders.CompilePixel("PostSsaoGtao.hlsl", "PSSsaoBilateralComposite",
+                        new Dictionary<string, string?> { ["MDA_V2_SSAO_MSAA"] = "1" }))
+                    : (ssaoCompositePs ??= shaders.CompilePixel("PostSsaoGtao.hlsl", "PSSsaoBilateralComposite")),
+                sampleCount, CreateMultiplyRgbBlend));
     }
 
     internal void RecordContactShadow(
@@ -161,10 +172,10 @@ internal sealed class ModernV2PostPasses(ModernV2ShaderLibrary shaders, ModernV2
                     ? (contactShadowMsaaPs ??= shaders.CompilePixel("PostContactShadow.hlsl", "PSContactShadow",
                         new Dictionary<string, string?> { ["MDA_V2_CONTACT_MSAA"] = "1" }))
                     : (contactShadowPs ??= shaders.CompilePixel("PostContactShadow.hlsl", "PSContactShadow")),
-                sampleCount, CreateContactShadowBlend));
+                sampleCount, CreateMultiplyRgbBlend));
     }
 
-    private static BlendDescription CreateContactShadowBlend()
+    private static BlendDescription CreateMultiplyRgbBlend()
     {
         var blend = new BlendDescription();
         blend.RenderTarget[0] = new RenderTargetBlendDescription
@@ -193,7 +204,8 @@ internal sealed class ModernV2PostPasses(ModernV2ShaderLibrary shaders, ModernV2
         uint semanticMaskSrv,
         D3D12DepthRimOptions? depthRimOptions,
         ModernV2LightingFeedbackOptions lightOptions,
-        bool enableSemanticMask)
+        bool enableSemanticMask,
+        int sampleCount = 1)
     {
         float strength = depthRimOptions is { IsActive: true } d ? d.Strength : lightOptions.RimStrength;
         float widthPx = depthRimOptions is { IsActive: true } d2 ? d2.WidthPixels : 2.2f;
@@ -210,9 +222,14 @@ internal sealed class ModernV2PostPasses(ModernV2ShaderLibrary shaders, ModernV2
             Color0 = new Vector4(customTint, tintMix),
             TexIndices0 = new UInt4(colorHdrSrv, depthSrv, normalSrv, semanticMaskSrv),
         };
+        string key = sampleCount > 1 ? $"v2:depth-rim:hdr16f:ms={sampleCount}" : "v2:depth-rim:hdr16f";
         RecordFullscreen(context, dstRtv, width, height, frameCbvAddress, cb,
-            GetFullscreenPso("v2:depth-rim:hdr16f", Format.R16G16B16A16_Float,
-                () => depthRimPs ??= shaders.CompilePixel("PostDepthRim.hlsl", "PSDepthRim")));
+            GetFullscreenPso(key, Format.R16G16B16A16_Float,
+                () => sampleCount > 1
+                    ? (depthRimMsaaPs ??= shaders.CompilePixel("PostDepthRim.hlsl", "PSDepthRim",
+                        new Dictionary<string, string?> { ["MDA_V2_DEPTH_RIM_MSAA"] = "1" }))
+                    : (depthRimPs ??= shaders.CompilePixel("PostDepthRim.hlsl", "PSDepthRim")),
+                sampleCount));
     }
 
     internal void RecordBloomPrefilter(

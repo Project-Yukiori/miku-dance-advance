@@ -8,7 +8,8 @@
 
 // M4 2-Pass Semantic-Masked Bilateral-Denoised GTAO in Linear HDR:
 // - Pass 1 (PSSsaoRaw -> R8_UNorm): multi-slice IGN horizon search with clamped [2..48] px screen radius.
-// - Pass 2 (PSSsaoBilateralComposite -> R16G16B16A16_Float): 5x5 spatial x linear-depth x world-normal bilateral filter.
+// - Pass 2 (PSSsaoBilateralComposite -> R16G16B16A16_Float via RGB multiply blend): 5x5 spatial x linear-depth x world-normal bilateral filter.
+// - Runs on opaque HDR samples BEFORE translucent OIT / eye-over-hair so foreground transparent layers are never occluded by behind-layer AO.
 // - Completely shields Face, Eye, Eyebrow, Eyelash, and Outline (MDA_SEM_SHIELD_SSAO | MDA_SEM_IS_OUTLINE) in both passes.
 // - Applies ambient-tinted occlusion directly in Linear HDR space (never sRGB).
 
@@ -17,21 +18,55 @@ cbuffer PostCB : register(b2, space0)
     PostConstantsData g_Post;
 };
 
+float LoadSsaoDepth(uint texIdx, int2 coord, uint sampleIndex)
+{
+#ifdef MDA_V2_SSAO_MSAA
+    return LoadBindlessDepthMs(texIdx, coord, (int)sampleIndex);
+#else
+    return LoadBindlessDepth(texIdx, coord);
+#endif
+}
+
+float4 LoadSsaoAttribute(uint texIdx, int2 coord, uint sampleIndex)
+{
+#ifdef MDA_V2_SSAO_MSAA
+    return LoadBindless2DMs(texIdx, coord, (int)sampleIndex);
+#else
+    return LoadBindless2D(texIdx, coord);
+#endif
+}
+
 // PSSsaoRaw:
 //   g_Post.Metrics:     width, height, 1/width, 1/height
 //   g_Post.Params0:     x=strength, y=radiusWorld, z=bias, w=power
-//   g_Post.Params1:     x=enableSemanticShield (0/1), y=sampleCount (default 8), z=maxDistance, w=pad
+//   g_Post.Params1:     x=enableSemanticShield (0/1), y=sampleCount (default 8), z=maxDistance, w=msaaSampleCount
 //   g_Post.TexIndices0: x=depthTexIdx, y=worldNormalTexIdx, z=semanticMaskTexIdx, w=unused
 float PSSsaoRaw(FullscreenVSOut input) : SV_Target0
 {
     int2 maxCoord = max(int2(g_Post.Metrics.xy) - 1, int2(0, 0));
     int2 coord = clamp(int2(input.Position.xy), int2(0, 0), maxCoord);
 
+#ifdef MDA_V2_SSAO_MSAA
+    int msaaSamples = clamp((int)(g_Post.Params1.w + 0.5), 1, 8);
+    uint bestSample = 0u;
+    float centerDepth = 0.0;
+    [loop] for (int ms = 0; ms < msaaSamples; ms++)
+    {
+        float sd = LoadBindlessDepthMs(g_Post.TexIndices0.x, coord, ms);
+        if (sd > centerDepth)
+        {
+            centerDepth = sd;
+            bestSample = (uint)ms;
+        }
+    }
+#else
+    uint bestSample = 0u;
     float centerDepth = LoadBindlessDepth(g_Post.TexIndices0.x, coord);
+#endif
     if (centerDepth <= 0.0 || g_Post.Params0.x <= 1e-4)
         return 1.0;
 
-    float4 semRaw = LoadBindless2D(g_Post.TexIndices0.z, coord);
+    float4 semRaw = LoadSsaoAttribute(g_Post.TexIndices0.z, coord, bestSample);
     uint role, semFlags;
     float reactive, aoWeight;
     DecodeSemanticMask(semRaw, role, semFlags, reactive, aoWeight);
@@ -42,7 +77,7 @@ float PSSsaoRaw(FullscreenVSOut input) : SV_Target0
 
     float2 uv = (float2(coord) + 0.5) * g_Post.Metrics.zw;
     float3 worldPos = ReconstructWorldPosition(uv, centerDepth);
-    float3 worldN = SafeNormalize(LoadBindless2D(g_Post.TexIndices0.y, coord).xyz, float3(0.0, 1.0, 0.0));
+    float3 worldN = SafeNormalize(LoadSsaoAttribute(g_Post.TexIndices0.y, coord, bestSample).xyz, float3(0.0, 1.0, 0.0));
     float linearDepth = max(LinearizeDepthFromWorldPos(worldPos), 0.1);
 
     // Project world radius using orthonormal camera up (orthographic + perspective safe), clamped to [2, 48] px like V1.
@@ -87,11 +122,18 @@ float PSSsaoRaw(FullscreenVSOut input) : SV_Target0
                 if (any(sampleUv < 0.0) || any(sampleUv > 1.0))
                     continue;
 
+#ifdef MDA_V2_SSAO_MSAA
+                int2 sampleCoord = clamp(int2(sampleUv * g_Post.Metrics.xy), int2(0, 0), maxCoord);
+                float d = LoadBindlessDepthMs(g_Post.TexIndices0.x, sampleCoord, (int)bestSample);
+                float2 sampleReconUv = (float2(sampleCoord) + 0.5) * g_Post.Metrics.zw;
+#else
                 float d = SampleBindlessDepthLevel(g_Post.TexIndices0.x, MDA_SAMPLER_POINT_CLAMP, sampleUv, 0.0);
+                float2 sampleReconUv = sampleUv;
+#endif
                 if (d <= 0.0)
                     continue;
 
-                float3 delta = ReconstructWorldPosition(sampleUv, d) - worldPos;
+                float3 delta = ReconstructWorldPosition(sampleReconUv, d) - worldPos;
                 float dist2 = dot(delta, delta);
                 if (dist2 <= 1e-6 || dist2 >= maxDist2)
                     continue;
@@ -113,35 +155,40 @@ float PSSsaoRaw(FullscreenVSOut input) : SV_Target0
     return saturate(lerp(1.0, finalAo, distFade));
 }
 
-// PSSsaoBilateralComposite:
+// PSSsaoBilateralComposite (hardware RGB multiply blend in-place onto opaque HDR; alpha untouched):
 //   g_Post.Metrics:     width, height, 1/width, 1/height
 //   g_Post.Params1:     x=enableSemanticShield (0/1)
-//   g_Post.TexIndices0: x=sceneColorHdrIdx, y=rawAoTexIdx, z=depthTexIdx, w=worldNormalTexIdx
-//   g_Post.TexIndices1: x=semanticMaskTexIdx
-float4 PSSsaoBilateralComposite(FullscreenVSOut input) : SV_Target0
+//   g_Post.TexIndices0: x=rawAoTexIdx, y=depthTexIdx, z=worldNormalTexIdx, w=semanticMaskTexIdx
+float4 PSSsaoBilateralComposite(FullscreenVSOut input
+#ifdef MDA_V2_SSAO_MSAA
+    , uint sampleIndex : SV_SampleIndex
+#endif
+) : SV_Target0
 {
+#ifndef MDA_V2_SSAO_MSAA
+    uint sampleIndex = 0u;
+#endif
     int2 maxCoord = max(int2(g_Post.Metrics.xy) - 1, int2(0, 0));
     int2 coord = clamp(int2(input.Position.xy), int2(0, 0), maxCoord);
 
-    float4 sceneColor = LoadBindless2D(g_Post.TexIndices0.x, coord);
-    float centerDepth = LoadBindlessDepth(g_Post.TexIndices0.z, coord);
+    float centerDepth = LoadSsaoDepth(g_Post.TexIndices0.y, coord, sampleIndex);
     if (centerDepth <= 0.0)
-        return sceneColor;
+        return float4(1.0, 1.0, 1.0, 1.0);
 
-    float4 semRaw = LoadBindless2D(g_Post.TexIndices1.x, coord);
+    float4 semRaw = LoadSsaoAttribute(g_Post.TexIndices0.w, coord, sampleIndex);
     uint role, semFlags;
     float reactive, aoWeight;
     DecodeSemanticMask(semRaw, role, semFlags, reactive, aoWeight);
 
     bool shieldEnabled = g_Post.Params1.x > 0.5;
     if (shieldEnabled && ((semFlags & MDA_SEM_SHIELD_SSAO) != 0u || (semFlags & MDA_SEM_IS_OUTLINE) != 0u || aoWeight <= 1e-4))
-        return sceneColor;
+        return float4(1.0, 1.0, 1.0, 1.0);
 
-    float centerAo = LoadBindlessDepth(g_Post.TexIndices0.y, coord);
+    float centerAo = LoadBindlessDepth(g_Post.TexIndices0.x, coord);
     float2 centerUv = (float2(coord) + 0.5) * g_Post.Metrics.zw;
     float3 centerWorld = ReconstructWorldPosition(centerUv, centerDepth);
     float centerLinZ = max(LinearizeDepthFromWorldPos(centerWorld), 0.1);
-    float3 centerN = SafeNormalize(LoadBindless2D(g_Post.TexIndices0.w, coord).xyz, float3(0.0, 1.0, 0.0));
+    float3 centerN = SafeNormalize(LoadSsaoAttribute(g_Post.TexIndices0.z, coord, sampleIndex).xyz, float3(0.0, 1.0, 0.0));
     float depthSigma = max(centerLinZ * 0.055, 0.20);
 
     float aoSum = centerAo;
@@ -157,7 +204,7 @@ float4 PSSsaoBilateralComposite(FullscreenVSOut input) : SV_Target0
                 continue;
             int stepMul = (abs(dx) == 2 || abs(dy) == 2) ? 2 : 1;
             int2 sc = clamp(coord + int2(dx, dy) * stepMul, int2(0, 0), maxCoord);
-            float sd = LoadBindlessDepth(g_Post.TexIndices0.z, sc);
+            float sd = LoadSsaoDepth(g_Post.TexIndices0.y, sc, sampleIndex);
             if (sd <= 0.0)
                 continue;
 
@@ -165,7 +212,7 @@ float4 PSSsaoBilateralComposite(FullscreenVSOut input) : SV_Target0
             {
                 uint sRole, sFlags;
                 float sReact, sAoW;
-                DecodeSemanticMask(LoadBindless2D(g_Post.TexIndices1.x, sc), sRole, sFlags, sReact, sAoW);
+                DecodeSemanticMask(LoadSsaoAttribute(g_Post.TexIndices0.w, sc, sampleIndex), sRole, sFlags, sReact, sAoW);
                 if ((sFlags & MDA_SEM_SHIELD_SSAO) != 0u || (sFlags & MDA_SEM_IS_OUTLINE) != 0u || sAoW <= 1e-4)
                     continue;
             }
@@ -175,12 +222,12 @@ float4 PSSsaoBilateralComposite(FullscreenVSOut input) : SV_Target0
             float depthDiff = abs(sLinZ - centerLinZ) / depthSigma;
             float wDepth = exp(-depthDiff * depthDiff);
 
-            float3 sN = SafeNormalize(LoadBindless2D(g_Post.TexIndices0.w, sc).xyz, centerN);
+            float3 sN = SafeNormalize(LoadSsaoAttribute(g_Post.TexIndices0.z, sc, sampleIndex).xyz, centerN);
             float wNorm = pow(saturate(dot(sN, centerN)), 4.0);
 
             float wSpatial = kSpatial[abs(dx)] * kSpatial[abs(dy)];
             float w = wSpatial * wDepth * wNorm;
-            aoSum += LoadBindlessDepth(g_Post.TexIndices0.y, sc) * w;
+            aoSum += LoadBindlessDepth(g_Post.TexIndices0.x, sc) * w;
             weightSum += w;
         }
     }
@@ -189,5 +236,5 @@ float4 PSSsaoBilateralComposite(FullscreenVSOut input) : SV_Target0
     // Subtle ambient-tinted Linear HDR occlusion (clamped <= 1.0 so HDR skies never invert AO into brightening)
     float3 aoFloorTint = min(max(MdaV2AmbientTint(MdaV2PixelSkyCharacter(semRaw, semFlags)) * 0.32, float3(0.06, 0.05, 0.08)), float3(0.85, 0.85, 0.85));
     float3 aoTint = min(lerp(aoFloorTint, float3(1.0, 1.0, 1.0), ao), float3(1.0, 1.0, 1.0));
-    return float4(SanitizeHdr(sceneColor.rgb * aoTint), saturate(sceneColor.a));
+    return float4(saturate(SanitizeHdr(aoTint)), 1.0);
 }

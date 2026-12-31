@@ -392,8 +392,10 @@ internal sealed class ModernV2RenderGraphComposer
         var rgSemantic = exportSemanticOverride is { IsValid: true } expSem ? expSem : resources.Semantic;
 
         bool hasExportHdr = exportHdrOverride is { IsValid: true };
-        bool needsPostTarget = frameCtx.SsaoActive || frameCtx.DepthRimActive;
-        var baseHdrTarget = (!hasExportHdr || needsPostTarget) ? resources.HdrA : exportHdrOverride!.Value;
+        // In 1x mode, DepthRim reads the opaque HDR target and writes a new HDR target (exportHdrOverride when set);
+        // in MSAA mode, DepthRim writes an MSAA transient and ResolveMsaa writes directly into baseHdrTarget.
+        bool needsSeparateDepthRimTarget = frameCtx.MsaaSamples <= 1 && !frameCtx.EmptyScene && frameCtx.DepthRimActive;
+        var baseHdrTarget = (!hasExportHdr || needsSeparateDepthRimTarget) ? resources.HdrA : exportHdrOverride!.Value;
 
         // Shared mutable state captured across passes executed strictly sequentially by RenderGraph.
         var activeFrameCb = frameCtx.BaseFrameCb;
@@ -412,23 +414,15 @@ internal sealed class ModernV2RenderGraphComposer
             resources.Pcsm, resources.Csm, resources.HairDepth, resources.NativeShadow,
             () => activeFrameCbv, addSceneDraws, onNativeShadowDraws);
 
-        // Clear + Sky + Opaque Base + Ground Shadow + Pre-Outline + Contact Shadow + Translucent + Eye-over-Hair (+ optional MSAA Resolve)
-        AddGeometryAndSkyWithOptionalMsaa(
-            frame, in frameCtx, vertexBuffer, indexBuffer, preparedSky,
+        // Clear + Sky + Opaque Base + Ground Shadow + Pre-Outline + Contact Shadow + Semantic SSAO + Semantic DepthRim
+        // + Translucent (OIT / NoDepthWrite) + Eye-over-Hair (+ optional MSAA Resolve).
+        // SSAO and DepthRim execute on opaque HDR BEFORE translucent blending so behind-layer rims/AO never bleed over foreground transparency.
+        RgTextureHandle currentHdr = AddGeometryAndSkyWithOptionalMsaa(
+            frame, in frameCtx, vertexBuffer, indexBuffer, preparedSky, depthRimOptions,
             baseHdrTarget, resources.Normal, rgVelocity, rgSemantic, resources.SceneDepth,
             resources.Pcsm, resources.Csm, resources.HairDepth, resources.NativeShadow,
-            RefreshFrameCb, () => activeFrameCbv, addSceneDraws, addPostDraws);
-
-        // Screen-Space Linear HDR Passes (Semantic-Masked SSAO -> Semantic-Masked DepthRim)
-        RgTextureHandle currentHdr = !hasExportHdr
-            ? AddLinearScreenSpacePasses(
-                frame, in frameCtx, depthRimOptions, baseHdrTarget, resources.SceneDepth, resources.Normal, rgSemantic,
-                () => activeFrameCbv, addPostDraws)
-            : needsPostTarget
-                ? AddLinearScreenSpacePasses(
-                    frame, in frameCtx, depthRimOptions, baseHdrTarget, resources.SceneDepth, resources.Normal, rgSemantic,
-                    () => activeFrameCbv, addPostDraws, finalOutputOverride: exportHdrOverride!.Value)
-                : exportHdrOverride!.Value;
+            RefreshFrameCb, () => activeFrameCbv, addSceneDraws, addPostDraws,
+            final1xHdrOverride: (hasExportHdr && needsSeparateDepthRimTarget) ? exportHdrOverride : null);
 
         return new ModernV2RenderResPassChainResult(
             currentHdr, rgSemantic, resources.SceneDepth, () => activeFrameCbv, () => activeFrameCb);
@@ -609,6 +603,8 @@ internal sealed class ModernV2RenderGraphComposer
             });
     }
 
+    // Modulates opaque HDR samples with Semantic-Masked SSAO and DepthRim BEFORE translucent OIT / Eye-over-Hair
+    // so behind-layer depth rims and AO never bleed over foreground translucent surfaces.
     internal RgTextureHandle AddLinearScreenSpacePasses(
         OriginalFrameScene frame,
         in ModernV2PreparedFrameContext frameCtx,
@@ -619,6 +615,7 @@ internal sealed class ModernV2RenderGraphComposer
         RgTextureHandle rgSemantic,
         Func<ulong> getFrameCbv,
         Action<int> addPostDraws,
+        int sampleCount = 1,
         RgTextureHandle? finalOutputOverride = null)
     {
         int width = frameCtx.RenderWidth;
@@ -628,27 +625,20 @@ internal sealed class ModernV2RenderGraphComposer
         var lightOpts = frameCtx.Options.EffectiveLightingFeedback;
         var featureOpts = frameCtx.Options.EffectiveFeatures;
 
-        int activeCount = (ssaoActive ? 1 : 0) + (depthRimActive ? 1 : 0);
-        if (activeCount == 0)
+        if (!ssaoActive && !depthRimActive)
             return currentHdr;
 
-        int step = 0;
-        RgTextureHandle NextOut(string name)
-        {
-            step++;
-            if (step == activeCount && finalOutputOverride is { IsValid: true } ov)
-                return ov;
-            return renderGraph.CreateTransientTexture(new RgTextureDesc(
-                name, width, height, Format.R16G16B16A16_Float, ResourceFlags.AllowRenderTarget));
-        }
+        uint AllocateGeometrySrv(RgPassContext ctx, RgTextureHandle texture, Format format) => sampleCount > 1
+            ? bindless.AllocateTex2DMsSrv(ctx.GetResource(texture), format)
+            : bindless.AllocateTex2DSrv(ctx.GetResource(texture), format);
 
-        // M4 2-Pass Semantic-Masked Bilateral-Denoised GTAO (shields Face/Eye/Eyebrow/Eyelash/Outline)
+        // M4 2-Pass Semantic-Masked Bilateral-Denoised GTAO (shields Face/Eye/Eyebrow/Eyelash/Outline).
+        // Pass 2 modulates currentHdr in-place via hardware RGB multiply blend (zero extra HDR target, alpha preserved).
         if (ssaoActive)
         {
-            var src = currentHdr;
+            var ssaoTarget = currentHdr;
             var rawAo = renderGraph.CreateTransientTexture(new RgTextureDesc(
                 "V2.SsaoRawAo", width, height, Format.R8_UNorm, ResourceFlags.AllowRenderTarget));
-            var dst = NextOut("V2.HdrAfterSsao");
 
             renderGraph.AddPass("V2.SemanticSsaoRaw",
                 b =>
@@ -660,47 +650,48 @@ internal sealed class ModernV2RenderGraphComposer
                 },
                 ctx =>
                 {
-                    uint depthSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rgSceneDepth), Format.R32_Float_X8X24_Typeless);
-                    uint normSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rgNormal), Format.R16G16B16A16_Float);
-                    uint semSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rgSemantic), Format.R8G8B8A8_UNorm);
+                    uint depthSrv = AllocateGeometrySrv(ctx, rgSceneDepth, Format.R32_Float_X8X24_Typeless);
+                    uint normSrv = AllocateGeometrySrv(ctx, rgNormal, Format.R16G16B16A16_Float);
+                    uint semSrv = AllocateGeometrySrv(ctx, rgSemantic, Format.R8G8B8A8_UNorm);
                     postPasses.RecordSsaoRaw(
                         ctx.RecordingContext, ctx.GetRtv(rawAo), width, height, getFrameCbv(),
                         depthSrv, normSrv, semSrv, frame.Options?.ScreenSpaceAo,
-                        featureOpts.EnableSemanticMaskedSsao);
+                        featureOpts.EnableSemanticMaskedSsao, sampleCount);
                     addPostDraws(1);
                 });
 
             renderGraph.AddPass("V2.SemanticSsaoBilateralComposite",
                 b =>
                 {
-                    b.Read(src, RgResourceUsage.PixelShaderRead);
                     b.Read(rawAo, RgResourceUsage.PixelShaderRead);
                     b.Read(rgSceneDepth, RgResourceUsage.PixelShaderRead);
                     b.Read(rgNormal, RgResourceUsage.PixelShaderRead);
                     b.Read(rgSemantic, RgResourceUsage.PixelShaderRead);
-                    b.Write(dst, RgResourceUsage.RenderTarget);
+                    b.Write(ssaoTarget, RgResourceUsage.RenderTarget);
                 },
                 ctx =>
                 {
-                    uint colorSrv = bindless.AllocateTex2DSrv(ctx.GetResource(src), Format.R16G16B16A16_Float);
                     uint rawAoSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rawAo), Format.R8_UNorm);
-                    uint depthSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rgSceneDepth), Format.R32_Float_X8X24_Typeless);
-                    uint normSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rgNormal), Format.R16G16B16A16_Float);
-                    uint semSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rgSemantic), Format.R8G8B8A8_UNorm);
+                    uint depthSrv = AllocateGeometrySrv(ctx, rgSceneDepth, Format.R32_Float_X8X24_Typeless);
+                    uint normSrv = AllocateGeometrySrv(ctx, rgNormal, Format.R16G16B16A16_Float);
+                    uint semSrv = AllocateGeometrySrv(ctx, rgSemantic, Format.R8G8B8A8_UNorm);
                     postPasses.RecordSsaoBilateralComposite(
-                        ctx.RecordingContext, ctx.GetRtv(dst), width, height, getFrameCbv(),
-                        colorSrv, rawAoSrv, depthSrv, normSrv, semSrv,
-                        featureOpts.EnableSemanticMaskedSsao);
+                        ctx.RecordingContext, ctx.GetRtv(ssaoTarget), width, height, getFrameCbv(),
+                        rawAoSrv, depthSrv, normSrv, semSrv,
+                        featureOpts.EnableSemanticMaskedSsao, sampleCount);
                     addPostDraws(1);
                 });
-            currentHdr = dst;
         }
 
         // M4 Semantic-Masked Scene-Aware DepthRim (characters ONLY!)
         if (depthRimActive)
         {
             var src = currentHdr;
-            var dst = NextOut("V2.HdrAfterDepthRim");
+            var dst = (sampleCount <= 1 && finalOutputOverride is { IsValid: true } ov)
+                ? ov
+                : renderGraph.CreateTransientTexture(new RgTextureDesc(
+                    sampleCount > 1 ? "V2.MsaaHdrAfterDepthRim" : "V2.HdrAfterDepthRim",
+                    width, height, Format.R16G16B16A16_Float, ResourceFlags.AllowRenderTarget, SampleCount: sampleCount));
             renderGraph.AddPass("V2.SemanticDepthRim",
                 b =>
                 {
@@ -712,14 +703,14 @@ internal sealed class ModernV2RenderGraphComposer
                 },
                 ctx =>
                 {
-                    uint colorSrv = bindless.AllocateTex2DSrv(ctx.GetResource(src), Format.R16G16B16A16_Float);
-                    uint depthSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rgSceneDepth), Format.R32_Float_X8X24_Typeless);
-                    uint normSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rgNormal), Format.R16G16B16A16_Float);
-                    uint semSrv = bindless.AllocateTex2DSrv(ctx.GetResource(rgSemantic), Format.R8G8B8A8_UNorm);
+                    uint colorSrv = AllocateGeometrySrv(ctx, src, Format.R16G16B16A16_Float);
+                    uint depthSrv = AllocateGeometrySrv(ctx, rgSceneDepth, Format.R32_Float_X8X24_Typeless);
+                    uint normSrv = AllocateGeometrySrv(ctx, rgNormal, Format.R16G16B16A16_Float);
+                    uint semSrv = AllocateGeometrySrv(ctx, rgSemantic, Format.R8G8B8A8_UNorm);
                     postPasses.RecordDepthRim(
                         ctx.RecordingContext, ctx.GetRtv(dst), width, height, getFrameCbv(),
                         colorSrv, depthSrv, normSrv, semSrv, depthRimOptions, lightOpts,
-                        featureOpts.EnableSemanticMaskedDepthRim);
+                        featureOpts.EnableSemanticMaskedDepthRim, sampleCount);
                     addPostDraws(1);
                 });
             currentHdr = dst;
@@ -818,12 +809,13 @@ internal sealed class ModernV2RenderGraphComposer
         return new ModernV2GBufferHandles(rgHdr, rgNormal, rgVelocity, rgSemantic, rgDepth);
     }
 
-    private void AddGeometryAndSkyWithOptionalMsaa(
+    private RgTextureHandle AddGeometryAndSkyWithOptionalMsaa(
         OriginalFrameScene frame,
         in ModernV2PreparedFrameContext frameCtx,
         ID3D12Resource? vertexBuffer,
         ID3D12Resource? indexBuffer,
         D3D12SkyEnvironmentPass.PreparedSky? preparedSky,
+        D3D12DepthRimOptions? depthRimOptions,
         RgTextureHandle rgHdrColor1x,
         RgTextureHandle rgNormal1x,
         RgTextureHandle rgVelocity1x,
@@ -836,25 +828,26 @@ internal sealed class ModernV2RenderGraphComposer
         Action<ModernV2ShadowSrvBindings> bindShadowSrvs,
         Func<ulong> getFrameCbv,
         Action<int> addSceneDraws,
-        Action<int> addPostDraws)
+        Action<int> addPostDraws,
+        RgTextureHandle? final1xHdrOverride = null)
     {
         int msaaSamples = frameCtx.MsaaSamples;
         if (msaaSamples <= 1)
         {
-            AddGeometryAndSkyPasses(
-                frame, in frameCtx, vertexBuffer, indexBuffer, preparedSky, sampleCount: 1,
+            return AddGeometryAndSkyPasses(
+                frame, in frameCtx, vertexBuffer, indexBuffer, preparedSky, depthRimOptions, sampleCount: 1,
                 rgHdrColor1x, rgNormal1x, rgVelocity1x, rgSemantic1x, rgSceneDepth1x,
                 rgPcsm, rgCsm, rgHairDepth, rgNativeShadow,
-                bindShadowSrvs, getFrameCbv, addSceneDraws, addPostDraws);
-            return;
+                bindShadowSrvs, getFrameCbv, addSceneDraws, addPostDraws,
+                finalOpaqueScreenSpaceOverride: final1xHdrOverride);
         }
 
         int width = frameCtx.RenderWidth;
         int height = frameCtx.RenderHeight;
         var msaa = DeclareGBufferTextures("V2.Msaa", width, height, frameCtx.BgClearColor, sampleCount: msaaSamples);
 
-        AddGeometryAndSkyPasses(
-            frame, in frameCtx, vertexBuffer, indexBuffer, preparedSky, sampleCount: msaaSamples,
+        var finalMsaaHdr = AddGeometryAndSkyPasses(
+            frame, in frameCtx, vertexBuffer, indexBuffer, preparedSky, depthRimOptions, sampleCount: msaaSamples,
             msaa.Hdr, msaa.Normal, msaa.Velocity, msaa.Semantic, msaa.Depth,
             rgPcsm, rgCsm, rgHairDepth, rgNativeShadow,
             bindShadowSrvs, getFrameCbv, addSceneDraws, addPostDraws);
@@ -862,7 +855,7 @@ internal sealed class ModernV2RenderGraphComposer
         renderGraph.AddPass("V2.ResolveMsaa",
             b =>
             {
-                b.Read(msaa.Hdr, RgResourceUsage.PixelShaderRead);
+                b.Read(finalMsaaHdr, RgResourceUsage.PixelShaderRead);
                 b.Read(msaa.Normal, RgResourceUsage.PixelShaderRead);
                 b.Read(msaa.Velocity, RgResourceUsage.PixelShaderRead);
                 b.Read(msaa.Semantic, RgResourceUsage.PixelShaderRead);
@@ -872,7 +865,7 @@ internal sealed class ModernV2RenderGraphComposer
             },
             ctx =>
             {
-                uint cSrv = bindless.AllocateTex2DMsSrv(ctx.GetResource(msaa.Hdr), Format.R16G16B16A16_Float);
+                uint cSrv = bindless.AllocateTex2DMsSrv(ctx.GetResource(finalMsaaHdr), Format.R16G16B16A16_Float);
                 uint nSrv = bindless.AllocateTex2DMsSrv(ctx.GetResource(msaa.Normal), Format.R16G16B16A16_Float);
                 uint vSrv = bindless.AllocateTex2DMsSrv(ctx.GetResource(msaa.Velocity), Format.R32G32_Float);
                 uint sSrv = bindless.AllocateTex2DMsSrv(ctx.GetResource(msaa.Semantic), Format.R8G8B8A8_UNorm);
@@ -882,14 +875,16 @@ internal sealed class ModernV2RenderGraphComposer
                     width, height, msaaSamples, getFrameCbv(), cSrv, nSrv, vSrv, sSrv, dSrv);
                 addPostDraws(1);
             });
+        return rgHdrColor1x;
     }
 
-    private void AddGeometryAndSkyPasses(
+    private RgTextureHandle AddGeometryAndSkyPasses(
         OriginalFrameScene frame,
         in ModernV2PreparedFrameContext frameCtx,
         ID3D12Resource? vertexBuffer,
         ID3D12Resource? indexBuffer,
         D3D12SkyEnvironmentPass.PreparedSky? preparedSky,
+        D3D12DepthRimOptions? depthRimOptions,
         int sampleCount,
         RgTextureHandle rgHdrColor,
         RgTextureHandle rgNormal,
@@ -903,7 +898,8 @@ internal sealed class ModernV2RenderGraphComposer
         Action<ModernV2ShadowSrvBindings> bindShadowSrvs,
         Func<ulong> getFrameCbv,
         Action<int> addSceneDraws,
-        Action<int> addPostDraws)
+        Action<int> addPostDraws,
+        RgTextureHandle? finalOpaqueScreenSpaceOverride = null)
     {
         var options = frameCtx.Options;
         var prepared = frameCtx.Prepared;
@@ -945,7 +941,7 @@ internal sealed class ModernV2RenderGraphComposer
             });
 
         if (frameCtx.EmptyScene)
-            return;
+            return rgHdrColor;
 
         // Pass: Unified Opaque Base Pass (4 MRTs + Depth/Stencil Hair/Face Masking + PCSM + CSM + Hair-on-Face + Native Light Shadows + M4 Lighting)
         renderGraph.AddPass("V2.OpaqueBasePass",
@@ -996,6 +992,12 @@ internal sealed class ModernV2RenderGraphComposer
         AddOpaqueContactShadowPass(width, height, sampleCount, options.EffectiveShadow,
             rgHdrColor, rgSceneDepth, rgNormal, rgSemantic, getFrameCbv, addPostDraws);
 
+        // Screen-space opaque HDR modulation (Semantic-Masked SSAO -> Semantic-Masked DepthRim) MUST run before
+        // TranslucentNoDepthWrite / StencilEyeOverHair because translucent draws do not write SceneDepth/WorldNormal/SemanticMask.RGA.
+        RgTextureHandle currentHdr = AddLinearScreenSpacePasses(
+            frame, in frameCtx, depthRimOptions, rgHdrColor, rgSceneDepth, rgNormal, rgSemantic,
+            getFrameCbv, addPostDraws, sampleCount, finalOutputOverride: finalOpaqueScreenSpaceOverride);
+
         // Pass: M2 Translucent Pass (DepthWriteMask.Zero; translucent Hair writes HairMaskBit stencil for Eye-over-Hair!)
         if (frameCtx.TranslucentActive)
         {
@@ -1004,11 +1006,11 @@ internal sealed class ModernV2RenderGraphComposer
                 {
                     DeclareShadowReads(b, rgPcsm, rgCsm, rgHairDepth, rgNativeShadow, pcsmActive, csmCascadeCount, hairDepthActive, nativeShadowActive);
                     b.Write(rgSceneDepth, RgResourceUsage.DepthWrite);
-                    WriteGeometryMrts(b, rgHdrColor, rgNormal, rgVelocity, rgSemantic);
+                    WriteGeometryMrts(b, currentHdr, rgNormal, rgVelocity, rgSemantic);
                 },
                 ctx => addSceneDraws(geometryPasses.RecordTranslucentPass(
                     ctx.RecordingContext, frame, prepared, vertexBuffer!, prevVertexBuffer ?? vertexBuffer!, indexBuffer!,
-                    GetGeometryRtvs(ctx, rgHdrColor, rgNormal, rgVelocity, rgSemantic),
+                    GetGeometryRtvs(ctx, currentHdr, rgNormal, rgVelocity, rgSemantic),
                     ctx.GetDsv(rgSceneDepth), width, height, getFrameCbv(), options, prevWorld, sampleCount)));
         }
 
@@ -1020,13 +1022,15 @@ internal sealed class ModernV2RenderGraphComposer
                 {
                     DeclareShadowReads(b, rgPcsm, rgCsm, rgHairDepth, rgNativeShadow, pcsmActive, csmCascadeCount, hairDepthActive, nativeShadowActive);
                     b.Read(rgSceneDepth, RgResourceUsage.DepthRead);
-                    WriteGeometryMrts(b, rgHdrColor, rgNormal, rgVelocity, rgSemantic);
+                    WriteGeometryMrts(b, currentHdr, rgNormal, rgVelocity, rgSemantic);
                 },
                 ctx => addSceneDraws(geometryPasses.RecordEyeOverHairPass(
                     ctx.RecordingContext, frame, prepared, vertexBuffer!, prevVertexBuffer ?? vertexBuffer!, indexBuffer!,
-                    GetGeometryRtvs(ctx, rgHdrColor, rgNormal, rgVelocity, rgSemantic),
+                    GetGeometryRtvs(ctx, currentHdr, rgNormal, rgVelocity, rgSemantic),
                     ctx.GetReadOnlyDsv(rgSceneDepth), width, height, getFrameCbv(), options, prevWorld, sampleCount)));
         }
+
+        return currentHdr;
     }
 
     private RgTextureHandle AddHdrBloomPasses(

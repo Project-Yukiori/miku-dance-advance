@@ -79,7 +79,7 @@ public static partial class EditorExportService
                     var capturedSnapshot = source.CaptureOfflinePreviewRequest(draft.PreviewPhysicsEnabled == false, token);
                     // Freeze the immutable selected track on its UI owner. PCM parsing and the private
                     // range crop stay on the export worker; PNG outputs never consume audio.
-                    var capturedAudio = draft.MediaKind == OutputMediaKind.Video
+                    var capturedAudio = draft.MediaKind == OutputMediaKind.Video && draft.IncludeAudio
                         ? EditorSceneAudioInputs.CaptureEnabled(source.Media) : null;
                     var modelRoles = source.Objects.ToDictionary(
                         obj => obj.Id,

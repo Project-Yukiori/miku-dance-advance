@@ -12,7 +12,7 @@
         xmlns:local="using:Mda.App"
         x:Class="Mda.App.OutputSettingsWindow"
         x:DataType="local:OutputSettingsViewModel"
-        Title="{DynamicResource Mda.Text.1ccc12c2adf3}" Width="920" Height="640" MinWidth="800" MinHeight="540"
+        Title="{DynamicResource Mda.Text.1ccc12c2adf3}" Width="1140" Height="740" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource OutputSurface}" Foreground="{DynamicResource OutputText}"
         FontFamily="avares://Mda.App/Assets/Fonts#HarmonyOS Sans SC" FontSize="14"
@@ -31,13 +31,29 @@
           <SolidColorBrush x:Key="OutputMuted" Color="#A4ACB6" /><SolidColorBrush x:Key="OutputDisabled" Color="#69717B" />
           <SolidColorBrush x:Key="OutputBorder" Color="#2B333D" /><SolidColorBrush x:Key="OutputFocus" Color="#3DD68C" />
           <SolidColorBrush x:Key="OutputHover" Color="#222A34" /><SolidColorBrush x:Key="OutputSelected" Color="#19302A" />
-          <SolidColorBrush x:Key="OutputInput" Color="#1B2129" /><SolidColorBrush x:Key="MdaAccent" Color="#2BB673" /><SolidColorBrush x:Key="MdaAccentText" Color="#06140C" /><SolidColorBrush x:Key="MdaAccentHover" Color="#35C77F" /><SolidColorBrush x:Key="MdaAccentSoft" Color="#3DD68C" /><SolidColorBrush x:Key="MdaAccentDisabled" Color="#1B2129" /><Color x:Key="SukiPrimaryColor">#2BB673</Color><SolidColorBrush x:Key="MdaButton" Color="#1F262F" /><SolidColorBrush x:Key="MdaButtonBorder" Color="#323C48" /><SolidColorBrush x:Key="MdaButtonHover" Color="#2A333E" /><SolidColorBrush x:Key="MdaButtonPressed" Color="#34404D" /><SolidColorBrush x:Key="MdaButtonDisabled" Color="#171C22" /><SolidColorBrush x:Key="EditorDisabledTextShared" Color="#69717B" /></ResourceDictionary>
+          <SolidColorBrush x:Key="OutputInput" Color="#1B2129" /><SolidColorBrush x:Key="OutputCard" Color="#151A20" />
+          <SolidColorBrush x:Key="OutputWarningBg" Color="#2D2312" /><SolidColorBrush x:Key="OutputWarningBorder" Color="#6B501D" /><SolidColorBrush x:Key="OutputWarningText" Color="#F2C97D" />
+          <SolidColorBrush x:Key="OutputDangerBg" Color="#34171A" /><SolidColorBrush x:Key="OutputDangerBorder" Color="#7D2D34" /><SolidColorBrush x:Key="OutputDangerText" Color="#F29B9B" />
+          <SolidColorBrush x:Key="LoadLightBg" Color="#173025" /><SolidColorBrush x:Key="LoadLightFg" Color="#6EE7B7" />
+          <SolidColorBrush x:Key="LoadModerateBg" Color="#1A2B3C" /><SolidColorBrush x:Key="LoadModerateFg" Color="#7DD3FC" />
+          <SolidColorBrush x:Key="LoadHighBg" Color="#332613" /><SolidColorBrush x:Key="LoadHighFg" Color="#FCD34D" />
+          <SolidColorBrush x:Key="LoadHeavyBg" Color="#371A1D" /><SolidColorBrush x:Key="LoadHeavyFg" Color="#FCA5A5" />
+          <SolidColorBrush x:Key="MdaAccent" Color="#2BB673" /><SolidColorBrush x:Key="MdaAccentText" Color="#06140C" /><SolidColorBrush x:Key="MdaAccentHover" Color="#35C77F" /><SolidColorBrush x:Key="MdaAccentSoft" Color="#3DD68C" /><SolidColorBrush x:Key="MdaAccentDisabled" Color="#1B2129" /><Color x:Key="SukiPrimaryColor">#2BB673</Color><SolidColorBrush x:Key="MdaButton" Color="#1F262F" /><SolidColorBrush x:Key="MdaButtonBorder" Color="#323C48" /><SolidColorBrush x:Key="MdaButtonHover" Color="#2A333E" /><SolidColorBrush x:Key="MdaButtonPressed" Color="#34404D" /><SolidColorBrush x:Key="MdaButtonDisabled" Color="#171C22" /><SolidColorBrush x:Key="EditorDisabledTextShared" Color="#69717B" />
+        </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="OutputSurface" Color="#F6F7F9" /><SolidColorBrush x:Key="OutputText" Color="#1A1D21" />
           <SolidColorBrush x:Key="OutputMuted" Color="#5B636E" /><SolidColorBrush x:Key="OutputDisabled" Color="#9AA1AA" />
           <SolidColorBrush x:Key="OutputBorder" Color="#D9DEE5" /><SolidColorBrush x:Key="OutputFocus" Color="#12844A" />
           <SolidColorBrush x:Key="OutputHover" Color="#E9EDF2" /><SolidColorBrush x:Key="OutputSelected" Color="#DFF2E7" />
-          <SolidColorBrush x:Key="OutputInput" Color="#EEF1F4" /><SolidColorBrush x:Key="MdaAccent" Color="#12844A" /><SolidColorBrush x:Key="MdaAccentText" Color="#FFFFFF" /><SolidColorBrush x:Key="MdaAccentHover" Color="#0F7340" /><SolidColorBrush x:Key="MdaAccentSoft" Color="#12844A" /><SolidColorBrush x:Key="MdaAccentDisabled" Color="#EEF1F4" /><Color x:Key="SukiPrimaryColor">#12844A</Color><SolidColorBrush x:Key="MdaButton" Color="#F7F8FA" /><SolidColorBrush x:Key="MdaButtonBorder" Color="#CDD4DC" /><SolidColorBrush x:Key="MdaButtonHover" Color="#EEF1F4" /><SolidColorBrush x:Key="MdaButtonPressed" Color="#E3E8EE" /><SolidColorBrush x:Key="MdaButtonDisabled" Color="#EEF0F3" /><SolidColorBrush x:Key="EditorDisabledTextShared" Color="#9AA1AA" /></ResourceDictionary>
+          <SolidColorBrush x:Key="OutputInput" Color="#EEF1F4" /><SolidColorBrush x:Key="OutputCard" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="OutputWarningBg" Color="#FFF6E5" /><SolidColorBrush x:Key="OutputWarningBorder" Color="#E5C07B" /><SolidColorBrush x:Key="OutputWarningText" Color="#8A5A00" />
+          <SolidColorBrush x:Key="OutputDangerBg" Color="#FDECEC" /><SolidColorBrush x:Key="OutputDangerBorder" Color="#E59A9A" /><SolidColorBrush x:Key="OutputDangerText" Color="#9F1D1D" />
+          <SolidColorBrush x:Key="LoadLightBg" Color="#E0F5EA" /><SolidColorBrush x:Key="LoadLightFg" Color="#0E7342" />
+          <SolidColorBrush x:Key="LoadModerateBg" Color="#E3F0FB" /><SolidColorBrush x:Key="LoadModerateFg" Color="#0B5CAD" />
+          <SolidColorBrush x:Key="LoadHighBg" Color="#FFF3DB" /><SolidColorBrush x:Key="LoadHighFg" Color="#9A5B00" />
+          <SolidColorBrush x:Key="LoadHeavyBg" Color="#FCE7E7" /><SolidColorBrush x:Key="LoadHeavyFg" Color="#B42318" />
+          <SolidColorBrush x:Key="MdaAccent" Color="#12844A" /><SolidColorBrush x:Key="MdaAccentText" Color="#FFFFFF" /><SolidColorBrush x:Key="MdaAccentHover" Color="#0F7340" /><SolidColorBrush x:Key="MdaAccentSoft" Color="#12844A" /><SolidColorBrush x:Key="MdaAccentDisabled" Color="#EEF1F4" /><Color x:Key="SukiPrimaryColor">#12844A</Color><SolidColorBrush x:Key="MdaButton" Color="#F7F8FA" /><SolidColorBrush x:Key="MdaButtonBorder" Color="#CDD4DC" /><SolidColorBrush x:Key="MdaButtonHover" Color="#EEF1F4" /><SolidColorBrush x:Key="MdaButtonPressed" Color="#E3E8EE" /><SolidColorBrush x:Key="MdaButtonDisabled" Color="#EEF0F3" /><SolidColorBrush x:Key="EditorDisabledTextShared" Color="#9AA1AA" />
+        </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
   </Window.Resources>
@@ -50,7 +66,9 @@
     <Style Selector="TextBlock.section"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="LineHeight" Value="22" /></Style>
     <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource OutputMuted}" /></Style>
     <Style Selector="TextBlock.caption"><Setter Property="FontSize" Value="12" /><Setter Property="LineHeight" Value="18" /><Setter Property="Foreground" Value="{DynamicResource OutputMuted}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
-    <Style Selector="TextBlock.label"><Setter Property="VerticalAlignment" Value="Center" /><Setter Property="Foreground" Value="{DynamicResource OutputMuted}" /></Style>
+    <Style Selector="TextBlock.hintWarn"><Setter Property="FontSize" Value="12" /><Setter Property="LineHeight" Value="18" /><Setter Property="Foreground" Value="{DynamicResource OutputWarningText}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+    <Style Selector="TextBlock.caption.hintWarn"><Setter Property="Foreground" Value="{DynamicResource OutputWarningText}" /></Style>
+    <Style Selector="TextBlock.label"><Setter Property="VerticalAlignment" Value="Center" /><Setter Property="Foreground" Value="{DynamicResource OutputMuted}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
     <Style Selector="Button">
       <Setter Property="Height" Value="30" /><Setter Property="MinHeight" Value="24" /><Setter Property="Padding" Value="12,0" />
       <Setter Property="CornerRadius" Value="4" /><Setter Property="Background" Value="{DynamicResource OutputSurface}" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />
@@ -219,13 +237,14 @@
     <Style Selector="ToggleButton.advanced:checked /template/ Path"><Setter Property="RenderTransform"><RotateTransform Angle="90" /></Setter></Style>
     <Style Selector="Separator"><Setter Property="Background" Value="{DynamicResource OutputBorder}" /><Setter Property="Margin" Value="0,4" /></Style>
     <StyleInclude Source="avares://Mda.App/EditorPopupStyles.axaml" />
-  
+
     <!-- MDA shared button roles (same in every window):
          default  = input surface + border; .primary = solid brand green; .quiet = flat (cancel/close). -->
     <Style Selector="ListBoxItem:selected /template/ ContentPresenter, ListBoxItem:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button"><Setter Property="Background" Value="{DynamicResource MdaButton}" /><Setter Property="BorderBrush" Value="{DynamicResource MdaButtonBorder}" /><Setter Property="CornerRadius" Value="4" /></Style>
     <Style Selector="Button:pointerover"><Setter Property="Background" Value="{DynamicResource MdaButtonHover}" /></Style>
     <Style Selector="Button:pressed"><Setter Property="Background" Value="{DynamicResource MdaButtonPressed}" /></Style>
+    <Style Selector="Button.presetActive"><Setter Property="Background" Value="{DynamicResource OutputSelected}" /><Setter Property="BorderBrush" Value="{DynamicResource OutputFocus}" /></Style>
     <Style Selector="Button:disabled"><Setter Property="Background" Value="{DynamicResource MdaButtonDisabled}" /><Setter Property="Foreground" Value="{DynamicResource EditorDisabledTextShared}" /><Setter Property="BorderBrush" Value="Transparent" /></Style>
     <Style Selector="Button:disabled /template/ ContentPresenter"><Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource EditorDisabledTextShared}" /></Style>
     <Style Selector="Button:disabled TextBlock, Button:disabled AccessText"><Setter Property="Foreground" Value="{DynamicResource EditorDisabledTextShared}" /></Style>
@@ -242,6 +261,57 @@
     <Style Selector="CheckBox:disabled"><Setter Property="Foreground" Value="{DynamicResource EditorDisabledTextShared}" /></Style>
     <Style Selector="TabItem:selected"><Setter Property="Foreground" Value="{DynamicResource MdaAccentSoft}" /></Style>
     <Style Selector="TabItem:selected /template/ Border"><Setter Property="BorderBrush" Value="{DynamicResource MdaAccentSoft}" /></Style>
+
+    <Style Selector="ListBox.previewNav">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,12" />
+    </Style>
+    <Style Selector="ListBox.previewNav ListBoxItem">
+      <Setter Property="Padding" Value="10,9" />
+      <Setter Property="Margin" Value="0,2" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Foreground" Value="{DynamicResource OutputMuted}" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.previewNav ListBoxItem TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OutputMuted}" />
+    </Style>
+    <Style Selector="ListBox.previewNav ListBoxItem:pointerover">
+      <Setter Property="Background" Value="{DynamicResource OutputHover}" />
+      <Setter Property="Foreground" Value="{DynamicResource OutputText}" />
+    </Style>
+    <Style Selector="ListBox.previewNav ListBoxItem:pointerover TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OutputText}" />
+    </Style>
+    <Style Selector="ListBox.previewNav ListBoxItem:selected">
+      <Setter Property="Background" Value="{DynamicResource OutputSelected}" />
+      <Setter Property="Foreground" Value="{DynamicResource OutputText}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OutputFocus}" />
+      <Setter Property="BorderThickness" Value="2,0,0,0" />
+    </Style>
+    <Style Selector="ListBox.previewNav ListBoxItem:selected TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OutputText}" />
+    </Style>
+
+    <Style Selector="Border.loadBadge.loadLight"><Setter Property="Background" Value="{DynamicResource LoadLightBg}" /></Style>
+    <Style Selector="Border.loadBadge.loadLight TextBlock"><Setter Property="Foreground" Value="{DynamicResource LoadLightFg}" /></Style>
+    <Style Selector="Border.loadBadge.loadModerate"><Setter Property="Background" Value="{DynamicResource LoadModerateBg}" /></Style>
+    <Style Selector="Border.loadBadge.loadModerate TextBlock"><Setter Property="Foreground" Value="{DynamicResource LoadModerateFg}" /></Style>
+    <Style Selector="Border.loadBadge.loadHigh"><Setter Property="Background" Value="{DynamicResource LoadHighBg}" /></Style>
+    <Style Selector="Border.loadBadge.loadHigh TextBlock"><Setter Property="Foreground" Value="{DynamicResource LoadHighFg}" /></Style>
+    <Style Selector="Border.loadBadge.loadHeavy"><Setter Property="Background" Value="{DynamicResource LoadHeavyBg}" /></Style>
+    <Style Selector="Border.loadBadge.loadHeavy TextBlock"><Setter Property="Foreground" Value="{DynamicResource LoadHeavyFg}" /></Style>
+
+    <Style Selector="ProgressBar.vramBar">
+      <Setter Property="Height" Value="8" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Background" Value="{DynamicResource OutputInput}" />
+      <Setter Property="Foreground" Value="{DynamicResource MdaAccent}" />
+    </Style>
+    <Style Selector="ProgressBar.vramBar.overBudget">
+      <Setter Property="Foreground" Value="{DynamicResource OutputDangerText}" />
+    </Style>
   </Window.Styles>
   <Grid RowDefinitions="*,Auto">
     <TabControl Name="OutputTabs">
@@ -257,17 +327,35 @@
             <Grid ColumnDefinitions="*,32,*">
               <StackPanel Spacing="12">
                 <TextBlock Text="{DynamicResource Mda.Text.d051df30a636}" Classes="section" />
-                <Grid ColumnDefinitions="80,*,24,*"><TextBlock Text="{DynamicResource Mda.Text.81bac907ba62}" Classes="label" /><validated:EditorNumericUpDown Name="OutputWidthBox" Grid.Column="1" Value="{Binding Width}" Minimum="1" Maximum="32768" FormatString="0" /><TextBlock Grid.Column="2" Text="×" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" /><validated:EditorNumericUpDown Name="OutputHeightBox" Grid.Column="3" Value="{Binding Height}" Minimum="1" Maximum="32768" FormatString="0" /></Grid>
-                <Grid ColumnDefinitions="80,*"><TextBlock Text="{DynamicResource Mda.Text.d422d4399a96}" Classes="label" /><validated:EditorNumericUpDown Name="FrameRateBox" Grid.Column="1" Value="{Binding FramesPerSecond}" Minimum="0.000001" Maximum="1000000" Increment="1" FormatString="0.######" /></Grid>
+                <Grid ColumnDefinitions="96,*">
+                  <TextBlock Text="{Binding ResolutionPresetLabel}" Classes="label" Margin="0,0,8,0" />
+                  <ComboBox Name="ResolutionPresetBox" Grid.Column="1" ItemsSource="{Binding ResolutionPresets}" SelectedIndex="{Binding ResolutionPresetIndex}" AutomationProperties.Name="{Binding ResolutionPresetLabel}" />
+                </Grid>
+                <Grid ColumnDefinitions="96,*,24,*"><TextBlock Text="{DynamicResource Mda.Text.81bac907ba62}" Classes="label" Margin="0,0,8,0" /><validated:EditorNumericUpDown Name="OutputWidthBox" Grid.Column="1" Value="{Binding Width}" Minimum="1" Maximum="32768" FormatString="0" /><TextBlock Grid.Column="2" Text="×" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" /><validated:EditorNumericUpDown Name="OutputHeightBox" Grid.Column="3" Value="{Binding Height}" Minimum="1" Maximum="32768" FormatString="0" /></Grid>
+                <Grid ColumnDefinitions="96,*">
+                  <TextBlock Text="{Binding FrameRatePresetLabel}" Classes="label" Margin="0,0,8,0" />
+                  <ComboBox Name="FrameRatePresetBox" Grid.Column="1" ItemsSource="{Binding FrameRatePresets}" SelectedIndex="{Binding FrameRatePresetIndex}" AutomationProperties.Name="{Binding FrameRatePresetLabel}" />
+                </Grid>
+                <Grid ColumnDefinitions="96,*"><TextBlock Text="{DynamicResource Mda.Text.d422d4399a96}" Classes="label" Margin="0,0,8,0" /><validated:EditorNumericUpDown Name="FrameRateBox" Grid.Column="1" Value="{Binding FramesPerSecond}" Minimum="0.000001" Maximum="1000000" Increment="1" FormatString="0.######" /></Grid>
                 <CheckBox Name="TransparentBackgroundBox" Content="{DynamicResource Mda.Text.e21e86348d89}" IsChecked="{Binding TransparentBackground}" IsEnabled="{Binding IsImage}" />
               </StackPanel>
               <StackPanel Grid.Column="2" Spacing="12">
                 <TextBlock Text="{DynamicResource Mda.Text.e737153a58e4}" Classes="section" />
-                <Grid ColumnDefinitions="80,*"><TextBlock Text="{DynamicResource Mda.Text.5b028a656e82}" Classes="label" /><validated:EditorNumericUpDown Name="StartFrameBox" Grid.Column="1" Value="{Binding StartFrame}" Minimum="0" Maximum="4294967295" FormatString="0" /></Grid>
-                <Grid ColumnDefinitions="80,*"><TextBlock Text="{DynamicResource Mda.Text.4e332402a4fd}" Classes="label" /><validated:EditorNumericUpDown Name="EndFrameBox" Grid.Column="1" Value="{Binding EndFrame}" Minimum="0" Maximum="4294967295" IsEnabled="{Binding IsInterval}" FormatString="0" /></Grid>
+                <Grid ColumnDefinitions="96,*"><TextBlock Text="{DynamicResource Mda.Text.5b028a656e82}" Classes="label" Margin="0,0,8,0" /><validated:EditorNumericUpDown Name="StartFrameBox" Grid.Column="1" Value="{Binding StartFrame}" Minimum="0" Maximum="4294967295" FormatString="0" /></Grid>
+                <Grid ColumnDefinitions="96,*"><TextBlock Text="{DynamicResource Mda.Text.4e332402a4fd}" Classes="label" Margin="0,0,8,0" /><validated:EditorNumericUpDown Name="EndFrameBox" Grid.Column="1" Value="{Binding EndFrame}" Minimum="0" Maximum="4294967295" IsEnabled="{Binding IsInterval}" FormatString="0" /></Grid>
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="96,0,0,0">
+                  <Button Name="FrameRangeFullButton" Content="{Binding FrameRangeFullLabel}" Click="ApplyFullRangeClick" IsEnabled="{Binding IsInterval}" />
+                  <Button Name="FrameRangeCurrentButton" Content="{Binding FrameRangeCurrentLabel}" Click="ApplyCurrentFrameClick" />
+                </StackPanel>
                 <TextBlock Text="{DynamicResource Mda.Text.722817ed6e87}" Classes="caption" />
               </StackPanel>
             </Grid>
+            <Separator />
+            <StackPanel Spacing="8">
+              <TextBlock Text="{DynamicResource Mda.Text.Output.AudioSection}" Classes="section" />
+              <CheckBox Name="IncludeAudioBox" Content="{Binding IncludeAudioLabel}" IsChecked="{Binding IncludeAudio}" IsEnabled="{Binding IsAudioToggleEnabled}" />
+              <TextBlock Name="AudioTrackStatusText" Classes="caption" Classes.hintWarn="{Binding HasAudioTrackWarning}" Text="{Binding AudioTrackStatus}" TextWrapping="Wrap" />
+            </StackPanel>
             <Separator />
             <Expander Name="OutputAdvancedExpander" Classes="outputAdvanced" Header="{DynamicResource Mda.Text.d6e61888b078}" IsExpanded="False">
               <StackPanel Spacing="8">
@@ -279,79 +367,920 @@
         </ScrollViewer>
       </TabItem>
       <TabItem Header="{DynamicResource Mda.Text.77ccdb7ba817}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="24" Margin="24,20,24,24">
-            <Border Name="OutputPhysicalStageConflictBanner" Background="{DynamicResource EditorInputSurface}" BorderBrush="{DynamicResource MdaDanger}" BorderThickness="1" CornerRadius="6" Padding="12,10" IsVisible="{Binding HasPhysicalStageConflict}">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <TextBlock Name="OutputPhysicalStageConflictMessageText" Text="{Binding PhysicalStageConflictMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Button Name="ResolveOutputPhysicalStageConflictButton" Grid.Column="1" Content="{Binding PhysicalStageConflictFixLabel}" Click="ResolveOutputPhysicalStageConflictClick" IsVisible="{Binding CanResolvePhysicalStageConflict}" VerticalAlignment="Center" />
-              </Grid>
-            </Border>
+        <Grid RowDefinitions="Auto,Auto,Auto,*">
+          <!-- Row 0: Classic Engine Banner -->
+          <Border Grid.Row="0" Name="OutputClassicNoticeBanner" IsVisible="{Binding IsClassicEngine}"
+                  Background="{DynamicResource OutputWarningBg}" BorderBrush="{DynamicResource OutputWarningBorder}"
+                  BorderThickness="0,0,0,1" Padding="18,10">
+            <TextBlock Classes="hintWarn" Text="{Binding ClassicQualityNotice}" />
+          </Border>
+
+          <!-- Row 1: Physical Stage Conflict Banner -->
+          <Border Grid.Row="1" Name="OutputPhysicalStageConflictBanner" Background="{DynamicResource EditorInputSurface}"
+                  BorderBrush="{DynamicResource MdaDanger}" BorderThickness="0,0,0,1" Padding="18,10"
+                  IsVisible="{Binding HasPhysicalStageConflict}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock Name="OutputPhysicalStageConflictMessageText" Text="{Binding PhysicalStageConflictMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Button Name="ResolveOutputPhysicalStageConflictButton" Grid.Column="1" Content="{Binding PhysicalStageConflictFixLabel}"
+                      Click="ResolveOutputPhysicalStageConflictClick" IsVisible="{Binding CanResolvePhysicalStageConflict}" VerticalAlignment="Center" />
+            </Grid>
+          </Border>
+
+          <!-- Row 2: Top Preset & Preview-Sync Bar -->
+          <Border Grid.Row="2" BorderBrush="{DynamicResource OutputBorder}" BorderThickness="0,0,0,1" Padding="16,10">
             <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="148,200,*" IsVisible="{Binding SupportsCaptureMemory}">
-                <TextBlock Text="{Binding CaptureMemoryLabel}" Classes="label" Margin="0,0,12,0" />
-                <ComboBox Name="OutputCaptureMemoryBox" Grid.Column="1" ItemsSource="{Binding CaptureMemoryChoices}" SelectedIndex="{Binding CaptureMemoryIndex}" AutomationProperties.Name="{Binding CaptureMemoryLabel}"><ComboBox.ItemTemplate><DataTemplate x:DataType="local:EditorCaptureMemoryChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
-              </Grid>
-              <TextBlock Text="{Binding CaptureMemoryHint}" Classes="caption" TextWrapping="Wrap" />
-            </StackPanel>
-            <Grid ColumnDefinitions="*,32,*">
-              <StackPanel Spacing="12">
-                <TextBlock Text="{DynamicResource Mda.Text.802203c950a9}" Classes="section" />
-                <Grid ColumnDefinitions="148,*"><TextBlock Text="{DynamicResource Mda.Text.47a270081ab2}" Classes="label" Margin="0,0,12,0" /><ComboBox Name="AntialiasingBox" Grid.Column="1" ItemsSource="{Binding AntialiasingModes}" SelectedIndex="{Binding AntialiasingIndex}" /></Grid>
-                <Grid ColumnDefinitions="148,*"><TextBlock Text="{DynamicResource Mda.Text.7eb5ba8bf0d2}" Classes="label" Margin="0,0,12,0" /><ComboBox Name="SmaaQualityBox" Grid.Column="1" ItemsSource="{Binding SmaaQualities}" SelectedIndex="{Binding SmaaIndex}" IsEnabled="{Binding IsSmaa}" /></Grid>
-                <Grid ColumnDefinitions="148,*"><TextBlock Text="{Binding SurfaceOrderLabel}" Classes="label" Margin="0,0,12,0" /><ComboBox Name="OutputSurfaceOrderBox" Grid.Column="1" ItemsSource="{Binding SurfaceOrders}" SelectedIndex="{Binding SurfaceOrderIndex}" AutomationProperties.Name="{Binding SurfaceOrderLabel}"><ComboBox.ItemTemplate><DataTemplate x:DataType="local:EditorSurfaceOrderChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox></Grid>
-                <Grid ColumnDefinitions="148,*"><TextBlock Text="{DynamicResource Mda.Text.743c689cd76d}" Classes="label" Margin="0,0,12,0" /><ComboBox Name="SpatialSamplesBox" Grid.Column="1" ItemsSource="{Binding SpatialSamples}" SelectedIndex="{Binding SpatialIndex}" /></Grid>
-                <TextBlock Text="{DynamicResource Mda.Text.6eec417108f9}" Classes="caption" />
-              </StackPanel>
-              <StackPanel Grid.Column="2" Spacing="12">
-                <TextBlock Text="{DynamicResource Mda.Text.2eb88a373a7f}" Classes="section" />
-                <CheckBox Name="DiffusionBox" Content="{DynamicResource Mda.Text.1251a1baefb5}" IsChecked="{Binding DiffusionEnabled}" />
-                <Grid ColumnDefinitions="148,96,*"><TextBlock Text="{DynamicResource Mda.Text.a2846644a638}" Classes="label" Margin="0,0,12,0" /><validated:EditorNumericUpDown Grid.Column="1" MenuDefaultValue="0.7" Value="{Binding DiffusionStrength}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.00" IsEnabled="{Binding DiffusionEnabled}" /><validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1" Step="0.01" DefaultValue="0.7" Number="{Binding DiffusionStrength, Mode=TwoWay}" IsEnabled="{Binding DiffusionEnabled}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}" AutomationProperties.Name="{DynamicResource Mda.Text.a2846644a638}" /></Grid>
-                <Grid ColumnDefinitions="148,*"><TextBlock Text="{DynamicResource Mda.Text.ae72b532f4b8}" Classes="label" Margin="0,0,12,0" /><validated:EditorNumericUpDown Grid.Column="1" Value="{Binding DiffusionExtent}" Minimum="0" Maximum="0.01" Increment="0.0005" FormatString="0.0000" IsEnabled="{Binding DiffusionEnabled}" /></Grid>
-                <TextBlock Text="{DynamicResource Mda.Text.3f325966f5b4}" Classes="caption" />
-              </StackPanel>
-            </Grid>
-            <Separator />
-            <Grid ColumnDefinitions="*,32,*">
-              <StackPanel Spacing="12">
-                <TextBlock Text="{DynamicResource Mda.Text.Preview.BloomSection}" Classes="section" />
-                <CheckBox Name="OutputBloomBox" Content="{DynamicResource Mda.Text.Preview.BloomEnabledLabel}" IsChecked="{Binding BloomEnabled}" />
-                <Grid ColumnDefinitions="148,96,*"><TextBlock Text="{DynamicResource Mda.Text.Preview.BloomThresholdLabel}" Classes="label" Margin="0,0,12,0" /><validated:EditorNumericUpDown Name="OutputBloomThresholdBox" Grid.Column="1" MenuDefaultValue="1.05" Value="{Binding BloomThreshold}" Minimum="0.01" Maximum="20" Increment="0.05" FormatString="0.##" IsEnabled="{Binding BloomEnabled}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomThresholdLabel}" /><validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0.01" Maximum="5" SmallChange="0.05" LargeChange="0.5" Step="0.05" DefaultValue="1.05" Number="{Binding BloomThreshold, Mode=TwoWay}" IsEnabled="{Binding BloomEnabled}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomThresholdLabel}" /></Grid>
-                <Grid ColumnDefinitions="148,96,*"><TextBlock Text="{DynamicResource Mda.Text.Preview.BloomIntensityLabel}" Classes="label" Margin="0,0,12,0" /><validated:EditorNumericUpDown Name="OutputBloomIntensityBox" Grid.Column="1" MenuDefaultValue="0.25" Value="{Binding BloomIntensity}" Minimum="0" Maximum="4" Increment="0.05" FormatString="0.##" IsEnabled="{Binding BloomEnabled}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomIntensityLabel}" /><validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="4" SmallChange="0.05" LargeChange="0.5" Step="0.05" DefaultValue="0.25" Number="{Binding BloomIntensity, Mode=TwoWay}" IsEnabled="{Binding BloomEnabled}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomIntensityLabel}" /></Grid>
-                <Grid ColumnDefinitions="148,96,*"><TextBlock Text="{DynamicResource Mda.Text.Preview.BloomScatterLabel}" Classes="label" Margin="0,0,12,0" /><validated:EditorNumericUpDown Name="OutputBloomScatterBox" Grid.Column="1" MenuDefaultValue="0.65" Value="{Binding BloomScatter}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.##" IsEnabled="{Binding BloomEnabled}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomScatterLabel}" /><validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1" Step="0.01" DefaultValue="0.65" Number="{Binding BloomScatter, Mode=TwoWay}" IsEnabled="{Binding BloomEnabled}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomScatterLabel}" /></Grid>
-                <TextBlock Text="{DynamicResource Mda.Text.Preview.BloomHint}" Classes="caption" TextWrapping="Wrap" />
-              </StackPanel>
-              <StackPanel Grid.Column="2" Spacing="12">
-                <TextBlock Text="{DynamicResource Mda.Text.Preview.AutoEmissiveSection}" Classes="section" />
-                <CheckBox Name="OutputAutoEmissiveBox" Content="{DynamicResource Mda.Text.Preview.AutoEmissiveEnabledLabel}" IsChecked="{Binding AutoEmissiveEnabled}" />
-                <Grid ColumnDefinitions="148,96,*"><TextBlock Text="{DynamicResource Mda.Text.Preview.AutoEmissiveIntensityLabel}" Classes="label" Margin="0,0,12,0" /><validated:EditorNumericUpDown Name="OutputAutoEmissiveIntensityBox" Grid.Column="1" MenuDefaultValue="1.5" Value="{Binding AutoEmissiveIntensity}" Minimum="0" Maximum="20" Increment="0.1" FormatString="0.##" IsEnabled="{Binding AutoEmissiveEnabled}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.AutoEmissiveIntensityLabel}" /><validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="1" Step="0.1" DefaultValue="1.5" Number="{Binding AutoEmissiveIntensity, Mode=TwoWay}" IsEnabled="{Binding AutoEmissiveEnabled}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.AutoEmissiveIntensityLabel}" /></Grid>
-                <Grid ColumnDefinitions="148,96,*"><TextBlock Text="{DynamicResource Mda.Text.Preview.AutoEmissiveThresholdLabel}" Classes="label" Margin="0,0,12,0" /><validated:EditorNumericUpDown Name="OutputAutoEmissiveThresholdBox" Grid.Column="1" MenuDefaultValue="0.65" Value="{Binding AutoEmissiveThreshold}" Minimum="0.05" Maximum="1" Increment="0.05" FormatString="0.##" IsEnabled="{Binding AutoEmissiveEnabled}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.AutoEmissiveThresholdLabel}" /><validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0.05" Maximum="1" SmallChange="0.01" LargeChange="0.1" Step="0.01" DefaultValue="0.65" Number="{Binding AutoEmissiveThreshold, Mode=TwoWay}" IsEnabled="{Binding AutoEmissiveEnabled}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}" AutomationProperties.Name="{DynamicResource Mda.Text.Preview.AutoEmissiveThresholdLabel}" /></Grid>
-                <TextBlock Text="{DynamicResource Mda.Text.Preview.AutoEmissiveHint}" Classes="caption" TextWrapping="Wrap" />
-              </StackPanel>
-            </Grid>
-            <Separator />
-            <StackPanel Spacing="12">
-              <TextBlock Text="{Binding GiLabel}" Classes="section" />
-              <Grid ColumnDefinitions="*,32,*">
-                <StackPanel Spacing="12">
-                  <Grid ColumnDefinitions="148,*"><TextBlock Text="{Binding GiModeLabel}" Classes="label" Margin="0,0,12,0" /><ComboBox Name="OutputGiModeBox" Grid.Column="1" ItemsSource="{Binding GiModes}" SelectedIndex="{Binding GiIndex}" IsEnabled="{Binding GiCapabilitiesReady}" AutomationProperties.Name="{Binding GiLabel}" /></Grid>
-                  <Grid ColumnDefinitions="148,96,*"><TextBlock Text="{Binding GiStrengthLabel}" Classes="label" Margin="0,0,12,0" /><validated:EditorNumericUpDown Name="OutputGiStrengthBox" Grid.Column="1" MenuDefaultValue="4" Value="{Binding GiStrength}" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.###" IsEnabled="{Binding IsGiEnabled}" AutomationProperties.Name="{Binding GiStrengthLabel}" /><validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="1" Step="0.05" DefaultValue="4" Number="{Binding GiStrength, Mode=TwoWay}" IsEnabled="{Binding IsGiEnabled}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}" AutomationProperties.Name="{Binding GiStrengthLabel}" /></Grid>
-                  <Grid ColumnDefinitions="148,*"><TextBlock Text="{Binding GiSamplesLabel}" Classes="label" Margin="0,0,12,0" /><validated:EditorNumericUpDown Name="OutputGiSamplesBox" Grid.Column="1" Value="{Binding GiSamples}" Minimum="1" Maximum="1024" FormatString="0" IsEnabled="{Binding IsGiEnabled}" AutomationProperties.Name="{Binding GiSamplesLabel}" /></Grid>
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <TextBlock Text="{DynamicResource Mda.Text.Preview.PresetsLabel}" Classes="label" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" IsEnabled="{Binding IsModernEngine}">
+                  <Button Name="OutputPresetPerformanceButton" Content="{Binding PresetPerformanceLabel}"
+                          IsEnabled="{Binding IsModernEngine}"
+                          Classes.presetActive="{Binding IsPerformancePresetActive}" Click="ApplyPerformancePresetClick"
+                          ToolTip.Tip="{DynamicResource Mda.Text.Preview.Preset.PerformanceDesc}" />
+                  <Button Name="OutputPresetBalancedButton" Content="{Binding PresetBalancedLabel}"
+                          IsEnabled="{Binding IsModernEngine}"
+                          Classes.presetActive="{Binding IsBalancedPresetActive}" Click="ApplyBalancedPresetClick"
+                          ToolTip.Tip="{DynamicResource Mda.Text.Preview.Preset.BalancedDesc}" />
+                  <Button Name="OutputPresetHighButton" Content="{Binding PresetHighLabel}"
+                          IsEnabled="{Binding IsModernEngine}"
+                          Classes.presetActive="{Binding IsHighPresetActive}" Click="ApplyHighPresetClick"
+                          ToolTip.Tip="{DynamicResource Mda.Text.Preview.Preset.HighDesc}" />
+                  <Button Name="OutputPresetUltraRayTracedButton" Content="{Binding PresetUltraRayTracedLabel}"
+                          IsEnabled="{Binding IsModernEngine}"
+                          Classes.presetActive="{Binding IsUltraRayTracedPresetActive}" Click="ApplyUltraRayTracedPresetClick"
+                          ToolTip.Tip="{DynamicResource Mda.Text.Preview.Preset.UltraRayTracedDesc}" />
                 </StackPanel>
-                <StackPanel Grid.Column="2" Spacing="12">
-                  <Grid ColumnDefinitions="148,*"><TextBlock Text="{Binding GiCompositionLabel}" Classes="label" Margin="0,0,12,0" /><ComboBox Name="OutputGiCompositionBox" Grid.Column="1" ItemsSource="{Binding GiCompositions}" SelectedIndex="{Binding GiCompositionIndex}" IsEnabled="{Binding IsGiEnabled}" AutomationProperties.Name="{Binding GiCompositionLabel}" /></Grid>
-                  <TextBlock Text="{Binding GiCompositionScope}" Classes="caption" IsVisible="{Binding ShowGiPaletteNotice}" />
-                  <Grid ColumnDefinitions="148,*"><TextBlock Text="{Binding GiDenoiserLabel}" Classes="label" Margin="0,0,12,0" /><ComboBox Name="OutputGiDenoiserBox" Grid.Column="1" ItemsSource="{Binding GiDenoisers}" SelectedIndex="{Binding GiDenoiserIndex}" IsEnabled="{Binding IsGiDenoiserEnabled}" AutomationProperties.Name="{Binding GiDenoiserLabel}" /></Grid>
-                  <TextBlock Text="{Binding GiHint}" Classes="caption" />
+                <Button Grid.Column="2" Name="OutputLoadFromPreviewButton" Content="{Binding LoadFromPreviewLabel}"
+                        IsEnabled="{Binding CanLoadFromPreview}" Click="LoadFromPreviewClick" />
+              </Grid>
+              <Grid ColumnDefinitions="Auto,240,*" ColumnSpacing="10">
+                <TextBlock Text="{DynamicResource Mda.Text.Preview.CustomPresetLabel}" Classes="label" />
+                <ComboBox Grid.Column="1" Name="OutputCustomPresetBox" ItemsSource="{Binding CustomPresets}"
+                          SelectedIndex="{Binding SelectedCustomPresetIndex, Mode=TwoWay}"
+                          PlaceholderText="{Binding CustomPresetPlaceholder}"
+                          AutomationProperties.Name="{DynamicResource Mda.Text.Preview.CustomPresetLabel}">
+                  <ComboBox.IsEnabled>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="IsModernEngine" />
+                      <Binding Path="HasCustomPresets" />
+                    </MultiBinding>
+                  </ComboBox.IsEnabled>
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="local:EditorPreviewCustomPreset">
+                      <TextBlock Text="{Binding Name}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding CustomPresetNoneLabel}" Classes="caption"
+                             IsVisible="{Binding !HasCustomPresets}" />
+                  <TextBlock Name="OutputPresetStatusNoticeText" Classes="hintWarn"
+                             Text="{Binding PresetStatusNotice}" IsVisible="{Binding HasPresetStatusNotice}" />
                 </StackPanel>
               </Grid>
-              <TextBlock Text="{Binding GiCapabilityStatus}" Classes="caption" />
             </StackPanel>
-            <Expander Name="QualityAdvancedExpander" Classes="outputAdvanced" Header="{DynamicResource Mda.Text.d6e61888b078}" IsExpanded="False">
-              <StackPanel Spacing="8"><TextBlock Text="{Binding InheritedQualityStatus}" Classes="caption" /><TextBlock Text="{DynamicResource Mda.Text.e860eb4a01dd}" Classes="caption" /></StackPanel>
-            </Expander>
-          </StackPanel>
-        </ScrollViewer>
+          </Border>
+
+          <!-- Row 3: 3-Column Grouped Quality Layout -->
+          <Grid Grid.Row="3" ColumnDefinitions="176,*,264">
+            <!-- Col 0: Left Category Navigation -->
+            <Border BorderBrush="{DynamicResource OutputBorder}" BorderThickness="0,0,1,0">
+              <ListBox Name="OutputQualityCategoryList" Classes="previewNav"
+                       ItemsSource="{Binding QualityCategories}"
+                       SelectedIndex="{Binding SelectedQualityCategoryIndex, Mode=TwoWay}" />
+            </Border>
+
+            <!-- Col 1: Middle Quality Settings -->
+            <ScrollViewer Name="OutputQualityScrollViewer" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Margin="18,16,18,24" Spacing="16">
+                <!-- Category 0: Overview & Memory -->
+                <StackPanel Name="OutputCategoryOverviewPanel" Spacing="16" IsVisible="{Binding IsQualityCategoryOverview}">
+                  <Border Background="{DynamicResource OutputCard}" BorderBrush="{DynamicResource OutputBorder}" BorderThickness="1" CornerRadius="6" Padding="14,12">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.OverviewTitle}" Classes="section" />
+                      <Grid ColumnDefinitions="120,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.Preview.ActivePresetLabel}" Classes="label" />
+                        <TextBlock Grid.Column="1" Text="{Binding ActivePresetLabel}" />
+                      </Grid>
+                      <TextBlock Name="OutputOverviewSummaryText" Text="{Binding QualityOverviewSummary}" Classes="caption" />
+                    </StackPanel>
+                  </Border>
+
+                  <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="160,210,*" IsVisible="{Binding SupportsCaptureMemory}">
+                      <TextBlock Text="{Binding CaptureMemoryLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputCaptureMemoryBox" Grid.Column="1" ItemsSource="{Binding CaptureMemoryChoices}"
+                                SelectedIndex="{Binding CaptureMemoryIndex}" AutomationProperties.Name="{Binding CaptureMemoryLabel}">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="local:EditorCaptureMemoryChoice">
+                            <TextBlock Text="{Binding Label}" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                    </Grid>
+                    <TextBlock Text="{Binding CaptureMemoryHint}" Classes="caption" TextWrapping="Wrap" />
+                  </StackPanel>
+
+                  <StackPanel Spacing="12" IsVisible="{Binding IsModernEngine}">
+                    <Separator />
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="{DynamicResource Mda.Text.bb27db10ce18}" Classes="section" />
+                      <TextBlock Name="OutputFullCapabilityStatusText" Text="{Binding FullCapabilityStatus}" Classes="caption" />
+                      <TextBlock Name="OutputGiCapabilityStatusText" Text="{Binding GiCapabilityStatus}" Classes="caption" />
+                      <Button Name="OutputRefreshCapabilitiesButton" Classes="action"
+                              Content="{DynamicResource Mda.Text.Ux.Preview.RefreshCapabilities}"
+                              Click="RefreshCapabilitiesClick" IsVisible="{Binding IsModernEngine}"
+                              IsEnabled="{Binding CapabilitiesReady}" HorizontalAlignment="Left" />
+                    </StackPanel>
+                  </StackPanel>
+
+                  <Border Name="OutputTransparentQualityNoticeBanner"
+                          Background="{DynamicResource OutputWarningBg}" BorderBrush="{DynamicResource OutputWarningBorder}"
+                          BorderThickness="1" CornerRadius="6" Padding="12,10">
+                    <Border.IsVisible>
+                      <MultiBinding Converter="{x:Static BoolConverters.And}">
+                        <Binding Path="IsModernEngine" />
+                        <Binding Path="TransparentBackground" />
+                      </MultiBinding>
+                    </Border.IsVisible>
+                    <TextBlock Name="OutputTransparentQualityNoticeText" Classes="hintWarn"
+                               Text="{DynamicResource Mda.Text.Output.TransparentCompatibilityNote}" />
+                  </Border>
+                </StackPanel>
+
+                <!-- Category 1: Antialiasing & Upscaling -->
+                <StackPanel Name="OutputCategoryAntialiasingPanel" Spacing="16" IsVisible="{Binding IsQualityCategoryAntialiasing}">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.802203c950a9}" Classes="section" />
+                    <Grid ColumnDefinitions="160,210,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.47a270081ab2}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="AntialiasingBox" Grid.Column="1" ItemsSource="{Binding AntialiasingModes}"
+                                SelectedIndex="{Binding AntialiasingIndex}" IsEnabled="{Binding IsSpatialAaEnabled}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.802203c950a9}" />
+                    </Grid>
+                    <TextBlock Name="OutputAntialiasingConflictHintText" Classes="hintWarn" Margin="160,0,0,0"
+                               IsVisible="{Binding HasAntialiasingConflictHint}" Text="{Binding AntialiasingConflictHint}" />
+                    <Grid ColumnDefinitions="160,210,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.7eb5ba8bf0d2}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="SmaaQualityBox" Grid.Column="1" ItemsSource="{Binding SmaaQualities}"
+                                SelectedIndex="{Binding SmaaIndex}" IsEnabled="{Binding IsSmaa}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.7eb5ba8bf0d2}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,210,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.743c689cd76d}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="SpatialSamplesBox" Grid.Column="1" ItemsSource="{Binding SpatialSamples}"
+                                SelectedIndex="{Binding SpatialIndex}" IsEnabled="{Binding IsSpatialSamplesEditable}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.743c689cd76d}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.RenderScaleLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputRenderScaleBox" Grid.Column="1" MenuDefaultValue="1"
+                                                     Value="{Binding RenderScale}" Minimum="0.5" Maximum="1.5" Increment="0.05" FormatString="0.##"
+                                                     IsEnabled="{Binding IsRenderScaleEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.RenderScaleLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0.5" Maximum="1.5" SmallChange="0.05" LargeChange="0.25"
+                                                   Step="0.05" DefaultValue="1" Number="{Binding RenderScale, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsRenderScaleEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.RenderScaleLabel}" />
+                    </Grid>
+                    <TextBlock Name="OutputRenderScaleConflictHintText" Classes="hintWarn" Margin="160,0,0,0"
+                               IsVisible="{Binding HasRenderScaleConflictHint}" Text="{Binding RenderScaleConflictHint}" />
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.RenderScaleHint}" Classes="caption" Margin="160,0,0,0" />
+                    <TextBlock Text="{DynamicResource Mda.Text.6eec417108f9}" Classes="caption" />
+                  </StackPanel>
+
+                  <Separator />
+
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.def7d635f36d}" Classes="section" />
+                    <Grid ColumnDefinitions="160,210,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.df3077978ef2}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputTemporalModeBox" Grid.Column="1" ItemsSource="{Binding TemporalModes}"
+                                SelectedIndex="{Binding TemporalIndex}" IsEnabled="{Binding IsTemporalModeEditable}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.df3077978ef2}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,210,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.77ccdb7ba817}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputTemporalQualityBox" Grid.Column="1" ItemsSource="{Binding TemporalQualities}"
+                                SelectedIndex="{Binding TemporalQualityIndex}" IsEnabled="{Binding IsTemporalQualityEditable}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.77ccdb7ba817}" />
+                    </Grid>
+                    <TextBlock Name="OutputUpscalingConflictHintText" Classes="hintWarn"
+                               IsVisible="{Binding HasUpscalingConflictHint}" Text="{Binding UpscalingConflictHint}" />
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.TemporalHint}" Classes="caption" />
+                  </StackPanel>
+
+                  <Separator />
+
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.StandaloneSharpeningSection}" Classes="section" />
+                    <Grid ColumnDefinitions="160,*">
+                      <CheckBox Name="OutputStandaloneRcasBox" Grid.Column="1"
+                                Content="{DynamicResource Mda.Text.Preview.StandaloneSharpeningEnabled}"
+                                IsChecked="{Binding StandaloneRcasEnabled}" IsEnabled="{Binding IsStandaloneRcasEditable}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.StandaloneSharpeningAmount}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputStandaloneRcasSharpnessBox" Grid.Column="1" MenuDefaultValue="0.2"
+                                                     Value="{Binding StandaloneRcasSharpness}" Minimum="0" Maximum="2" Increment="0.05" FormatString="0.###"
+                                                     IsEnabled="{Binding IsStandaloneRcasSharpnessEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.StandaloneSharpeningAmount}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="2" SmallChange="0.05" LargeChange="0.25"
+                                                   Step="0.01" DefaultValue="0.2" Number="{Binding StandaloneRcasSharpness, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsStandaloneRcasSharpnessEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.StandaloneSharpeningAmount}" />
+                    </Grid>
+                    <TextBlock Name="OutputSharpeningConflictHintText" Classes="hintWarn" Margin="160,0,0,0"
+                               IsVisible="{Binding HasSharpeningConflictHint}" Text="{Binding SharpeningConflictHint}" />
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.StandaloneSharpeningHint}" Classes="caption" Margin="160,0,0,0" />
+                  </StackPanel>
+
+                  <Expander Name="OutputAdvancedSamplingExpander" Classes="outputAdvanced" Header="{DynamicResource Mda.Text.776abdde84f0}" IsExpanded="False">
+                    <StackPanel Spacing="12">
+                      <Grid ColumnDefinitions="160,210,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.ddc35ba4e494}" Classes="label" Margin="0,0,12,0" />
+                        <ComboBox Name="OutputUpscalingModeBox" Grid.Column="1" ItemsSource="{Binding UpscalingModes}"
+                                  SelectedIndex="{Binding UpscalingIndex}" IsEnabled="{Binding IsFsr1ModeEditable}"
+                                  AutomationProperties.Name="{DynamicResource Mda.Text.ddc35ba4e494}" />
+                      </Grid>
+                      <Grid ColumnDefinitions="160,210,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.77ccdb7ba817}" Classes="label" Margin="0,0,12,0" />
+                        <ComboBox Name="OutputFsr1QualityBox" Grid.Column="1" ItemsSource="{Binding Fsr1Qualities}"
+                                  SelectedIndex="{Binding Fsr1QualityIndex}" IsEnabled="{Binding IsFsr1}"
+                                  AutomationProperties.Name="{DynamicResource Mda.Text.77ccdb7ba817}" />
+                      </Grid>
+                      <Grid ColumnDefinitions="160,*">
+                        <CheckBox Name="OutputFsr1RcasBox" Grid.Column="1" Content="{DynamicResource Mda.Text.9cafc28b7bbb}"
+                                  IsChecked="{Binding Fsr1RcasEnabled}" IsEnabled="{Binding IsFsr1}" />
+                      </Grid>
+                      <Grid ColumnDefinitions="160,120,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.23dc6113093b}" Classes="label" Margin="0,0,12,0" />
+                        <validated:EditorNumericUpDown Name="OutputFsr1RcasSharpnessBox" Grid.Column="1" MenuDefaultValue="0.2"
+                                                       Value="{Binding Fsr1RcasSharpness}" Minimum="0" Maximum="2" Increment="0.05" FormatString="0.###"
+                                                       IsEnabled="{Binding IsFsr1RcasEditable}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.23dc6113093b}" />
+                        <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="2" SmallChange="0.05" LargeChange="0.25"
+                                                     Step="0.01" DefaultValue="0.2" Number="{Binding Fsr1RcasSharpness, Mode=TwoWay}"
+                                                     IsEnabled="{Binding IsFsr1RcasEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.23dc6113093b}" />
+                      </Grid>
+                      <TextBlock Text="{DynamicResource Mda.Text.e73038e3d3cd}" Classes="caption" Margin="160,0,0,0" />
+                      <Grid ColumnDefinitions="160,210,*">
+                        <TextBlock Text="{Binding SurfaceOrderLabel}" Classes="label" Margin="0,0,12,0" />
+                        <ComboBox Name="OutputSurfaceOrderBox" Grid.Column="1" ItemsSource="{Binding SurfaceOrders}"
+                                  SelectedIndex="{Binding SurfaceOrderIndex}" IsEnabled="{Binding IsModernEngine}"
+                                  AutomationProperties.Name="{Binding SurfaceOrderLabel}">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:EditorSurfaceOrderChoice">
+                              <TextBlock Text="{Binding Label}" />
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+                      </Grid>
+                    </StackPanel>
+                  </Expander>
+                </StackPanel>
+
+                <!-- Category 2: Shadows, Occlusion & Detail -->
+                <StackPanel Name="OutputCategoryShadowsPanel" Spacing="16" IsVisible="{Binding IsQualityCategoryShadows}">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.ShadowsSection}" Classes="section" />
+                    <Grid ColumnDefinitions="160,210,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.ShadowResolutionLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputShadowResolutionBox" Grid.Column="1" ItemsSource="{Binding ShadowResolutions}"
+                                SelectedIndex="{Binding ShadowResolutionIndex}" IsEnabled="{Binding IsShadowResolutionEditable}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.Preview.ShadowResolutionLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,210,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.ShadowSamplingLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputShadowFilterBox" Grid.Column="1" ItemsSource="{Binding ShadowFilters}"
+                                SelectedIndex="{Binding ShadowFilterIndex}" IsEnabled="{Binding IsShadowEnabled}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.Preview.ShadowSamplingLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.ShadowSoftnessLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputShadowSoftnessBox" Grid.Column="1" MenuDefaultValue="1"
+                                                     Value="{Binding ShadowSoftness}" Minimum="0" Maximum="4" Increment="0.05" FormatString="0.##"
+                                                     IsEnabled="{Binding IsShadowSoftnessEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.ShadowSoftnessLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="4" SmallChange="0.05" LargeChange="0.5"
+                                                   Step="0.05" DefaultValue="1" Number="{Binding ShadowSoftness, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsShadowSoftnessEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.ShadowSoftnessLabel}" />
+                    </Grid>
+                    <TextBlock Name="OutputShadowConflictHintText" Classes="hintWarn" Margin="160,0,0,0"
+                               IsVisible="{Binding HasShadowConflictHint}" Text="{Binding ShadowConflictHint}" />
+
+                    <StackPanel Name="OutputModernV2AnimeShadowsPanel" Spacing="10" Margin="0,6,0,0" IsVisible="{Binding IsModernV2}">
+                      <Separator />
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.V2AnimeShadowsSection}" Classes="section" />
+                      <CheckBox Name="OutputV2HairOnFaceBox" Content="{DynamicResource Mda.Text.Preview.V2HairOnFaceLabel}"
+                                IsChecked="{Binding V2HairOnFaceShadow}" IsEnabled="{Binding IsModernV2Editable}" />
+                      <Grid ColumnDefinitions="160,120,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.Preview.V2HairOnFaceStrengthLabel}" Classes="label" Margin="0,0,12,0" />
+                        <validated:EditorNumericUpDown Name="OutputV2HairOnFaceStrengthBox" Grid.Column="1" MenuDefaultValue="0.85"
+                                                       Value="{Binding V2HairOnFaceShadowStrength}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.##"
+                                                       IsEnabled="{Binding IsV2HairOnFaceEditable}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2HairOnFaceStrengthLabel}" />
+                        <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.2"
+                                                     Step="0.05" DefaultValue="0.85" Number="{Binding V2HairOnFaceShadowStrength, Mode=TwoWay}"
+                                                     IsEnabled="{Binding IsV2HairOnFaceEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2HairOnFaceStrengthLabel}" />
+                      </Grid>
+                      <CheckBox Name="OutputV2EyeOverHairBox" Content="{DynamicResource Mda.Text.Preview.V2EyeOverHairLabel}"
+                                IsChecked="{Binding V2EyeOverHairStencil}" IsEnabled="{Binding IsModernV2Editable}" />
+                      <Grid ColumnDefinitions="160,120,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.Preview.V2EyeOverHairOpacityLabel}" Classes="label" Margin="0,0,12,0" />
+                        <validated:EditorNumericUpDown Name="OutputV2EyeOverHairOpacityBox" Grid.Column="1" MenuDefaultValue="0.45"
+                                                       Value="{Binding V2EyeOverHairOpacity}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.##"
+                                                       IsEnabled="{Binding IsV2EyeOverHairEditable}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2EyeOverHairOpacityLabel}" />
+                        <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.2"
+                                                     Step="0.05" DefaultValue="0.45" Number="{Binding V2EyeOverHairOpacity, Mode=TwoWay}"
+                                                     IsEnabled="{Binding IsV2EyeOverHairEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2EyeOverHairOpacityLabel}" />
+                      </Grid>
+                      <CheckBox Name="OutputV2ContactShadowBox" Content="{DynamicResource Mda.Text.Preview.V2ContactShadowLabel}"
+                                IsChecked="{Binding V2ContactShadow}" IsEnabled="{Binding IsModernV2Editable}" />
+                      <Grid ColumnDefinitions="160,120,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.Preview.V2ContactShadowStrengthLabel}" Classes="label" Margin="0,0,12,0" />
+                        <validated:EditorNumericUpDown Name="OutputV2ContactShadowStrengthBox" Grid.Column="1" MenuDefaultValue="0.48"
+                                                       Value="{Binding V2ContactShadowStrength}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.##"
+                                                       IsEnabled="{Binding IsV2ContactShadowEditable}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2ContactShadowStrengthLabel}" />
+                        <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.2"
+                                                     Step="0.01" DefaultValue="0.48" Number="{Binding V2ContactShadowStrength, Mode=TwoWay}"
+                                                     IsEnabled="{Binding IsV2ContactShadowEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2ContactShadowStrengthLabel}" />
+                      </Grid>
+                    </StackPanel>
+                  </StackPanel>
+
+                  <Separator />
+
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.SsaoSection}" Classes="section" />
+                    <Grid ColumnDefinitions="160,*">
+                      <CheckBox Name="OutputSsaoEnabledBox" Grid.Column="1" Content="{DynamicResource Mda.Text.Preview.SsaoEnabledLabel}"
+                                IsChecked="{Binding SsaoEnabled}" IsEnabled="{Binding IsSsaoToggleEnabled}" />
+                    </Grid>
+                    <TextBlock Name="OutputSsaoConflictHintText" Classes="hintWarn" Margin="160,0,0,0"
+                               IsVisible="{Binding HasSsaoConflictHint}" Text="{Binding SsaoConflictHint}" />
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.SsaoStrengthLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputSsaoStrengthBox" Grid.Column="1" MenuDefaultValue="0.4"
+                                                     Value="{Binding SsaoStrength}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.##"
+                                                     IsEnabled="{Binding IsSsaoEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.SsaoStrengthLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.2"
+                                                   Step="0.02" DefaultValue="0.4" Number="{Binding SsaoStrength, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsSsaoEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.SsaoStrengthLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.SsaoRadiusLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputSsaoRadiusBox" Grid.Column="1" MenuDefaultValue="1.5"
+                                                     Value="{Binding SsaoRadius}" Minimum="0.1" Maximum="8" Increment="0.1" FormatString="0.##"
+                                                     IsEnabled="{Binding IsSsaoEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.SsaoRadiusLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0.1" Maximum="8" SmallChange="0.1" LargeChange="1"
+                                                   Step="0.1" DefaultValue="1.5" Number="{Binding SsaoRadius, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsSsaoEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.SsaoRadiusLabel}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.SsaoHint}" Classes="caption" Margin="160,0,0,0" />
+                  </StackPanel>
+
+                  <Separator />
+
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.DetailSection}" Classes="section" />
+                    <Grid ColumnDefinitions="160,210,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.AnisotropicFilteringLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputAnisotropicFilteringBox" Grid.Column="1" ItemsSource="{Binding AnisotropicFilterings}"
+                                SelectedIndex="{Binding AnisotropicFilteringIndex}" IsEnabled="{Binding IsModernEngine}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.Preview.AnisotropicFilteringLabel}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.AnisotropicFilteringHint}" Classes="caption" Margin="160,0,0,0" />
+                    <Grid ColumnDefinitions="160,*">
+                      <CheckBox Name="OutputEnvironmentMipmapsBox" Grid.Column="1"
+                                Content="{DynamicResource Mda.Text.Preview.EnvironmentMipmapsLabel}"
+                                IsChecked="{Binding UseEnvironmentMipmaps}" IsEnabled="{Binding IsModernEngine}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.EnvironmentMipmapsHint}" Classes="caption" Margin="160,0,0,0" />
+                    <Grid ColumnDefinitions="160,*">
+                      <CheckBox Name="OutputOutlineEnabledBox" Grid.Column="1" Content="{Binding OutlineEnabledLabel}"
+                                IsChecked="{Binding OutlineEnabled}" IsEnabled="{Binding IsModernEngine}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{Binding OutlineWidthScaleLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputOutlineWidthScaleBox" Grid.Column="1" MenuDefaultValue="1"
+                                                     Value="{Binding OutlineWidthScale}" Minimum="0" Maximum="4" Increment="0.1" FormatString="0.###"
+                                                     IsEnabled="{Binding IsOutlineWidthScaleEditable}"
+                                                     AutomationProperties.Name="{Binding OutlineWidthScaleLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="4" SmallChange="0.05" LargeChange="0.5"
+                                                   Step="0.05" DefaultValue="1" Number="{Binding OutlineWidthScale, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsOutlineWidthScaleEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{Binding OutlineWidthScaleLabel}" />
+                    </Grid>
+                    <TextBlock Text="{Binding OutlineHint}" Classes="caption" Margin="160,0,0,0" />
+                  </StackPanel>
+
+                  <Expander Name="OutputAdvancedShadowsExpander" Classes="outputAdvanced" Header="{DynamicResource Mda.Text.Preview.AdvancedShadowDetailLabel}" IsExpanded="False">
+                    <StackPanel Spacing="10">
+                      <Grid ColumnDefinitions="160,210,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.Preview.SsaoSampleCountLabel}" Classes="label" Margin="0,0,12,0" />
+                        <ComboBox Name="OutputSsaoSampleCountBox" Grid.Column="1" ItemsSource="{Binding SsaoSampleCounts}"
+                                  SelectedIndex="{Binding SsaoSampleCountIndex}" IsEnabled="{Binding IsSsaoEditable}"
+                                  AutomationProperties.Name="{DynamicResource Mda.Text.Preview.SsaoSampleCountLabel}" />
+                      </Grid>
+                      <StackPanel Spacing="8" Margin="0,4,0,0" IsVisible="{Binding IsModernV2}">
+                        <CheckBox Name="OutputV2PerCharacterShadowBox" Content="{DynamicResource Mda.Text.Preview.V2PcsmLabel}"
+                                  IsChecked="{Binding V2PerCharacterShadow}" IsEnabled="{Binding IsModernV2Editable}" />
+                        <CheckBox Name="OutputV2SceneCsmBox" Content="{DynamicResource Mda.Text.Preview.V2SceneCsmLabel}"
+                                  IsChecked="{Binding V2SceneCsm}" IsEnabled="{Binding IsModernV2Editable}" />
+                        <CheckBox Name="OutputV2SphereNormalFaceBox" Content="{DynamicResource Mda.Text.Preview.V2SphereNormalFaceLabel}"
+                                  IsChecked="{Binding V2SphereNormalFace}" IsEnabled="{Binding IsModernV2Editable}" />
+                        <CheckBox Name="OutputV2SmoothNormalOutlineBox" Content="{DynamicResource Mda.Text.Preview.V2SmoothNormalOutlineLabel}"
+                                  IsChecked="{Binding V2SmoothNormalOutline}" IsEnabled="{Binding IsModernV2Editable}" />
+                        <CheckBox Name="OutputV2CharacterMipmapsBox" Content="{DynamicResource Mda.Text.Preview.V2CharacterMipmapsLabel}"
+                                  IsChecked="{Binding V2CharacterMipmaps}" IsEnabled="{Binding IsModernV2Editable}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Expander>
+                </StackPanel>
+
+                <!-- Category 3: Pipeline & Global Illumination -->
+                <StackPanel Name="OutputCategoryPipelinePanel" Spacing="16" IsVisible="{Binding IsQualityCategoryPipeline}">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.PipelineSection}" Classes="section" />
+                    <Grid ColumnDefinitions="160,220,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.PipelineModeLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputPipelineModeBox" Grid.Column="1" ItemsSource="{Binding PipelineModes}"
+                                SelectedIndex="{Binding PipelineModeIndex}" IsEnabled="{Binding IsModernEngine}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.Preview.PipelineModeLabel}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.PipelineModeHint}" Classes="caption" Margin="160,0,0,0" />
+                  </StackPanel>
+
+                  <Separator />
+
+                  <!-- Modern V2 Color & Lighting Feedback -->
+                  <StackPanel Name="OutputModernV2ColorPanel" Spacing="10" IsVisible="{Binding IsModernV2}">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.V2ColorSection}" Classes="section" />
+                    <Grid ColumnDefinitions="160,220,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.V2ToneMappingLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputV2ToneMappingBox" Grid.Column="1" ItemsSource="{Binding V2ToneMappingModes}"
+                                SelectedIndex="{Binding V2ToneMappingIndex}" IsEnabled="{Binding IsModernV2Editable}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2ToneMappingLabel}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.V2ToneMappingHint}" Classes="caption" Margin="160,0,0,0" />
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.V2ExposureEvLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputV2ExposureEvBox" Grid.Column="1" MenuDefaultValue="0"
+                                                     Value="{Binding V2ExposureEv}" Minimum="-8" Maximum="8" Increment="0.1" FormatString="0.##"
+                                                     IsEnabled="{Binding IsModernV2Editable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2ExposureEvLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="-8" Maximum="8" SmallChange="0.1" LargeChange="1"
+                                                   Step="0.1" DefaultValue="0" Number="{Binding V2ExposureEv, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2ExposureEvLabel}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.V2ExposureEvHint}" Classes="caption" Margin="160,0,0,0" />
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.V2LightingFeedbackLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputV2LightingFeedbackStrengthBox" Grid.Column="1" MenuDefaultValue="1"
+                                                     Value="{Binding V2LightingFeedbackStrength}" Minimum="0" Maximum="2" Increment="0.05" FormatString="0.##"
+                                                     IsEnabled="{Binding IsModernV2Editable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2LightingFeedbackLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="2" SmallChange="0.05" LargeChange="0.25"
+                                                   Step="0.05" DefaultValue="1" Number="{Binding V2LightingFeedbackStrength, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2LightingFeedbackLabel}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.V2LightingFeedbackHint}" Classes="caption" Margin="160,0,0,0" />
+                    <Expander Name="OutputV2LightingFeedbackExpander" Classes="outputAdvanced"
+                              Header="{DynamicResource Mda.Text.Preview.V2LightingFeedbackAdvanced}" IsExpanded="False">
+                      <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="160,120,*">
+                          <TextBlock Text="{DynamicResource Mda.Text.Preview.V2ChromaticAmbientTintLabel}" Classes="label" Margin="0,0,12,0" />
+                          <validated:EditorNumericUpDown Name="OutputV2ChromaticAmbientTintBox" Grid.Column="1" MenuDefaultValue="0.45"
+                                                         Value="{Binding V2ChromaticAmbientTintStrength}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.##"
+                                                         IsEnabled="{Binding IsModernV2Editable}"
+                                                         AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2ChromaticAmbientTintLabel}" />
+                          <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                                                       Step="0.01" DefaultValue="0.45" Number="{Binding V2ChromaticAmbientTintStrength, Mode=TwoWay}"
+                                                       IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2ChromaticAmbientTintLabel}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="160,120,*">
+                          <TextBlock Text="{DynamicResource Mda.Text.Preview.V2AmbientFloorConvergenceLabel}" Classes="label" Margin="0,0,12,0" />
+                          <validated:EditorNumericUpDown Name="OutputV2AmbientFloorConvergenceBox" Grid.Column="1" MenuDefaultValue="0.65"
+                                                         Value="{Binding V2AmbientFloorConvergence}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.##"
+                                                         IsEnabled="{Binding IsModernV2Editable}"
+                                                         AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2AmbientFloorConvergenceLabel}" />
+                          <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                                                       Step="0.01" DefaultValue="0.65" Number="{Binding V2AmbientFloorConvergence, Mode=TwoWay}"
+                                                       IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2AmbientFloorConvergenceLabel}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="160,120,*">
+                          <TextBlock Text="{DynamicResource Mda.Text.Preview.V2DarkSceneAmbientFloorLabel}" Classes="label" Margin="0,0,12,0" />
+                          <validated:EditorNumericUpDown Name="OutputV2DarkSceneAmbientFloorBox" Grid.Column="1" MenuDefaultValue="0.06"
+                                                         Value="{Binding V2DarkSceneAmbientFloor}" Minimum="0" Maximum="0.5" Increment="0.01" FormatString="0.###"
+                                                         IsEnabled="{Binding IsModernV2Editable}"
+                                                         AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2DarkSceneAmbientFloorLabel}" />
+                          <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="0.5" SmallChange="0.01" LargeChange="0.05"
+                                                       Step="0.01" DefaultValue="0.06" Number="{Binding V2DarkSceneAmbientFloor, Mode=TwoWay}"
+                                                       IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2DarkSceneAmbientFloorLabel}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="160,120,*">
+                          <TextBlock Text="{DynamicResource Mda.Text.Preview.V2RimStrengthLabel}" Classes="label" Margin="0,0,12,0" />
+                          <validated:EditorNumericUpDown Name="OutputV2RimStrengthBox" Grid.Column="1" MenuDefaultValue="0.35"
+                                                         Value="{Binding V2RimStrength}" Minimum="0" Maximum="2" Increment="0.05" FormatString="0.##"
+                                                         IsEnabled="{Binding IsModernV2Editable}"
+                                                         AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2RimStrengthLabel}" />
+                          <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="2" SmallChange="0.05" LargeChange="0.2"
+                                                       Step="0.05" DefaultValue="0.35" Number="{Binding V2RimStrength, Mode=TwoWay}"
+                                                       IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2RimStrengthLabel}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="160,120,*">
+                          <TextBlock Text="{DynamicResource Mda.Text.Preview.V2TerminatorWarmBandLabel}" Classes="label" Margin="0,0,12,0" />
+                          <validated:EditorNumericUpDown Name="OutputV2TerminatorWarmBandBox" Grid.Column="1" MenuDefaultValue="0.18"
+                                                         Value="{Binding V2TerminatorWarmBandStrength}" Minimum="0" Maximum="1" Increment="0.02" FormatString="0.##"
+                                                         IsEnabled="{Binding IsModernV2Editable}"
+                                                         AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2TerminatorWarmBandLabel}" />
+                          <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                                                       Step="0.01" DefaultValue="0.18" Number="{Binding V2TerminatorWarmBandStrength, Mode=TwoWay}"
+                                                       IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2TerminatorWarmBandLabel}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="160,120,*">
+                          <TextBlock Text="{DynamicResource Mda.Text.Preview.V2ShadowHueShiftLabel}" Classes="label" Margin="0,0,12,0" />
+                          <validated:EditorNumericUpDown Name="OutputV2ShadowHueShiftBox" Grid.Column="1" MenuDefaultValue="0.08"
+                                                         Value="{Binding V2ShadowHueShift}" Minimum="-0.5" Maximum="0.5" Increment="0.02" FormatString="0.##"
+                                                         IsEnabled="{Binding IsModernV2Editable}"
+                                                         AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2ShadowHueShiftLabel}" />
+                          <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="-0.5" Maximum="0.5" SmallChange="0.01" LargeChange="0.1"
+                                                       Step="0.01" DefaultValue="0.08" Number="{Binding V2ShadowHueShift, Mode=TwoWay}"
+                                                       IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2ShadowHueShiftLabel}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="160,120,*">
+                          <TextBlock Text="{DynamicResource Mda.Text.Preview.V2HairAnisotropicSpecularLabel}" Classes="label" Margin="0,0,12,0" />
+                          <validated:EditorNumericUpDown Name="OutputV2HairAnisotropicSpecularBox" Grid.Column="1" MenuDefaultValue="0.35"
+                                                         Value="{Binding V2HairAnisotropicSpecularStrength}" Minimum="0" Maximum="2" Increment="0.05" FormatString="0.##"
+                                                         IsEnabled="{Binding IsModernV2Editable}"
+                                                         AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2HairAnisotropicSpecularLabel}" />
+                          <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="2" SmallChange="0.05" LargeChange="0.2"
+                                                       Step="0.05" DefaultValue="0.35" Number="{Binding V2HairAnisotropicSpecularStrength, Mode=TwoWay}"
+                                                       IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2HairAnisotropicSpecularLabel}" />
+                        </Grid>
+                        <CheckBox Name="OutputV2EnableToonMultiLightBandingBox"
+                                  Content="{DynamicResource Mda.Text.Preview.V2EnableToonMultiLightBandingLabel}"
+                                  IsChecked="{Binding V2EnableToonMultiLightBanding}" IsEnabled="{Binding IsModernV2Editable}" />
+                        <Grid ColumnDefinitions="160,120,*">
+                          <TextBlock Text="{DynamicResource Mda.Text.Preview.V2MultiLightMaxContributionLabel}" Classes="label" Margin="0,0,12,0" />
+                          <validated:EditorNumericUpDown Name="OutputV2MultiLightMaxContributionBox" Grid.Column="1" MenuDefaultValue="0.85"
+                                                         Value="{Binding V2MultiLightMaxContribution}" Minimum="0" Maximum="4" Increment="0.05" FormatString="0.##"
+                                                         IsEnabled="{Binding IsModernV2Editable}"
+                                                         AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2MultiLightMaxContributionLabel}" />
+                          <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="4" SmallChange="0.05" LargeChange="0.5"
+                                                       Step="0.05" DefaultValue="0.85" Number="{Binding V2MultiLightMaxContribution, Mode=TwoWay}"
+                                                       IsEnabled="{Binding IsModernV2Editable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.V2MultiLightMaxContributionLabel}" />
+                        </Grid>
+                      </StackPanel>
+                    </Expander>
+                    <Separator />
+                  </StackPanel>
+
+                  <!-- Offline Path Tracing -->
+                  <StackPanel Name="OutputPathTracingPanel" Spacing="10" IsVisible="{Binding IsPathTracing}">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.PathTracingSection}" Classes="section" />
+                    <Grid ColumnDefinitions="160,220,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.PtShadingModeLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputPtShadingModeBox" Grid.Column="1" ItemsSource="{Binding PtShadingModes}"
+                                SelectedIndex="{Binding PtShadingModeIndex}" IsEnabled="{Binding IsPathTracingEditable}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.Preview.PtShadingModeLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.PtSamplesPerFrameLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputPtSamplesPerFrameBox" Grid.Column="1" MenuDefaultValue="1"
+                                                     Value="{Binding PtSamplesPerFrame}" Minimum="1" Maximum="64" Increment="1" FormatString="0"
+                                                     ParsingNumberStyle="Integer" IsEnabled="{Binding IsPathTracingEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.PtSamplesPerFrameLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="1" Maximum="64" SmallChange="1" LargeChange="8"
+                                                   Step="1" DefaultValue="1" Number="{Binding PtSamplesPerFrame, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsPathTracingEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.PtSamplesPerFrameLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.PtMaxBouncesLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputPtMaxBouncesBox" Grid.Column="1" MenuDefaultValue="4"
+                                                     Value="{Binding PtMaxBounces}" Minimum="1" Maximum="8" Increment="1" FormatString="0"
+                                                     ParsingNumberStyle="Integer" IsEnabled="{Binding IsPathTracingEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.PtMaxBouncesLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="1" Maximum="8" SmallChange="1" LargeChange="2"
+                                                   Step="1" DefaultValue="4" Number="{Binding PtMaxBounces, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsPathTracingEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.PtMaxBouncesLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,220,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.PtDenoiserLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputPtDenoiserBox" Grid.Column="1" ItemsSource="{Binding PtDenoisers}"
+                                SelectedIndex="{Binding PtDenoiserIndex}" IsEnabled="{Binding IsPathTracingEditable}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.Preview.PtDenoiserLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.PtFireflyClampLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputPtFireflyClampBox" Grid.Column="1" MenuDefaultValue="10"
+                                                     Value="{Binding PtFireflyClamp}" Minimum="1" Maximum="1000" Increment="1" FormatString="0.##"
+                                                     IsEnabled="{Binding IsPathTracingEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.PtFireflyClampLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="1" Maximum="1000" SmallChange="1" LargeChange="50"
+                                                   Step="1" DefaultValue="10" Number="{Binding PtFireflyClamp, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsPathTracingEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.PtFireflyClampLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,*">
+                      <CheckBox Name="OutputPtUseHardwareRtBox" Grid.Column="1" Content="{DynamicResource Mda.Text.Preview.PtUseHardwareRtLabel}"
+                                IsChecked="{Binding PtUseHardwareRayTracing}" IsEnabled="{Binding IsPathTracingEditable}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.PtUseHardwareRtHint}" Classes="caption" Margin="160,0,0,0" />
+                    <TextBlock Name="OutputPtHardwareFallbackHintText" Classes="hintWarn" Margin="160,0,0,0"
+                               IsVisible="{Binding ShowPtHardwareFallbackHint}"
+                               Text="{DynamicResource Mda.Text.Preview.Hint.PtHardwareFallback}" />
+                    <TextBlock Name="OutputPtOfflineNoteText" Classes="caption" Text="{Binding PtOfflineNote}" />
+                    <Separator />
+                  </StackPanel>
+
+                  <!-- One-Bounce Ray GI -->
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{Binding GiLabel}" Classes="section" />
+                    <TextBlock Name="OutputGiConflictHintText" Classes="hintWarn"
+                               IsVisible="{Binding HasGiConflictHint}" Text="{Binding GiConflictHint}" />
+                    <Grid ColumnDefinitions="160,220,*">
+                      <TextBlock Text="{Binding GiModeLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputGiModeBox" Grid.Column="1" ItemsSource="{Binding GiModes}"
+                                SelectedIndex="{Binding GiIndex}" IsEnabled="{Binding IsGiModeEditable}"
+                                AutomationProperties.Name="{Binding GiLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{Binding GiStrengthLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputGiStrengthBox" Grid.Column="1" MenuDefaultValue="4"
+                                                     Value="{Binding GiStrength}" Minimum="0" Maximum="100" Increment="0.1" FormatString="0.###"
+                                                     IsEnabled="{Binding IsGiEnabled}" AutomationProperties.Name="{Binding GiStrengthLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="1"
+                                                   Step="0.05" DefaultValue="4" Number="{Binding GiStrength, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsGiEnabled}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{Binding GiStrengthLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{Binding GiSamplesLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputGiSamplesBox" Grid.Column="1" MenuDefaultValue="16"
+                                                     Value="{Binding GiSamples}" Minimum="1" Maximum="1024" Increment="1" FormatString="0"
+                                                     ParsingNumberStyle="Integer" IsEnabled="{Binding IsGiEnabled}"
+                                                     AutomationProperties.Name="{Binding GiSamplesLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,220,*">
+                      <TextBlock Text="{Binding GiCompositionLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputGiCompositionBox" Grid.Column="1" ItemsSource="{Binding GiCompositions}"
+                                SelectedIndex="{Binding GiCompositionIndex}" IsEnabled="{Binding IsGiEnabled}"
+                                AutomationProperties.Name="{Binding GiCompositionLabel}" />
+                    </Grid>
+                    <TextBlock Text="{Binding GiCompositionScope}" Classes="caption" Margin="160,0,0,0" IsVisible="{Binding ShowGiPaletteNotice}" />
+                    <Grid ColumnDefinitions="160,220,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.GiToonResponseLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputGiToonResponseBox" Grid.Column="1" ItemsSource="{Binding GiToonResponses}"
+                                SelectedIndex="{Binding GiToonResponseIndex}" IsEnabled="{Binding IsGiToonPaletteEnabled}"
+                                AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiToonResponseLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,220,*">
+                      <TextBlock Text="{Binding GiDenoiserLabel}" Classes="label" Margin="0,0,12,0" />
+                      <ComboBox Name="OutputGiDenoiserBox" Grid.Column="1" ItemsSource="{Binding GiDenoisers}"
+                                SelectedIndex="{Binding GiDenoiserIndex}" IsEnabled="{Binding IsGiDenoiserEnabled}"
+                                AutomationProperties.Name="{Binding GiDenoiserLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.GiOcclusionStrengthLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputGiOcclusionStrengthBox" Grid.Column="1" MenuDefaultValue="0"
+                                                     Value="{Binding GiOcclusionStrength}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.###"
+                                                     IsEnabled="{Binding IsGiOcclusionStrengthEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiOcclusionStrengthLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.2"
+                                                   Step="0.01" DefaultValue="0" Number="{Binding GiOcclusionStrength, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsGiOcclusionStrengthEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiOcclusionStrengthLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.GiOcclusionRadiusLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputGiOcclusionRadiusBox" Grid.Column="1" MenuDefaultValue="1"
+                                                     Value="{Binding GiOcclusionRadius}" Minimum="0.0001" Maximum="1000" Increment="0.1" FormatString="0.####"
+                                                     IsEnabled="{Binding IsGiOcclusionRadiusEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiOcclusionRadiusLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0.05" Maximum="10" SmallChange="0.05" LargeChange="1"
+                                                   Step="0.05" DefaultValue="1" Number="{Binding GiOcclusionRadius, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsGiOcclusionRadiusEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiOcclusionRadiusLabel}" />
+                    </Grid>
+                    <TextBlock Text="{Binding GiHint}" Classes="caption" />
+                  </StackPanel>
+
+                  <Expander Name="QualityAdvancedExpander" Classes="outputAdvanced" Header="{DynamicResource Mda.Text.8085c0ed6859}" IsExpanded="False">
+                    <StackPanel Spacing="10">
+                      <Grid ColumnDefinitions="160,120,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.Preview.GiMaxRayDistanceLabel}" Classes="label" Margin="0,0,12,0" />
+                        <validated:EditorNumericUpDown Name="OutputGiMaxRayDistanceBox" Grid.Column="1" MenuDefaultValue="1000"
+                                                       Value="{Binding GiMaxRayDistance}" Minimum="0.001" Maximum="1000000" Increment="10" FormatString="0.###"
+                                                       IsEnabled="{Binding IsGiEnabled}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiMaxRayDistanceLabel}" />
+                      </Grid>
+                      <Grid ColumnDefinitions="160,120,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.Preview.GiDirectScaleLabel}" Classes="label" Margin="0,0,12,0" />
+                        <validated:EditorNumericUpDown Name="OutputGiDirectScaleBox" Grid.Column="1" MenuDefaultValue="1"
+                                                       Value="{Binding GiDirectScale}" Minimum="0" Maximum="4" Increment="0.1" FormatString="0.###"
+                                                       IsEnabled="{Binding IsGiEnabled}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiDirectScaleLabel}" />
+                        <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="4" SmallChange="0.1" LargeChange="0.5"
+                                                     Step="0.05" DefaultValue="1" Number="{Binding GiDirectScale, Mode=TwoWay}"
+                                                     IsEnabled="{Binding IsGiEnabled}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiDirectScaleLabel}" />
+                      </Grid>
+                      <Grid ColumnDefinitions="160,120,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.Preview.GiRayEpsilonLabel}" Classes="label" Margin="0,0,12,0" />
+                        <validated:EditorNumericUpDown Name="OutputGiRayEpsilonBox" Grid.Column="1" MenuDefaultValue="0.002"
+                                                       Value="{Binding GiRayEpsilon}" Minimum="0.00001" Maximum="1000" Increment="0.001" FormatString="0.#####"
+                                                       IsEnabled="{Binding IsGiEnabled}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiRayEpsilonLabel}" />
+                      </Grid>
+                      <Grid ColumnDefinitions="160,120,*">
+                        <TextBlock Text="{DynamicResource Mda.Text.Preview.GiSeedLabel}" Classes="label" Margin="0,0,12,0" />
+                        <validated:EditorNumericUpDown Name="OutputGiSeedBox" Grid.Column="1" MenuDefaultValue="1"
+                                                       Value="{Binding GiSeed}" Minimum="0" Maximum="4294967295" Increment="1" FormatString="0"
+                                                       ParsingNumberStyle="Integer" IsEnabled="{Binding IsGiEnabled}"
+                                                       AutomationProperties.Name="{DynamicResource Mda.Text.Preview.GiSeedLabel}" />
+                      </Grid>
+                    </StackPanel>
+                  </Expander>
+                </StackPanel>
+
+                <!-- Category 4: Post-Processing & Emissive -->
+                <StackPanel Name="OutputCategoryPostPanel" Spacing="16" IsVisible="{Binding IsQualityCategoryPost}">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.2eb88a373a7f}" Classes="section" />
+                    <CheckBox Name="DiffusionBox" Content="{DynamicResource Mda.Text.1251a1baefb5}"
+                              IsChecked="{Binding DiffusionEnabled}" IsEnabled="{Binding IsModernEngine}" />
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.a2846644a638}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Grid.Column="1" MenuDefaultValue="0.7" Value="{Binding DiffusionStrength}"
+                                                     Minimum="0" Maximum="1" Increment="0.05" FormatString="0.00"
+                                                     IsEnabled="{Binding IsDiffusionEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.a2846644a638}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                                                   Step="0.01" DefaultValue="0.7" Number="{Binding DiffusionStrength, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsDiffusionEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.a2846644a638}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.ae72b532f4b8}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Grid.Column="1" Value="{Binding DiffusionExtent}" Minimum="0" Maximum="0.01"
+                                                     Increment="0.0005" FormatString="0.0000" IsEnabled="{Binding IsDiffusionEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.ae72b532f4b8}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.3f325966f5b4}" Classes="caption" />
+                  </StackPanel>
+
+                  <Separator />
+
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.BloomSection}" Classes="section" />
+                    <CheckBox Name="OutputBloomBox" Content="{DynamicResource Mda.Text.Preview.BloomEnabledLabel}"
+                              IsChecked="{Binding BloomEnabled}" IsEnabled="{Binding IsModernEngine}" />
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.BloomThresholdLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputBloomThresholdBox" Grid.Column="1" MenuDefaultValue="1.05"
+                                                     Value="{Binding BloomThreshold}" Minimum="0.01" Maximum="20" Increment="0.05" FormatString="0.##"
+                                                     IsEnabled="{Binding IsBloomEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomThresholdLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0.01" Maximum="5" SmallChange="0.05" LargeChange="0.5"
+                                                   Step="0.05" DefaultValue="1.05" Number="{Binding BloomThreshold, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsBloomEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomThresholdLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.BloomIntensityLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputBloomIntensityBox" Grid.Column="1" MenuDefaultValue="0.25"
+                                                     Value="{Binding BloomIntensity}" Minimum="0" Maximum="4" Increment="0.05" FormatString="0.##"
+                                                     IsEnabled="{Binding IsBloomEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomIntensityLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="4" SmallChange="0.05" LargeChange="0.5"
+                                                   Step="0.05" DefaultValue="0.25" Number="{Binding BloomIntensity, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsBloomEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomIntensityLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.BloomScatterLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputBloomScatterBox" Grid.Column="1" MenuDefaultValue="0.65"
+                                                     Value="{Binding BloomScatter}" Minimum="0" Maximum="1" Increment="0.05" FormatString="0.##"
+                                                     IsEnabled="{Binding IsBloomEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomScatterLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                                                   Step="0.01" DefaultValue="0.65" Number="{Binding BloomScatter, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsBloomEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.BloomScatterLabel}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.BloomHint}" Classes="caption" TextWrapping="Wrap" />
+                  </StackPanel>
+
+                  <Separator />
+
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.AutoEmissiveSection}" Classes="section" />
+                    <CheckBox Name="OutputAutoEmissiveBox" Content="{DynamicResource Mda.Text.Preview.AutoEmissiveEnabledLabel}"
+                              IsChecked="{Binding AutoEmissiveEnabled}" IsEnabled="{Binding IsModernEngine}" />
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.AutoEmissiveIntensityLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputAutoEmissiveIntensityBox" Grid.Column="1" MenuDefaultValue="1.5"
+                                                     Value="{Binding AutoEmissiveIntensity}" Minimum="0" Maximum="20" Increment="0.1" FormatString="0.##"
+                                                     IsEnabled="{Binding IsAutoEmissiveEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.AutoEmissiveIntensityLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0" Maximum="10" SmallChange="0.1" LargeChange="1"
+                                                   Step="0.1" DefaultValue="1.5" Number="{Binding AutoEmissiveIntensity, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsAutoEmissiveEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.AutoEmissiveIntensityLabel}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="160,120,*">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.AutoEmissiveThresholdLabel}" Classes="label" Margin="0,0,12,0" />
+                      <validated:EditorNumericUpDown Name="OutputAutoEmissiveThresholdBox" Grid.Column="1" MenuDefaultValue="0.65"
+                                                     Value="{Binding AutoEmissiveThreshold}" Minimum="0.05" Maximum="1" Increment="0.05" FormatString="0.##"
+                                                     IsEnabled="{Binding IsAutoEmissiveEditable}"
+                                                     AutomationProperties.Name="{DynamicResource Mda.Text.Preview.AutoEmissiveThresholdLabel}" />
+                      <validated:EditorValueSlider Grid.Column="2" Margin="12,0,0,0" Minimum="0.05" Maximum="1" SmallChange="0.01" LargeChange="0.1"
+                                                   Step="0.01" DefaultValue="0.65" Number="{Binding AutoEmissiveThreshold, Mode=TwoWay}"
+                                                   IsEnabled="{Binding IsAutoEmissiveEditable}" ToolTip.Tip="{DynamicResource Mda.Text.Slider.Hint}"
+                                                   AutomationProperties.Name="{DynamicResource Mda.Text.Preview.AutoEmissiveThresholdLabel}" />
+                    </Grid>
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.AutoEmissiveHint}" Classes="caption" TextWrapping="Wrap" />
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
+
+            <!-- Col 2: Right Resource & VRAM Estimate Sidebar -->
+            <Border Name="OutputResourceEstimateSidebar" Grid.Column="2" Background="{DynamicResource OutputCard}"
+                    BorderBrush="{DynamicResource OutputBorder}" BorderThickness="1,0,0,0" Padding="14,16">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding EstimateHeader}" Classes="section" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    <Border Grid.Column="1" Name="OutputLoadTierBadge" Classes="loadBadge" CornerRadius="4" Padding="8,2"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding IsModernEngine}"
+                            Classes.loadLight="{Binding IsLoadLight}"
+                            Classes.loadModerate="{Binding IsLoadModerate}"
+                            Classes.loadHigh="{Binding IsLoadHigh}"
+                            Classes.loadHeavy="{Binding IsLoadHeavy}">
+                      <TextBlock Name="OutputLoadTierText" Text="{Binding EstimateLoadTierText}" FontSize="12" FontWeight="SemiBold" />
+                    </Border>
+                  </Grid>
+
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.Estimate.AdapterLabel}" Classes="caption" />
+                    <TextBlock Name="EstimateAdapterText" Text="{Binding EstimateAdapterText}" FontSize="12" TextWrapping="Wrap" />
+                  </StackPanel>
+
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <TextBlock Text="{Binding EstimateResolutionLabel}" Classes="caption" />
+                    <TextBlock Name="EstimateExportResolutionText" Grid.Column="1" Text="{Binding EstimateExportResolutionText}" FontSize="12" HorizontalAlignment="Right" />
+                  </Grid>
+
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <TextBlock Text="{DynamicResource Mda.Text.Preview.Estimate.InternalResolutionLabel}" Classes="caption" />
+                    <TextBlock Name="EstimateInternalResolutionText" Grid.Column="1" Text="{Binding EstimateInternalResolutionText}" FontSize="12" HorizontalAlignment="Right" />
+                  </Grid>
+
+                  <StackPanel Spacing="4" Margin="0,2,0,0">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{DynamicResource Mda.Text.Preview.Estimate.VramLabel}" Classes="caption" />
+                      <TextBlock Name="EstimateVramText" Grid.Column="1" Text="{Binding EstimateVramText}" FontSize="12" FontWeight="SemiBold" />
+                    </Grid>
+                    <ProgressBar Name="OutputVramProgressBar" Classes="vramBar" Classes.overBudget="{Binding EstimateIsOverBudget}"
+                                 Minimum="0" Maximum="100" Value="{Binding EstimateVramProgressPercent}" />
+                    <TextBlock Classes="caption" IsVisible="{Binding !EstimateHasBudget}"
+                               Text="{DynamicResource Mda.Text.Preview.Estimate.BudgetUnavailable}" />
+                    <TextBlock Name="OutputOverBudgetWarningText" Classes="hintWarn" IsVisible="{Binding EstimateIsOverBudget}"
+                               Text="{DynamicResource Mda.Text.Preview.Estimate.OverBudgetWarning}" />
+                  </StackPanel>
+
+                  <TextBlock Classes="caption" Text="{Binding EstimateDisclaimer}" />
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+          </Grid>
+        </Grid>
       </TabItem>
       <TabItem Header="{DynamicResource Mda.Text.780da4f96096}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

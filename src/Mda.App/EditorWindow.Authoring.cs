@@ -162,7 +162,7 @@ public partial class EditorWindow
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(previewQuality);
-        var exportQuality = StripPreviewOnlyForExport(previewQuality);
+        var exportQuality = EditorRenderEngineOptions.StripPreviewOnlyForExport(previewQuality);
         exportQuality.Validate();
         var baseDraft = shell.OutputSettings;
         if (baseDraft is null && persistPreferences)
@@ -186,13 +186,6 @@ public partial class EditorWindow
         if (persistPreferences && !isClassic)
             EditorPreferences.SaveOutputSettings(updatedDraft, outputSettingsPath);
         shell.ApplyOutputSettings(updatedDraft);
-    }
-
-    private static ViewQualityOptions StripPreviewOnlyForExport(ViewQualityOptions quality)
-    {
-        var gi = quality.Gi is { PreviewAcceleration: true } g ? g with { PreviewAcceleration = false } : quality.Gi;
-        var pt = quality.PathTracing is { } p ? p.StripRuntimeState() : null;
-        return quality with { Gi = gi, PathTracing = pt };
     }
 
     internal void ApplyPreviewQuality(EditorViewportHost viewport, ViewQualityOptions quality)
@@ -252,7 +245,7 @@ public partial class EditorWindow
     }
 
     // Resolution-independent lookup retained for adapter-level GI/PT checks
-    // (EvaluateWindowPhysicalStageConflict and OpenOutputSettings).
+    // (EvaluateWindowPhysicalStageConflict).
     private EditorPreviewCapabilities? ObservedPreviewCapabilities(string? adapterName)
         => PreviewCapabilitiesQueryOverride is not null
             ? (_overrideCachedCapabilities is { } cached && MatchesOverrideAdapter(cached, adapterName)
@@ -305,6 +298,41 @@ public partial class EditorWindow
         }
         return await Task.Run(() =>
             EditorPreviewCapabilities.QueryInstalledCached(runtime.Width, runtime.Height, runtime.AdapterName, forceRefresh, token), token);
+    }
+
+    private static int ClampExportProbeDimension(decimal? value, int fallback)
+    {
+        int safeFallback = Math.Clamp(
+            fallback,
+            EditorPreviewCapabilities.MinDisplayDimension,
+            EditorPreviewCapabilities.MaxDisplayDimension);
+        if (value is not { } raw || raw <= 0m)
+            return safeFallback;
+        if (raw >= EditorPreviewCapabilities.MaxDisplayDimension)
+            return EditorPreviewCapabilities.MaxDisplayDimension;
+        if (raw <= EditorPreviewCapabilities.MinDisplayDimension)
+            return EditorPreviewCapabilities.MinDisplayDimension;
+        return (int)decimal.Truncate(raw);
+    }
+
+    private Task<EditorPreviewCapabilities> QueryOutputCapabilitiesAsync(
+        EditorPreviewRuntimeInfo baseRuntime,
+        OutputSettingsViewModel settings,
+        bool forceRefresh,
+        CancellationToken token)
+    {
+        int exportWidth = ClampExportProbeDimension(settings.Width, baseRuntime.Width);
+        int exportHeight = ClampExportProbeDimension(settings.Height, baseRuntime.Height);
+        if (PreviewCapabilitiesQueryOverride is not null)
+        {
+            return QueryPreviewCapabilitiesAsync(
+                baseRuntime with { Width = exportWidth, Height = exportHeight },
+                forceRefresh,
+                token);
+        }
+        return Task.Run(
+            () => EditorOutputCapabilities.QueryInstalled(exportWidth, exportHeight, baseRuntime.AdapterName, forceRefresh, token),
+            token);
     }
 
     private void ClearPreviewQualityNotices()

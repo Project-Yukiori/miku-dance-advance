@@ -32,4 +32,34 @@ public static class EditorOutputCapabilities
                 : !gi.HardwareAvailable ? "硬件 GI：当前设备未通过 DXR 检查，可使用软件 GI。" : null
         };
     }
+
+    public static EditorPreviewCapabilities QueryInstalled(
+        int exportWidth = 1920,
+        int exportHeight = 1080,
+        string? adapterName = null,
+        bool forceRefresh = false,
+        CancellationToken cancellationToken = default)
+    {
+        int width = ClampExportDimension(exportWidth, 1920);
+        int height = ClampExportDimension(exportHeight, 1080);
+        return EditorPreviewCapabilities.QueryInstalledCached(width, height, adapterName, forceRefresh, cancellationToken);
+    }
+
+    public static bool TryGetCached(
+        int exportWidth,
+        int exportHeight,
+        string? adapterName,
+        out EditorPreviewCapabilities? cached)
+    {
+        int width = ClampExportDimension(exportWidth, 1920);
+        int height = ClampExportDimension(exportHeight, 1080);
+        var paths = EditorOptionalRuntimePaths.Resolve();
+        return EditorPreviewCapabilities.TryGetCached(paths, adapterName, width, height, out cached)
+            || EditorPreviewCapabilities.TryGetCached(paths, adapterName, out cached);
+    }
+
+    private static int ClampExportDimension(int value, int fallback)
+        => value > 0
+            ? Math.Clamp(value, EditorPreviewCapabilities.MinDisplayDimension, EditorPreviewCapabilities.MaxDisplayDimension)
+            : fallback;
 }

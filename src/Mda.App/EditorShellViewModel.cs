@@ -12,6 +12,7 @@ using System.Windows.Input;
 using Mda.App.Controls;
 using Yukiori.Application;
 using Yukiori.Core;
+using Yukiori.ViewOutput;
 using static Mda.App.EditorLocalization;
 
 namespace Mda.App;
@@ -64,6 +65,12 @@ public sealed partial class EditorShellViewModel : INotifyPropertyChanged
     public OutputSettingsDraft? OutputSettings { get; private set; }
     /// <summary>The host owns the session; output reads its current authored range when opening a draft.</summary>
     public OutputSettingsViewModel CreateOutputSettingsViewModel()
+        => CreateOutputSettingsViewModel(runtimeInfo: null, getPreviewQuality: null, customPresetsPath: null);
+
+    internal OutputSettingsViewModel CreateOutputSettingsViewModel(
+        EditorPreviewRuntimeInfo? runtimeInfo,
+        Func<ViewQualityOptions?>? getPreviewQuality = null,
+        string? customPresetsPath = null)
     {
         var project = Workspace.Session ?? _projectSession;
         var (inheritedAa, inheritedSpatial) = EditorWindow.CaptureInheritedSceneQuality(project);
@@ -75,7 +82,11 @@ public sealed partial class EditorShellViewModel : INotifyPropertyChanged
             hasPhysicalStageMaterial: EditorWindow.HasPhysicalStageMaterial(project),
             inheritedAntialiasing: inheritedAa,
             inheritedSpatialSamples: inheritedSpatial,
-            automaticAntialiasing: EditorRenderEngineOptions.AutomaticExportAa(Workspace));
+            automaticAntialiasing: EditorRenderEngineOptions.AutomaticExportAa(Workspace),
+            audioSummary: EditorSceneAudioInputs.Summarize(project?.Media),
+            runtimeInfo: runtimeInfo,
+            getPreviewQuality: getPreviewQuality,
+            customPresetsPath: customPresetsPath);
     }
     public void ApplyOutputSettings(OutputSettingsDraft settings)
     {

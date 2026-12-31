@@ -15,6 +15,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Yukiori.Plugins.Contracts;
+using Yukiori.ViewOutput;
 using static Mda.App.EditorLocalization;
 
 namespace Mda.App;
@@ -22,21 +23,52 @@ namespace Mda.App;
 public partial class OutputSettingsWindow : Window
 {
     private readonly bool canExport;
-    private readonly Func<CancellationToken, Task<EditorPreviewCapabilities>> queryGiCapabilities;
-    private readonly CancellationTokenSource giQueryCancellation = new();
+    private readonly Func<bool, CancellationToken, Task<EditorPreviewCapabilities>> queryCapabilities;
+    private CancellationTokenSource? probeCts;
     private Task<bool>? giCapabilityQuery;
+    private int? probedWidth, probedHeight;
+    private int? inFlightWidth, inFlightHeight;
+    private bool dimensionsInvalidated;
+    private int probeGeneration;
     private bool closed;
+
     public OutputSettingsWindow() : this(new OutputSettingsViewModel()) { }
 
-    public OutputSettingsWindow(OutputSettingsViewModel viewModel, bool canExport = false,
-        Func<CancellationToken, Task<EditorPreviewCapabilities>>? queryGiCapabilities = null)
+    public OutputSettingsWindow(
+        OutputSettingsViewModel viewModel,
+        bool canExport = false,
+        Func<CancellationToken, Task<EditorPreviewCapabilities>>? queryGiCapabilities = null,
+        Func<bool, CancellationToken, Task<EditorPreviewCapabilities>>? queryCapabilities = null)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         InitializeComponent();
         DataContext = viewModel;
         this.canExport = canExport;
-        this.queryGiCapabilities = queryGiCapabilities
-            ?? (token => Task.Run(() => EditorOutputCapabilities.QueryInstalledGi(token), token));
+        if (queryCapabilities is not null)
+        {
+            this.queryCapabilities = queryCapabilities;
+        }
+        else if (queryGiCapabilities is not null)
+        {
+            this.queryCapabilities = (_, token) => queryGiCapabilities(token);
+        }
+        else
+        {
+            this.queryCapabilities = (forceRefresh, token) =>
+            {
+                var (width, height) = CurrentExportDimensions();
+                return Task.Run(() => EditorOutputCapabilities.QueryInstalled(
+                    width,
+                    height,
+                    adapterName: null,
+                    forceRefresh: forceRefresh,
+                    cancellationToken: token), token);
+            };
+        }
+
+        if (viewModel.CapabilitiesReady && viewModel.IsModernEngine)
+            (probedWidth, probedHeight) = CurrentExportDimensions();
+
         var startButton = this.FindControl<Button>("StartExportButton")!;
         var applyButton = this.FindControl<Button>("ApplyOutputSettingsButton")!;
         startButton.IsEnabled = canExport;
@@ -54,6 +86,7 @@ public partial class OutputSettingsWindow : Window
             startButton.Classes.Remove("primary");
             startButton.IsDefault = false;
         }
+
         RefreshLocalization();
         RefreshPluginExportHosts();
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -63,34 +96,68 @@ public partial class OutputSettingsWindow : Window
             window.RefreshLocalization();
             window.RefreshPluginExportHosts();
         });
+
+        var outputTabs = this.FindControl<TabControl>("OutputTabs")!;
         Opened += async (_, _) =>
         {
             RequestedThemeVariant = Owner?.ActualThemeVariant ?? ThemeVariant.Dark;
-            if (this.FindControl<TabControl>("OutputTabs")!.SelectedIndex == 1) await EnsureGiCapabilitiesAsync();
+            if (ViewModel.IsModernEngine && outputTabs.SelectedIndex == 1)
+                await EnsureCapabilitiesAsync(forceRefresh: false);
         };
-        this.FindControl<TabControl>("OutputTabs")!.SelectionChanged += async (_, _) =>
+        outputTabs.SelectionChanged += async (_, args) =>
         {
-            if (IsVisible && this.FindControl<TabControl>("OutputTabs")!.SelectedIndex == 1) await EnsureGiCapabilitiesAsync();
+            if (!ReferenceEquals(args.Source, outputTabs)) return;
+            if (IsVisible && ViewModel.IsModernEngine && outputTabs.SelectedIndex == 1)
+                await EnsureCapabilitiesAsync(forceRefresh: false);
         };
         Closed += (_, _) =>
         {
             closed = true;
+            probeGeneration++;
             viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             viewModel.FrameProcessors.CollectionChanged -= OnFrameProcessorsChanged;
-            giQueryCancellation.Cancel();
-            giQueryCancellation.Dispose();
+            CancelCurrentProbe();
         };
         KeyDown += (_, args) =>
         {
             if (args.Key != Key.Escape) return;
-            Close(null); args.Handled = true;
+            Close(null);
+            args.Handled = true;
         };
     }
+
+    private static int ClampExportDimension(decimal? value, int fallback)
+    {
+        if (value is not { } number || number <= 0m)
+            return fallback;
+        decimal truncated = decimal.Truncate(number);
+        if (truncated < EditorPreviewCapabilities.MinDisplayDimension)
+            return EditorPreviewCapabilities.MinDisplayDimension;
+        if (truncated > EditorPreviewCapabilities.MaxDisplayDimension)
+            return EditorPreviewCapabilities.MaxDisplayDimension;
+        return (int)truncated;
+    }
+
+    private (int Width, int Height) CurrentExportDimensions()
+        => (ClampExportDimension(ViewModel.Width, 1920), ClampExportDimension(ViewModel.Height, 1080));
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(OutputSettingsViewModel.SelectedSinkIndex))
+        {
             RefreshSinkOptionsHost();
+        }
+        else if (args.PropertyName is nameof(OutputSettingsViewModel.Width) or nameof(OutputSettingsViewModel.Height)
+            && ViewModel.IsModernEngine)
+        {
+            var (w, h) = CurrentExportDimensions();
+            if (probedWidth is { } pw && probedHeight is { } ph && (pw != w || ph != h))
+            {
+                probedWidth = null;
+                probedHeight = null;
+                dimensionsInvalidated = true;
+            }
+        }
     }
 
     private void OnFrameProcessorsChanged(object? sender, NotifyCollectionChangedEventArgs args)
@@ -212,31 +279,146 @@ public partial class OutputSettingsWindow : Window
         ToolTip.SetTip(start, availability); ToolTip.SetShowOnDisabled(start, true);
     }
 
-    private Task<bool> EnsureGiCapabilitiesAsync() => ViewModel.GiCapabilitiesReady
-        ? Task.FromResult(true) : giCapabilityQuery ??= LoadGiCapabilitiesAsync();
-
-    private async Task<bool> LoadGiCapabilitiesAsync()
+    private void CancelCurrentProbe()
     {
+        var current = Interlocked.Exchange(ref probeCts, null);
+        if (current is null) return;
+        try { current.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private bool NeedsCapabilitiesForCurrentDimensions()
+    {
+        if (!ViewModel.IsModernEngine)
+            return false;
+        if (ViewModel.NeedsCapabilitiesForApply)
+            return true;
+        if (!dimensionsInvalidated)
+            return false;
+        return ViewModel.IsGiEnabled || ViewModel.IsPathTracing
+            || ViewModel.UpscalingIndex == 1 || ViewModel.TemporalIndex > 0;
+    }
+
+    private Task<bool> EnsureCapabilitiesAsync(bool forceRefresh)
+    {
+        if (!ViewModel.IsModernEngine)
+            return Task.FromResult(true);
+        var (targetWidth, targetHeight) = CurrentExportDimensions();
+        if (!forceRefresh)
+        {
+            if (ViewModel.CapabilitiesReady && !dimensionsInvalidated
+                && (probedWidth is null || (probedWidth == targetWidth && probedHeight == targetHeight)))
+                return Task.FromResult(true);
+            if (giCapabilityQuery is { IsCompleted: false } inFlight
+                && inFlightWidth == targetWidth && inFlightHeight == targetHeight)
+                return inFlight;
+        }
+        inFlightWidth = targetWidth;
+        inFlightHeight = targetHeight;
+        return giCapabilityQuery = LoadCapabilitiesAsync(forceRefresh, targetWidth, targetHeight);
+    }
+
+    private async Task<bool> LoadCapabilitiesAsync(bool forceRefresh, int targetWidth, int targetHeight)
+    {
+        if (closed || !ViewModel.IsModernEngine) return false;
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        var priorCts = Interlocked.Exchange(ref probeCts, cts);
+        if (priorCts is not null)
+        {
+            try { priorCts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+        int generation = ++probeGeneration;
+        if (forceRefresh || ViewModel.CapabilitiesReady)
+            ViewModel.BeginCapabilitiesProbe();
+
+        EditorPreviewCapabilities capabilities;
         try
         {
-            var capabilities = await queryGiCapabilities(giQueryCancellation.Token);
-            if (closed || giQueryCancellation.IsCancellationRequested) return false;
-            ViewModel.ApplyGiCapabilities(capabilities); return true;
+            capabilities = await queryCapabilities(forceRefresh, token);
         }
-        catch (OperationCanceledException) when (closed || giQueryCancellation.IsCancellationRequested) { return false; }
+        catch (OperationCanceledException) when (closed || token.IsCancellationRequested || generation != probeGeneration)
+        {
+            return false;
+        }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            if (closed) return false;
-            ViewModel.ApplyGiCapabilities(new() { GiUnavailableReason = "GI：设备查询未完成，当前未开放。" });
-            return true;
+            if (closed || token.IsCancellationRequested || generation != probeGeneration)
+                return false;
+            capabilities = new() { DeviceUnavailableReason = "D3D12 设备检查未完成，可重试或检查显卡驱动。" };
         }
+        finally
+        {
+            Interlocked.CompareExchange(ref probeCts, null, cts);
+            if (generation == probeGeneration)
+            {
+                inFlightWidth = null;
+                inFlightHeight = null;
+            }
+            cts.Dispose();
+        }
+
+        if (closed || token.IsCancellationRequested || generation != probeGeneration)
+            return false;
+        var (currentWidth, currentHeight) = CurrentExportDimensions();
+        if (currentWidth == targetWidth && currentHeight == targetHeight)
+        {
+            probedWidth = targetWidth;
+            probedHeight = targetHeight;
+            dimensionsInvalidated = false;
+        }
+        else
+        {
+            probedWidth = null;
+            probedHeight = null;
+            dimensionsInvalidated = true;
+        }
+        ViewModel.ApplyCapabilities(capabilities);
+        return true;
     }
+
+    private static bool TryQualityCategoryIndex(string? panelName, out int categoryIndex)
+    {
+        categoryIndex = panelName switch
+        {
+            "OutputCategoryOverviewPanel" => 0,
+            "OutputCategoryAntialiasingPanel" => 1,
+            "OutputCategoryShadowsPanel" => 2,
+            "OutputCategoryPipelinePanel" => 3,
+            "OutputCategoryPostPanel" => 4,
+            _ => -1
+        };
+        return categoryIndex >= 0;
+    }
+
+    private bool RevealInvalidInput() => EditorDialogValidation.TryRevealInvalidInput(
+        this,
+        ancestor =>
+        {
+            if (ancestor is Control panel && TryQualityCategoryIndex(panel.Name, out int categoryIndex))
+                ViewModel.SelectedQualityCategoryIndex = categoryIndex;
+        },
+        ancestor => TryQualityCategoryIndex(ancestor.Name, out _));
 
     private async void StartExport(object? sender, RoutedEventArgs args)
     {
-        if (EditorDialogValidation.TryRevealInvalidInput(this))
-        { ViewModel.SetValidationMessage("请先修正标出的输入值，再导出。"); return; }
-        if (ViewModel.IsGiEnabled && !await EnsureGiCapabilitiesAsync()) return;
+        if (RevealInvalidInput())
+        {
+            ViewModel.SetValidationMessage("请先修正标出的输入值，再导出。");
+            return;
+        }
+        if (NeedsCapabilitiesForCurrentDimensions())
+        {
+            if (!await EnsureCapabilitiesAsync(forceRefresh: false))
+                return;
+            if (closed) return;
+            if (RevealInvalidInput())
+            {
+                ViewModel.SetValidationMessage("请先修正标出的输入值，再导出。");
+                return;
+            }
+        }
         if (closed) return;
         if (!ViewModel.TryCreate(out var draft)) return;
         ExportRequested = true;
@@ -245,12 +427,22 @@ public partial class OutputSettingsWindow : Window
 
     private async void ApplyConfiguration(object? sender, RoutedEventArgs args)
     {
-        if (EditorDialogValidation.TryRevealInvalidInput(this))
+        if (RevealInvalidInput())
         {
             ViewModel.SetValidationMessage("请先修正标出的输入值，再应用配置。");
             return;
         }
-        if (ViewModel.IsGiEnabled && !await EnsureGiCapabilitiesAsync()) return;
+        if (NeedsCapabilitiesForCurrentDimensions())
+        {
+            if (!await EnsureCapabilitiesAsync(forceRefresh: false))
+                return;
+            if (closed) return;
+            if (RevealInvalidInput())
+            {
+                ViewModel.SetValidationMessage("请先修正标出的输入值，再应用配置。");
+                return;
+            }
+        }
         if (closed) return;
         if (ViewModel.TryCreate(out var draft)) Close(draft);
     }
@@ -259,6 +451,33 @@ public partial class OutputSettingsWindow : Window
 
     private void ResolveOutputPhysicalStageConflictClick(object? sender, RoutedEventArgs args)
         => ViewModel.ResolvePhysicalStageConflict();
+
+    private void ApplyFullRangeClick(object? sender, RoutedEventArgs args)
+        => ViewModel.ApplyFullRange();
+
+    private void ApplyCurrentFrameClick(object? sender, RoutedEventArgs args)
+        => ViewModel.ApplyCurrentFrame();
+
+    private void ApplyPerformancePresetClick(object? sender, RoutedEventArgs args)
+        => ViewModel.ApplyBuiltInPreset(BuiltInPreviewPresetKind.Performance);
+
+    private void ApplyBalancedPresetClick(object? sender, RoutedEventArgs args)
+        => ViewModel.ApplyBuiltInPreset(BuiltInPreviewPresetKind.Balanced);
+
+    private void ApplyHighPresetClick(object? sender, RoutedEventArgs args)
+        => ViewModel.ApplyBuiltInPreset(BuiltInPreviewPresetKind.High);
+
+    private void ApplyUltraRayTracedPresetClick(object? sender, RoutedEventArgs args)
+        => ViewModel.ApplyBuiltInPreset(BuiltInPreviewPresetKind.UltraRayTraced);
+
+    private void LoadFromPreviewClick(object? sender, RoutedEventArgs args)
+        => ViewModel.LoadFromPreview();
+
+    private async void RefreshCapabilitiesClick(object? sender, RoutedEventArgs args)
+    {
+        if (closed || !ViewModel.IsModernEngine) return;
+        await EnsureCapabilitiesAsync(forceRefresh: true);
+    }
 
     private async void BrowseDestination(object? sender, RoutedEventArgs args)
     {

@@ -240,18 +240,19 @@ float MdaV2SampleSceneCsm(float3 worldPos, float3 worldNormal, float3 lightDir, 
     float vis0 = MdaV2SampleCsmCascade(selected, worldPos, worldNormal, lightDir, screenPixel, worldDx, worldDy, in0);
     if (!in0)
     {
-        if (selected + 1 < cascadeCount)
+        for (int fb = selected + 1; fb < cascadeCount; fb++)
         {
             bool inFallback = false;
-            float visFallback = MdaV2SampleCsmCascade(selected + 1, worldPos, worldNormal, lightDir, screenPixel, worldDx, worldDy, inFallback);
-            return inFallback ? visFallback : 1.0;
+            float visFallback = MdaV2SampleCsmCascade(fb, worldPos, worldNormal, lightDir, screenPixel, worldDx, worldDy, inFallback);
+            if (inFallback)
+                return visFallback;
         }
         return 1.0;
     }
 
     // Smooth cascade transition band prevents visible seam lines on stages.
     float splitFar = (selected == 0) ? g_CsmSplitDepths.x : ((selected == 1) ? g_CsmSplitDepths.y : g_CsmSplitDepths.z);
-    float fadeBand = max(splitFar * 0.10, 0.5);
+    float fadeBand = max(splitFar * 0.15, 1.0);
     if (selected + 1 < cascadeCount && viewDepth > splitFar - fadeBand)
     {
         bool in1 = false;
@@ -322,8 +323,18 @@ float MdaV2SampleFaceStageShadow(DrawConstantsData mat, float3 worldPos, float3 
     float3 headFwd = SafeNormalize(mat.FaceBasisForward.xyz, float3(0.0, 0.0, -1.0));
     float3 safeLight = SafeNormalize(lightDir, float3(0.0, 1.0, 0.0));
     float3 probePos = mat.FaceCenterWorld.xyz + headFwd * 1.45 + safeLight * 1.60;
-    // Constant screen coord keeps IGN rotation uniform across the spatially constant head probe (zero face/eye grain).
-    float csmVis = MdaV2SampleSceneCsm(probePos, safeLight, safeLight, float2(0.0, 0.0), float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0));
+    // Prefer the last (world-anchored on bounded stages) cascade so head/face stage shadows stay
+    // camera-invariant instead of switching cascades as the camera dollies in or out.
+    float csmVis = 1.0;
+    if (g_CsmTexelSizes.w >= 0.5)
+    {
+        int cascadeCount = (int)round(g_CsmSplitDepths.w);
+        bool inLast = false;
+        if (cascadeCount > 0)
+            csmVis = MdaV2SampleCsmCascade(cascadeCount - 1, probePos, safeLight, safeLight, float2(0.0, 0.0), float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0), inLast);
+        if (!inLast)
+            csmVis = MdaV2SampleSceneCsm(probePos, safeLight, safeLight, float2(0.0, 0.0), float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0));
+    }
     return isEye ? lerp(0.35, 1.0, csmVis) : lerp(0.26, 1.0, csmVis);
 }
 

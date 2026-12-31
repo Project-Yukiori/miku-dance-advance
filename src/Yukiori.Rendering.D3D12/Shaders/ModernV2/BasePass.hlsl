@@ -142,6 +142,7 @@ float3 MdaV2IndoorFill(MdaV2NativeFeedback lights, float3 N, float3 albedo,
     reflection.RoomWeight = takeover;
     reflection.Direction = SafeNormalize(lerp(reflection.Direction, L, takeover), L);
     reflection.Color = lerp(reflection.Color, key, takeover);
+    reflection.PrimaryShadowVis = lerp(reflection.PrimaryShadowVis, 1.0, takeover);
 
     bool hair = surfaceClass == MDA_SURFACE_CLASS_HAIR;
     bool skin = surfaceClass == MDA_SURFACE_CLASS_SKIN;
@@ -454,6 +455,7 @@ MdaV2SurfaceOutput EvaluateBuiltInModernV2Surface(MdaV2SurfaceInput sIn)
     reflection.Direction = lightDir;
     reflection.Color = isStage ? lightColor : charLightColor;
     reflection.RoomWeight = 0.0;
+    reflection.PrimaryShadowVis = shadowVis;
     reflection.SkyCharacter = skyCharacter;
     if (isCharacter && any(lights.Bounce > 0.0))
     {

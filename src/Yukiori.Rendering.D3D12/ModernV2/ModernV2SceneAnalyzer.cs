@@ -386,6 +386,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         var resolvedMaterials = new List<ModernV2ResolvedMaterial>(matCount);
         var pcsmCasters = new List<int>(matCount);
         var csmCasters = new List<int>(matCount);
+        var csmReceivers = new List<int>(matCount);
         var nativeShadowCasters = new List<int>(matCount);
         var hairDepthDraws = new List<int>(16);
         var opaqueDraws = new List<int>(matCount);
@@ -916,6 +917,11 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 if (isCharacter && !(excludePhysicalStage && flags.PhysicalStage))
                     pcsmCasters.Add(i);
             }
+            if (flags.ReceiveSelfShadow && flags.SurfaceEnabled && mat.IndexCount > 0
+                && !(excludePhysicalStage && flags.PhysicalStage))
+            {
+                csmReceivers.Add(i);
+            }
             if (flags.CastSelfShadow && mat.IndexCount > 0 && !skipPoint98Shadow
                 && coreRole != MaterialSemanticRole.Translucent && mat.Diffuse.W >= 0.5f)
                 nativeShadowCasters.Add(i);
@@ -1029,7 +1035,9 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             }
         }
 
-        // Fit M3 Decoupled 2-3 Cascade Scene CSM (cached full-scene bounds avoid rescanning large stages every frame)
+        // Fit M3 Decoupled 2-3 Cascade Scene CSM using tight shadow-caster and shadow-receiver bounds
+        // (excludes non-shadow-casting skydomes and world-anchors the last cascade on bounded stages).
+        const float worldAnchorLastCascadeMaxRadius = 600f;
         SceneCsmResult? csm = null;
         if (shadowOpts.EnableSceneCsm && csmCasters.Count > 0 && !scene.IsEmpty)
         {
@@ -1037,11 +1045,33 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             {
                 var camera = frame.Options?.CameraOverride ?? scene.Camera;
                 Vector3? casterMin = null, casterMax = null;
-                if (TryGetCachedFullSceneBounds(scene, out var fullMin, out var fullMax))
+                if (TryGetCachedMaterialBounds(scene, csmCasters, out var tightCasterMin, out var tightCasterMax))
+                {
+                    casterMin = tightCasterMin;
+                    casterMax = tightCasterMax;
+                }
+                else if (TryGetCachedFullSceneBounds(scene, out var fullMin, out var fullMax))
                 {
                     casterMin = fullMin;
                     casterMax = fullMax;
                 }
+
+                Vector3? receiverMin = null, receiverMax = null;
+                if (csmReceivers.Count > 0)
+                {
+                    if (casterMin is not null
+                        && CollectionsMarshal.AsSpan(csmReceivers).SequenceEqual(CollectionsMarshal.AsSpan(csmCasters)))
+                    {
+                        receiverMin = casterMin;
+                        receiverMax = casterMax;
+                    }
+                    else if (TryGetCachedMaterialBounds(scene, csmReceivers, out var tightReceiverMin, out var tightReceiverMax))
+                    {
+                        receiverMin = tightReceiverMin;
+                        receiverMax = tightReceiverMax;
+                    }
+                }
+
                 csm = SceneCsmProjection.Fit(
                     camera, renderWidth, renderHeight, scene.LightDirection,
                     cascadeCount: shadowOpts.SceneCsmCascadeCount,
@@ -1050,7 +1080,10 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                     splitLambda: shadowOpts.SceneCsmSplitLambda,
                     sceneCasterBoundsMin: casterMin,
                     sceneCasterBoundsMax: casterMax,
-                    sceneWorld: scene.World);
+                    sceneWorld: scene.World,
+                    sceneReceiverBoundsMin: receiverMin,
+                    sceneReceiverBoundsMax: receiverMax,
+                    worldAnchorLastCascadeMaxRadius: worldAnchorLastCascadeMaxRadius);
             }
             catch
             {

@@ -107,6 +107,10 @@ public partial class EditorWindow
             tools.ShowSelectionHandles = HasViewportLightTarget(shell);
     }
 
+    internal static bool HasAutoStageLightingModels(SceneProjectSession? session) =>
+        session is { IsFaulted: false }
+        && session.Objects.Any(obj => EditorIndoorImportLighting.IsStageOverheadLightEligible(session.GetModelPurpose(obj.Id)));
+
     private void RefreshLightingInspector()
     {
         if (_publishingInlineLight || _refreshingLightingInspector || _shell is not { } shell) return;
@@ -143,7 +147,7 @@ public partial class EditorWindow
                 selected = active.SelectedLightId;
             }
             inspector.UseWorkspaceBrowser(shell.SupportsModernLightingWorkspace);
-            inspector.SetHasPhysicalStageModels(HasPhysicalStageMaterial(shell.Workspace.Session));
+            inspector.SetHasPhysicalStageModels(HasAutoStageLightingModels(shell.Workspace.Session));
             bool trackLight = !shell.SupportsModernLightingWorkspace || selected is null && inspector.ViewModel?.SelectedGroupIds.Count is not > 0;
             shell.SceneInspector.SetPrimaryLightTrackActive(trackLight);
             if (lighting || lightController?.SelectedLightId is not null) _trackLightActive = trackLight;

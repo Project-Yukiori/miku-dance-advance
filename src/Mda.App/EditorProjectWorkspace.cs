@@ -340,9 +340,11 @@ public sealed partial class EditorProjectWorkspace : IDisposable
         if (role is not (ModelRole.Character or ModelRole.Environment or ModelRole.Prop))
             throw new ArgumentException(EditorLocalization.Text("请明确选择角色、场景或道具。"), nameof(role));
         if ((role != ModelRole.Environment && options.Purpose.EnvironmentIndoor.HasValue)
-            || (options.AddIndoorBasicLight && options.Purpose is not { Role: ModelRole.Environment, EnvironmentIndoor: true }))
+            || (options.AddIndoorBasicLight && options.Purpose is not { Role: ModelRole.Environment, EnvironmentIndoor: true })
+            || (options.AddStageOverheadLights && !EditorIndoorImportLighting.IsStageOverheadLightEligible(options.Purpose))
+            || (options.AddIndoorBasicLight && options.AddStageOverheadLights))
             throw new ArgumentException(EditorLocalization.Text("Mda.Text.Context.Room.InvalidImportOptions"), nameof(options));
-        if (options.AddIndoorBasicLight && (Session?.Lighting.Lights.Count ?? 0) >= SceneLightingSnapshot.MaxLights)
+        if (options.AddIndoorBasicLight && EditorIndoorImportLighting.PhysicalStageCapacity(Session?.Lighting ?? SceneLightingSnapshot.Empty) <= 0)
             throw new InvalidOperationException(EditorLocalization.Text("Mda.Text.Context.Room.LightsChanged"));
         string full = Path.GetFullPath(path);
         if (RenderEngine is EditorClassicRenderEngine classic)
@@ -359,7 +361,8 @@ public sealed partial class EditorProjectWorkspace : IDisposable
                 characterFillId = EditorLightPlacement.AddImportedCharacterFill(lighting, item);
             else if (options.AddIndoorBasicLight)
                 lighting.Add(EditorIndoorImportLighting.Create(asset, workingFocus, lighting.Lights));
-            else if (options.Purpose.PhysicalStage && RenderEngine is EditorModernRenderEngine)
+            else if ((options.Purpose.PhysicalStage || (options.AddStageOverheadLights && options.Purpose.EnvironmentIndoor == true))
+                && RenderEngine is EditorModernRenderEngine)
             {
                 var lights = EditorIndoorImportLighting.CreatePhysicalStageLights(asset.Source, id, workingFocus,
                     lighting.Snapshot, options.PhysicalStageLightCount, options.PhysicalStageLightIntensity);
@@ -451,45 +454,76 @@ public sealed partial class EditorProjectWorkspace : IDisposable
 
     public int RegeneratePhysicalStageLights(Vector3? workingFocus = null)
     {
+        ObjectDisposedException.ThrowIf(disposed, this);
         RequireNoActivePluginTransaction();
         var session = Session ?? throw new InvalidOperationException(EditorLocalization.Text("请先载入模型。"));
-        var stageObjects = session.Objects.Where(obj => session.GetModelPurpose(obj.Id).PhysicalStage).ToArray();
+        if (RenderEngine is not EditorModernRenderEngine) return 0;
+        var stageObjects = session.Objects
+            .Where(obj => EditorIndoorImportLighting.IsStageOverheadLightEligible(session.GetModelPurpose(obj.Id)))
+            .ToArray();
         if (stageObjects.Length == 0) return 0;
 
-        int createdCount = 0;
+        bool hasExistingAutoLights = stageObjects.Any(obj =>
+            session.Lighting.Lights.Any(light => EditorIndoorImportLighting.IsAutoPhysicalStageLight(light, obj.Id)));
+        if (!hasExistingAutoLights && EditorIndoorImportLighting.PhysicalStageCapacity(session.Lighting) <= 0)
+            return 0;
+
+        var working = session.Lighting;
         bool changed = false;
+        foreach (var obj in stageObjects)
+        {
+            var cleaned = EditorIndoorImportLighting.RemoveAutoPhysicalStageLights(working, obj.Id);
+            if (!ReferenceEquals(cleaned, working))
+            {
+                working = cleaned;
+                changed = true;
+            }
+        }
+
+        int createdCount = 0;
+        var additions = new List<(SceneLightGroup? Group, IReadOnlyList<NativeSceneLight> Lights)>(stageObjects.Length);
+        foreach (var obj in stageObjects)
+        {
+            var lights = EditorIndoorImportLighting.CreatePhysicalStageLights(
+                obj.Source, obj.Id, workingFocus, working,
+                requestedCount: null, EditorIndoorImportLighting.DefaultPhysicalStageIntensity, forceRegenerate: true);
+            if (lights.Count == 0) continue;
+            SceneLightGroup? group = null;
+            if (lights.Count > 1)
+            {
+                var groupId = Guid.NewGuid();
+                string label = EditorLocalization.Text("Mda.Text.Context.Room.PhysicalStageLightName");
+                group = new SceneLightGroup(groupId, $"{obj.Name} · {label}");
+                working = working.WithGroups(working.Groups.Append(group));
+            }
+            IReadOnlyList<NativeSceneLight> groupedLights = group is { } createdGroup
+                ? lights.Select(light => light with { GroupId = createdGroup.Id }).ToArray()
+                : lights;
+            working = working.WithLights(working.Lights.Concat(groupedLights));
+            additions.Add((group, groupedLights));
+            createdCount += groupedLights.Count;
+            changed = true;
+        }
+
+        if (!changed) return 0;
+
         Edit(edit =>
         {
             foreach (var obj in stageObjects)
             {
                 var cleaned = EditorIndoorImportLighting.RemoveAutoPhysicalStageLights(edit.Lighting.Snapshot, obj.Id);
                 if (!ReferenceEquals(cleaned, edit.Lighting.Snapshot))
-                {
                     edit.Lighting.ReplaceSnapshot(cleaned);
-                    changed = true;
-                }
             }
-            foreach (var obj in stageObjects)
+            foreach (var (group, lights) in additions)
             {
-                var lights = EditorIndoorImportLighting.CreatePhysicalStageLights(
-                    obj.Source, obj.Id, workingFocus, edit.Lighting.Snapshot,
-                    requestedCount: null, EditorIndoorImportLighting.DefaultPhysicalStageIntensity, forceRegenerate: true);
-                if (lights.Count == 0) continue;
-                Guid? groupId = null;
-                if (lights.Count > 1)
-                {
-                    groupId = Guid.NewGuid();
-                    string label = EditorLocalization.Text("Mda.Text.Context.Room.PhysicalStageLightName");
-                    edit.Lighting.AddGroup(new SceneLightGroup(groupId.Value, $"{obj.Name} · {label}"));
-                }
+                if (group is not null)
+                    edit.Lighting.AddGroup(group);
                 foreach (var light in lights)
-                    edit.Lighting.Add(light with { GroupId = groupId });
-                createdCount += lights.Count;
-                changed = true;
+                    edit.Lighting.Add(light);
             }
         }, null, preservePoseDrafts: true, preserveRenderBinding: ReferenceEquals(RenderEngine, EditorModernRenderEngine.Instance));
-        if (changed)
-            PluginService?.EventBus.Publish(new LightingChangedEvent(DateTimeOffset.UtcNow, DocumentId, null));
+        PluginService?.EventBus.Publish(new LightingChangedEvent(DateTimeOffset.UtcNow, DocumentId, null));
         return createdCount;
     }
 

@@ -11,10 +11,19 @@ using Yukiori.Core;
 namespace Mda.App;
 
 /// <summary>Explicit new-import choices. Existing project loads never pass through this path.</summary>
+/// <param name="Purpose">Explicit scene role and indoor/physical-stage flags for the imported model.</param>
+/// <param name="AddIndoorBasicLight">When <see langword="true"/> for an indoor stage, adds one legacy basic point light. Mutually exclusive with <paramref name="AddStageOverheadLights"/>.</param>
 /// <param name="PhysicalStageLightCount">Null enables geometry-based placement, zero opts out, and a positive count requests that many editable lights.</param>
-public sealed record EditorModelImportOptions(ModelPurpose Purpose, bool AddIndoorBasicLight = false,
-    int? PhysicalStageLightCount = null, float PhysicalStageLightIntensity = EditorIndoorImportLighting.DefaultPhysicalStageIntensity,
-    bool AddCharacterFillLight = true);
+/// <param name="PhysicalStageLightIntensity">Per-light intensity used when <paramref name="PhysicalStageLightCount"/> requests a positive manual count.</param>
+/// <param name="AddCharacterFillLight">When <see langword="true"/> for a character in Modern mode, adds an editable directional fill light.</param>
+/// <param name="AddStageOverheadLights">When <see langword="true"/> for an eligible indoor or physical stage in Modern mode, generates editable overhead area lights via <c>CreatePhysicalStageLights</c>. Mutually exclusive with <paramref name="AddIndoorBasicLight"/>.</param>
+public sealed record EditorModelImportOptions(
+    ModelPurpose Purpose,
+    bool AddIndoorBasicLight = false,
+    int? PhysicalStageLightCount = null,
+    float PhysicalStageLightIntensity = EditorIndoorImportLighting.DefaultPhysicalStageIntensity,
+    bool AddCharacterFillLight = true,
+    bool AddStageOverheadLights = false);
 
 /// <summary>Builds editable import lights for indoor MMD scenes and Modern physical stages.</summary>
 internal static class EditorIndoorImportLighting
@@ -57,6 +66,9 @@ internal static class EditorIndoorImportLighting
     }
 
     internal const float DefaultPhysicalStageIntensity = 3.2f;
+
+    internal static bool IsStageOverheadLightEligible(ModelPurpose purpose)
+        => purpose.Role == ModelRole.Environment && (purpose.PhysicalStage || purpose.EnvironmentIndoor == true);
 
     internal static int PhysicalStageCapacity(SceneLightingSnapshot existing) => Math.Min(
         SceneLightingSnapshot.MaxLights - existing.Lights.Count,

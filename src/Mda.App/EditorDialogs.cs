@@ -29,10 +29,15 @@ internal static class EditorDialogs
         return choice switch { 1 => ModelRole.Character, 2 => ModelRole.Environment, 3 => ModelRole.Prop, _ => null };
     }
 
-    /// <summary>One explicit per-instance purpose choice. No name-based classification or follow-up lighting dialog.</summary>
-    public static Task<EditorModelImportOptions?> ChooseModelImportAsync(Window owner, string file, SceneLightingSnapshot lighting, bool supportsPhysicalStage)
+    /// <summary>One explicit per-instance purpose choice, optionally pre-selected from structural model classification. No name-based classification or follow-up lighting dialog.</summary>
+    public static Task<EditorModelImportOptions?> ChooseModelImportAsync(
+        Window owner,
+        string file,
+        SceneLightingSnapshot lighting,
+        bool supportsPhysicalStage,
+        PmxModelClassification? classification = null)
     {
-        bool lightsFull = lighting.Lights.Count == SceneLightingSnapshot.MaxLights;
+        bool lightsFull = EditorIndoorImportLighting.PhysicalStageCapacity(lighting) <= 0;
         var dialog = new Window
         {
             Title = EditorLocalization.Text("Mda.Text.Context.Room.ImportTitle"), Width = 560,
@@ -95,54 +100,101 @@ internal static class EditorDialogs
         {
             GroupName = "StageLightingMode", Content = EditorLocalization.Text("Mda.Text.Context.Room.ManualOverheadLights")
         };
+        var noLighting = new RadioButton
+        {
+            Name = "NoOverheadLightsOption",
+            GroupName = "StageLightingMode",
+            Content = EditorLocalization.Text("Mda.Text.Context.Room.NoOverheadLights")
+        };
         string autoHelpText = EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLightsHelp");
         var autoHelp = new TextBlock
         {
             Text = autoHelpText, TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18
         };
+        autoHelp.Bind(TextBlock.ForegroundProperty, dialog.GetResourceObservable("EditorMuted"));
         AutomationProperties.SetHelpText(autoLighting, autoHelpText);
+        string noLightingHelpText = EditorLocalization.Text("Mda.Text.Context.Room.NoOverheadLightsHelp");
+        var noLightingHelp = new TextBlock
+        {
+            Text = noLightingHelpText, TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18, IsVisible = false
+        };
+        noLightingHelp.Bind(TextBlock.ForegroundProperty, dialog.GetResourceObservable("EditorMuted"));
+        AutomationProperties.SetHelpText(noLighting, noLightingHelpText);
         var manualFields = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,*"), IsVisible = false };
         var countField = LabeledInput(EditorLocalization.Format("Mda.Text.Context.Room.PhysicalStageLightCount", capacity), count);
         var intensityField = LabeledInput(EditorLocalization.Text("Mda.Text.Context.Room.PhysicalStageLightIntensity"), intensity);
         Grid.SetColumn(intensityField, 2);
         manualFields.Children.Add(countField);
         manualFields.Children.Add(intensityField);
+        var stageLightingCaption = new TextBlock
+        {
+            Text = EditorLocalization.Text("Mda.Text.Context.Room.StageOverheadLightsSection"),
+            FontWeight = FontWeight.SemiBold,
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap
+        };
+        stageLightingCaption.Bind(TextBlock.ForegroundProperty, dialog.GetResourceObservable("EditorText"));
         var stageLighting = new StackPanel
         {
-            Spacing = 6, Margin = new Thickness(26, 0, 0, 0), IsVisible = false,
+            Spacing = 8,
             Children =
             {
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { autoLighting, manualLighting } },
-                autoHelp, manualFields
+                stageLightingCaption,
+                new WrapPanel { ItemSpacing = 12, LineSpacing = 6, Children = { autoLighting, manualLighting, noLighting } },
+                autoHelp,
+                noLightingHelp,
+                manualFields
             }
         };
+        var stageLightingContainer = new Border
+        {
+            Name = "StageOverheadLightingPanel",
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(12, 10),
+            IsVisible = false,
+            Child = stageLighting
+        };
+        stageLightingContainer.Bind(Border.BackgroundProperty, dialog.GetResourceObservable("EditorPanelSurface"));
+        stageLightingContainer.Bind(Border.BorderBrushProperty, dialog.GetResourceObservable("EditorBorder"));
 
         void RefreshChoice()
         {
-            bool indoor = selected >= 0 && choices[selected].Purpose.EnvironmentIndoor == true;
-            explanation.IsVisible = indoor;
+            bool hasSelection = selected >= 0;
+            var currentPurpose = hasSelection ? choices[selected].Purpose : null;
+            bool indoor = currentPurpose?.EnvironmentIndoor == true;
+            bool usesStageOverheadControls = supportsPhysicalStage && currentPurpose is not null
+                && EditorIndoorImportLighting.IsStageOverheadLightEligible(currentPurpose);
+            bool classicIndoor = !supportsPhysicalStage && indoor;
+            explanation.IsVisible = classicIndoor;
             explanation.Text = EditorLocalization.Text(lightsFull
                 ? "Mda.Text.Context.Room.LightsFullHelp" : "Mda.Text.Context.Room.BasicLightHelp");
-            bool physicalStage = selected >= 0 && choices[selected].Purpose.PhysicalStage;
-            stageLighting.IsVisible = physicalStage;
+            stageLightingContainer.IsVisible = usesStageOverheadControls;
             bool manual = manualLighting.IsChecked == true;
+            bool none = noLighting.IsChecked == true;
+            bool auto = !manual && !none;
             manualFields.IsVisible = manual;
-            autoHelp.IsVisible = !manual;
+            autoHelp.IsVisible = auto;
+            noLightingHelp.IsVisible = none;
             intensityField.IsEnabled = count.Value > 0;
-            apply.IsEnabled = selected >= 0 && (!physicalStage || !manual || count.IsInputValid && count.Value.HasValue
-                && (count.Value == 0 || intensity.IsInputValid && intensity.Value.HasValue));
-            apply.Content = EditorLocalization.Text(indoor && lightsFull
+            apply.IsEnabled = hasSelection && (!usesStageOverheadControls || !manual || (count.IsInputValid && count.Value.HasValue
+                && (count.Value == 0 || (intensity.IsInputValid && intensity.Value.HasValue))));
+            apply.Content = EditorLocalization.Text(classicIndoor && lightsFull
                 ? "Mda.Text.Context.Room.ImportUsingLightsAction" : "Mda.Text.Context.Room.ImportAction");
         }
-        manualLighting.PropertyChanged += (_, change) =>
+        void OnStageLightingModeChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
         {
             if (change.Property == RadioButton.IsCheckedProperty) RefreshChoice();
-        };
+        }
+        autoLighting.PropertyChanged += OnStageLightingModeChanged;
+        manualLighting.PropertyChanged += OnStageLightingModeChanged;
+        noLighting.PropertyChanged += OnStageLightingModeChanged;
         count.ValueChanged += (_, _) => RefreshChoice();
         count.InputValidityChanged += (_, _) => RefreshChoice();
         intensity.ValueChanged += (_, _) => RefreshChoice();
         intensity.InputValidityChanged += (_, _) => RefreshChoice();
         var options = new StackPanel { Spacing = 12 };
+        var purposeRadios = new List<RadioButton>(choices.Count);
         for (int index = 0; index < choices.Count; index++)
         {
             int choiceIndex = index;
@@ -162,20 +214,55 @@ internal static class EditorDialogs
                 if (change.Property != RadioButton.IsCheckedProperty || radio.IsChecked != true) return;
                 selected = choiceIndex; RefreshChoice();
             };
+            purposeRadios.Add(radio);
             options.Children.Add(radio);
-            if (choice.Purpose.PhysicalStage) options.Children.Add(stageLighting);
+        }
+        if (classification is not null)
+        {
+            ModelPurpose? suggested = Enum.IsDefined(classification.Kind)
+                ? PmxModelClassifier.ToSuggestedPurpose(classification.Kind)
+                : classification.SuggestedPurpose;
+            int preselectedIndex = suggested is not null
+                ? choices.FindIndex(c => c.Purpose == suggested)
+                : -1;
+            if (preselectedIndex >= 0)
+            {
+                purposeRadios[preselectedIndex].IsChecked = true;
+                selected = preselectedIndex;
+                RefreshChoice();
+            }
         }
         var cancel = new Button { Content = EditorLocalization.Text("取消"), IsCancel = true, MinWidth = 72, Padding = new Thickness(14, 6) };
         cancel.Click += (_, _) => dialog.Close(null);
         apply.Click += (_, _) =>
         {
-            if (!apply.IsEnabled) return;
+            if (!apply.IsEnabled || selected < 0) return;
             var purpose = choices[selected].Purpose;
-            int? manualCount = purpose.PhysicalStage && manualLighting.IsChecked == true ? (int)count.Value!.Value : null;
+            bool usesStageOverheadControls = supportsPhysicalStage && EditorIndoorImportLighting.IsStageOverheadLightEligible(purpose);
+            if (usesStageOverheadControls)
+            {
+                if (noLighting.IsChecked == true)
+                {
+                    dialog.Close(new EditorModelImportOptions(purpose, AddIndoorBasicLight: false,
+                        PhysicalStageLightCount: 0,
+                        PhysicalStageLightIntensity: EditorIndoorImportLighting.DefaultPhysicalStageIntensity,
+                        AddStageOverheadLights: false));
+                    return;
+                }
+                bool manual = manualLighting.IsChecked == true;
+                int? manualCount = manual ? (int)count.Value!.Value : null;
+                bool addOverhead = manualCount is null || manualCount > 0;
+                dialog.Close(new EditorModelImportOptions(purpose, AddIndoorBasicLight: false,
+                    PhysicalStageLightCount: manualCount,
+                    PhysicalStageLightIntensity: manualCount > 0
+                        ? (float)intensity.Value!.Value : EditorIndoorImportLighting.DefaultPhysicalStageIntensity,
+                    AddStageOverheadLights: addOverhead));
+                return;
+            }
             dialog.Close(new EditorModelImportOptions(purpose, purpose.EnvironmentIndoor == true && !lightsFull,
-                PhysicalStageLightCount: manualCount,
-                PhysicalStageLightIntensity: manualCount > 0
-                    ? (float)intensity.Value!.Value : EditorIndoorImportLighting.DefaultPhysicalStageIntensity));
+                PhysicalStageLightCount: null,
+                PhysicalStageLightIntensity: EditorIndoorImportLighting.DefaultPhysicalStageIntensity,
+                AddStageOverheadLights: false));
         };
         var buttons = new StackPanel
         {
@@ -193,16 +280,110 @@ internal static class EditorDialogs
                         FontWeight = FontWeight.SemiBold },
                     new TextBlock { Text = EditorLocalization.Text("Mda.Text.Context.Room.ImportPrompt"), TextWrapping = TextWrapping.Wrap,
                         LineHeight = 20 }
-                } },
-                options, explanation
+                } }
             }
         };
+        if (classification is not null)
+            content.Children.Add(BuildClassificationBanner(dialog, classification));
+        content.Children.Add(options);
+        content.Children.Add(stageLightingContainer);
+        content.Children.Add(explanation);
         dialog.Content = new DockPanel
         {
             Margin = new Thickness(24), Children = { buttons, new ScrollViewer { Content = content } }
         };
-        dialog.Opened += (_, _) => options.Children[0].Focus();
+        dialog.Opened += (_, _) => (selected >= 0 ? purposeRadios[selected] : purposeRadios[0]).Focus();
         return dialog.ShowDialog<EditorModelImportOptions?>(owner);
+    }
+
+    private static Border BuildClassificationBanner(Window dialog, PmxModelClassification classification)
+    {
+        var headline = new TextBlock
+        {
+            Name = "ImportClassificationHeadline",
+            Text = EditorModelClassificationPresenter.FormatBannerTitle(classification),
+            FontWeight = FontWeight.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        headline.Bind(TextBlock.ForegroundProperty, dialog.GetResourceObservable("EditorText"));
+
+        var confidenceBadgeText = new TextBlock
+        {
+            Name = "ImportClassificationConfidenceBadge",
+            Text = EditorModelClassificationPresenter.FormatConfidenceBadge(classification),
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        string badgeForegroundKey = classification.ConfidenceLevel switch
+        {
+            PmxModelConfidenceLevel.High => "MdaAccentSoft",
+            PmxModelConfidenceLevel.Low => "MdaWarning",
+            _ => "EditorMuted"
+        };
+        string badgeBorderKey = classification.ConfidenceLevel switch
+        {
+            PmxModelConfidenceLevel.High => "MdaAccent",
+            PmxModelConfidenceLevel.Low => "MdaWarning",
+            _ => "EditorBorder"
+        };
+        confidenceBadgeText.Bind(TextBlock.ForegroundProperty, dialog.GetResourceObservable(badgeForegroundKey));
+
+        var confidenceBadge = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = confidenceBadgeText
+        };
+        confidenceBadge.Bind(Border.BackgroundProperty, dialog.GetResourceObservable("EditorInputSurface"));
+        confidenceBadge.Bind(Border.BorderBrushProperty, dialog.GetResourceObservable(badgeBorderKey));
+
+        var headerRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
+        headerRow.Children.Add(headline);
+        Grid.SetColumn(confidenceBadge, 2);
+        headerRow.Children.Add(confidenceBadge);
+
+        string reasonsText = EditorModelClassificationPresenter.FormatReasonsSummary(classification);
+        var reasonsLine = new TextBlock
+        {
+            Name = "ImportClassificationReasons",
+            Text = reasonsText,
+            FontSize = 12,
+            LineHeight = 18,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = !string.IsNullOrEmpty(reasonsText)
+        };
+        reasonsLine.Bind(TextBlock.ForegroundProperty, dialog.GetResourceObservable("EditorMuted"));
+
+        var skydomeNote = new TextBlock
+        {
+            Name = "ImportClassificationSkydomeNote",
+            Text = EditorModelClassificationPresenter.FormatSkydomeNote(classification) ?? "",
+            FontSize = 12,
+            LineHeight = 18,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = classification.Kind == PmxModelKind.Skydome
+        };
+        skydomeNote.Bind(TextBlock.ForegroundProperty, dialog.GetResourceObservable("MdaWarning"));
+
+        var banner = new Border
+        {
+            Name = "ImportClassificationBanner",
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(12, 10),
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                Children = { headerRow, reasonsLine, skydomeNote }
+            }
+        };
+        banner.Bind(Border.BackgroundProperty, dialog.GetResourceObservable("EditorPanelSurface"));
+        banner.Bind(Border.BorderBrushProperty, dialog.GetResourceObservable(
+            classification.ConfidenceLevel == PmxModelConfidenceLevel.Low ? "MdaWarning" : "EditorBorder"));
+        return banner;
     }
 
     /// <param name="primary">推荐操作的序号：品牌绿、回车触发。-1 表示没有推荐项（例如几个并列的用途）。</param>

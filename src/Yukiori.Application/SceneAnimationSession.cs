@@ -7,6 +7,7 @@
 using System.Collections.ObjectModel;
 using System.Numerics;
 using System.Runtime.ExceptionServices;
+using Yukiori.Animation;
 using Yukiori.Core;
 using Yukiori.Formats;
 using Yukiori.Physics;
@@ -535,87 +536,45 @@ public sealed partial class SceneAnimationSession : IDisposable
                 AdvanceRealtimeAttachments(next, frame, elapsed, token);
                 changed = true;
             }
-            else if (CanEvaluateInParallel(next, reset, token, out var workIndices))
-            {
-                int degree = Math.Min(workIndices.Count, Math.Clamp(Environment.ProcessorCount, 1, 16));
-                var localFrames = new OriginalFrameScene?[workIndices.Count];
-                var errors = new ExceptionDispatchInfo?[workIndices.Count];
-                Parallel.For(0, workIndices.Count, new ParallelOptions
-                {
-                    MaxDegreeOfParallelism = degree,
-                    TaskScheduler = TaskScheduler.Default,
-                }, w =>
-                {
-                    int i = workIndices[w];
-                    var entry = next[i];
-                    try
-                    {
-                        if (TryEvaluateEntry(entry, frame, elapsed, reset, parents: null, frozenAttachment: false, token, out var localFrame))
-                            localFrames[w] = localFrame;
-                    }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
-                    {
-                        errors[w] = ExceptionDispatchInfo.Capture(
-                            new SceneActorAnimationException(entry.Object.Id, reset ? "seek" : "advance", exception));
-                    }
-                    catch (Exception exception)
-                    {
-                        errors[w] = ExceptionDispatchInfo.Capture(exception);
-                    }
-                });
-                for (int w = 0; w < workIndices.Count; w++)
-                {
-                    errors[w]?.Throw();
-                    if (localFrames[w] is { } localFrame)
-                    {
-                        int i = workIndices[w];
-                        next[i] = next[i] with { LocalFrame = localFrame };
-                        changed = true;
-                    }
-                }
-            }
-            else if (outsideBindings.Length == 0)
-            {
-                for (int i = 0; i < next.Length; i++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    var entry = next[i]; var controller = entry.Controller;
-                    if (controller is null) continue;
-                    if (!reset && entry.Clock is null && IsActorFrozen(controller, CurrentFrame)) continue;
-                    try
-                    {
-                        if (TryEvaluateEntry(entry, frame, elapsed, reset, parents: null, frozenAttachment: false, token, out var localFrame))
-                        {
-                            next[i] = entry with { LocalFrame = localFrame! }; changed = true;
-                        }
-                    }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
-                    { throw new SceneActorAnimationException(entry.Object.Id, reset ? "seek" : "advance", exception); }
-                }
-            }
             else
             {
-                foreach (int i in ValidateOutsideParents(outsideBindings, next))
+                int degree = IndependentDegree(next, token);
+                if (outsideBindings.Length == 0)
                 {
-                    token.ThrowIfCancellationRequested(); var entry = next[i]; var controller = entry.Controller;
-                    if (controller is null) continue;
-                    bool frozen = !reset && IsActorFrozen(controller, CurrentFrame);
-                    bool attached = HasOutsideBinding(outsideBindings, entry.Object.Id);
-                    if (frozen && !attached) continue;
-                    try
+                    if (degree == 1)
                     {
-                        var parents = attached ? EffectiveOutsideParents(entry.Object.Id, next, outsideBindings) : null;
-                        bool frozenAttachment = frozen && attached
-                            && !controller.RequiresFullEvaluationForFrozenOutsideParents(parents, trackWindowChanged: false);
-                        if (TryEvaluateEntry(entry, frame, elapsed, reset, parents, frozenAttachment, token, out var localFrame))
-                        {
-                            next[i] = entry with { LocalFrame = localFrame! }; changed = true;
-                        }
+                        for (int i = 0; i < next.Length; i++) EvaluateActor(i);
                     }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
-                    { throw new SceneActorAnimationException(entry.Object.Id, reset ? "seek" : "advance", exception); }
+                    else RunBoundaryWorkers(next.Length, degree, EvaluateActor);
                 }
+                else RunAttachedJobs(GetSharedBoundaryTopology(next, outsideBindings), degree, EvaluateActor);
+                // Each job replaces only its own slot in the unpublished clone.
+                for (int i = 0; i < next.Length; i++)
+                    if (!ReferenceEquals(next[i].LocalFrame, entries[i].LocalFrame)) { changed = true; break; }
             }
+
+            void EvaluateActor(int i)
+            {
+                token.ThrowIfCancellationRequested();
+                var entry = next[i];
+                if (entry.Controller is not { } controller) return;
+                bool attached = HasOutsideBinding(outsideBindings, entry.Object.Id);
+                bool frozen = !reset && (outsideBindings.Length != 0 || entry.Clock is null)
+                    && IsActorFrozen(controller, CurrentFrame);
+                if (frozen && !attached) return;
+                try
+                {
+                    // The stable entries share controllers with next. Only completed parents are read.
+                    var parents = attached ? EffectiveOutsideParents(entry.Object.Id, entries, outsideBindings) : null;
+                    bool frozenAttachment = frozen && attached && !controller.RequiresFullEvaluationForFrozenOutsideParents(
+                        parents!, trackWindowChanged: false);
+                    if (TryEvaluateEntry(entry, frame, elapsed, reset, parents, frozenAttachment, token, out var localFrame))
+                        next[i] = entry with { LocalFrame = localFrame! };
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                { throw new SceneActorAnimationException(entry.Object.Id, reset ? "seek" : "advance", exception); }
+            }
+
             var composed = changed ? Compose(next, published) : published;
             var nextStates = CaptureStates(next, frame);
             token.ThrowIfCancellationRequested();
@@ -627,27 +586,56 @@ public sealed partial class SceneAnimationSession : IDisposable
         catch (Exception error) { MarkFault(error); throw; } // Controllers may already have advanced. Only a successful Seek can recover.
     }
 
-    private bool CanEvaluateInParallel(Entry[] next, bool reset, CancellationToken token, out List<int> workIndices)
+    private static bool IsSubstantialNonPhysicsActor(PmxModel model)
+        => model.Vertices.Count >= 4096 || model.Bones.Count >= 32 || model.Morphs.Count >= 16;
+
+    private static int IndependentDegree(Entry[] source, CancellationToken token)
     {
-        workIndices = [];
-        if (token.CanBeCanceled || outsideBindings.Length != 0 || PoseEvaluationEventSource.Log.IsEnabled()) return false;
-        int maxDegree = Math.Clamp(Environment.ProcessorCount, 1, 16);
-        if (maxDegree < 2) return false;
-        var controllers = new HashSet<CharacterAnimationController>(ReferenceEqualityComparer.Instance);
-        var models = new HashSet<PmxModel>(ReferenceEqualityComparer.Instance);
-        for (int i = 0; i < next.Length; i++)
+        int maximum = Math.Min(source.Length, Math.Min(Environment.ProcessorCount, 16));
+        if (maximum < 2 || token.CanBeCanceled || PoseEvaluationEventSource.Log.IsEnabled()) return 1;
+        long vertices = 0;
+        int solvers = 0;
+        int substantialNonPhysics = 0;
+        foreach (var entry in source)
         {
-            var entry = next[i];
             if (entry.Controller is not { } controller) continue;
-            if (controller.SoftBodiesEnabled) return false;
-            if (!reset && entry.Clock is null && IsActorFrozen(controller, CurrentFrame)) continue;
-            if (!controller.SupportsConcurrentIndependentPhysics || !controllers.Add(controller)
-                || entry.Motion is not { } motion
-                || (models.Add(motion.Model) && !StandardPreviewModel(motion.Model)))
-                return false;
-            workIndices.Add(i);
+            if (controller.SoftBodiesEnabled || !controller.SupportsConcurrentIndependentPhysics) return 1;
+            if (entry.Backend is not null) solvers++;
+            else if (entry.Motion is { } motion && StandardList(motion.Model.Vertices))
+            {
+                vertices += motion.Model.Vertices.Count;
+                if (IsSubstantialNonPhysicsActor(motion.Model))
+                    substantialNonPhysics++;
+            }
+            else return 1;
         }
-        return workIndices.Count >= 2;
+        long jobs = solvers + Math.Max((long)substantialNonPhysics, vertices / CharacterAnimator.ParallelSkinningThreshold);
+        return jobs >= 2 && AreControllersParallelSafe(source) ? (int)Math.Min(maximum, jobs) : 1;
+    }
+
+    private static void RunAttachedJobs(SharedBoundaryTopology topology, int degree, Action<int> evaluate)
+    {
+        if (degree < 2 || topology.Levels.Length == topology.TopologicalOrder.Length)
+        {
+            foreach (int index in topology.TopologicalOrder) evaluate(index);
+            return;
+        }
+
+        // Joins make parent poses visible. A failed parent blocks descendants, but a
+        // different branch may still have an earlier failure in the serial DFS order.
+        var failures = new ExceptionDispatchInfo?[topology.TopologicalOrder.Length];
+        foreach (var level in topology.Levels)
+        {
+            RunBoundaryWorkers(level.Length, degree, slot =>
+            {
+                int index = level[slot];
+                foreach (int parent in topology.ParentActorIndicesByBinding[index])
+                    if (failures[parent] is { } failure) { failures[index] = failure; return; }
+                try { evaluate(index); }
+                catch (Exception error) { failures[index] = ExceptionDispatchInfo.Capture(error); }
+            });
+        }
+        foreach (int index in topology.TopologicalOrder) failures[index]?.Throw();
     }
 
     private static bool HasOutsideBinding(SceneOutsideParentBinding[] bindings, Guid objectId)

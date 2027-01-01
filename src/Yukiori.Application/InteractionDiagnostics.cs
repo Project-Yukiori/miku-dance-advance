@@ -17,8 +17,17 @@ public static class InteractionDiagnostics
     private static Session? active;
     private static Session? previous;
     private static long nextId, nextSessionId;
+    private static int poseEvaluationBridgeCount;
 
     public static bool IsEnabled => Volatile.Read(ref active) is not null;
+    internal static bool IsBridgingPoseEvaluation => Volatile.Read(ref poseEvaluationBridgeCount) > 0;
+
+    internal static void RecordBridgedPoseEvaluation(string stage, Guid actor, long elapsedTicks, long allocatedBytes, int count)
+    {
+        var session = Volatile.Read(ref active);
+        if (session is null || !session.Options.BridgePoseEventSources) return;
+        session.Record(stage, 0, 0, count, actor == Guid.Empty ? "" : actor.ToString("D"), elapsedTicks, allocatedBytes, -1);
+    }
     /// <summary>A unique recording epoch; zero while disabled. Input/snapshot tags must match this epoch.</summary>
     public static long SessionId => Volatile.Read(ref active)?.Id ?? 0;
     public static long NextId() => Interlocked.Increment(ref nextId);
@@ -150,7 +159,11 @@ public static class InteractionDiagnostics
             if (options.SampleThreads) values["threadSampling"] = "periodic 100ms ProcessThread observations; not ETW Ready/Wait/context-switch tracing; at most 64 queries per tick with 10ms soft work budget; OS snapshot/query calls cannot be preempted";
             metadata = values;
             if (options.CaptureSlowWindows) timer = new Timer(_ => CompleteWindow(false), null, 100, 100);
-            if (options.BridgePoseEventSources) bridge = new ExistingEventBridge(this);
+            if (options.BridgePoseEventSources)
+            {
+                Interlocked.Increment(ref poseEvaluationBridgeCount);
+                bridge = new ExistingEventBridge(this);
+            }
             if (options.SampleThreads) threadSampler = InteractionThreadSampler.Start(RecordThreadSample, RecordThreadBatch);
         }
 
@@ -230,6 +243,7 @@ public static class InteractionDiagnostics
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            if (Options.BridgePoseEventSources) Interlocked.Decrement(ref poseEvaluationBridgeCount);
             threadSampler?.Dispose(); timer?.Dispose(); bridge?.Dispose(); CompleteWindow(true);
         }
     }
@@ -249,7 +263,9 @@ public static class InteractionDiagnostics
         }
         private void EnableKnown(EventSource source)
         {
-            if (source.Name is "MDA-PosePreview" or "MDA-PoseEvaluation") EnableEvents(source, EventLevel.Informational);
+            // MDA-PoseEvaluation lives in this assembly and bridges directly via PoseEvaluationMetrics so
+            // enabling InteractionDiagnostics never forces SceneAnimationSession into single-thread fallback.
+            if (source.Name == "MDA-PosePreview") EnableEvents(source, EventLevel.Informational);
         }
         protected override void OnEventWritten(EventWrittenEventArgs eventData)
         {

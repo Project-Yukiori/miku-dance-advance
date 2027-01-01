@@ -25,12 +25,23 @@ internal static class PoseEvaluationMetrics
 {
     [ThreadStatic] private static Aggregate? current;
 
+    private static bool IsActive => PoseEvaluationEventSource.Log.IsEnabled() || InteractionDiagnostics.IsBridgingPoseEvaluation;
+
+    internal static Aggregate? CaptureCurrentAggregate() => current;
+
+    internal static Aggregate? SwapCurrentAggregate(Aggregate? next)
+    {
+        var previous = current;
+        current = next;
+        return previous;
+    }
+
     internal static Scope Measure(string stage, Guid actor = default)
-        => PoseEvaluationEventSource.Log.IsEnabled() ? new(stage, actor, current) : default;
+        => IsActive ? new(stage, actor, current) : default;
 
     internal static AggregateScope AggregateBoundaries()
     {
-        if (!PoseEvaluationEventSource.Log.IsEnabled()) return default;
+        if (!IsActive) return default;
         var previous = current;
         current = new();
         return new(current, previous);
@@ -55,26 +66,40 @@ internal static class PoseEvaluationMetrics
             long ticks = Stopwatch.GetTimestamp() - startTicks;
             long bytes = GC.GetAllocatedBytesForCurrentThread() - startBytes;
             if (aggregate is { } target) target.Add(stage, actor, ticks, bytes);
-            else PoseEvaluationEventSource.Log.Phase(stage, actor == Guid.Empty ? "" : actor.ToString("D"), ticks, bytes, 1);
+            else EmitPhase(stage, actor, ticks, bytes, 1);
         }
+    }
+
+    private static void EmitPhase(string stage, Guid actor, long ticks, long bytes, int count)
+    {
+        if (PoseEvaluationEventSource.Log.IsEnabled())
+            PoseEvaluationEventSource.Log.Phase(stage, actor == Guid.Empty ? "" : actor.ToString("D"), ticks, bytes, count);
+        if (InteractionDiagnostics.IsBridgingPoseEvaluation)
+            InteractionDiagnostics.RecordBridgedPoseEvaluation(stage, actor, ticks, bytes, count);
     }
 
     internal sealed class Aggregate
     {
+        private readonly object gate = new();
         private readonly Dictionary<(string Stage, Guid Actor), (long Ticks, long Bytes, int Count)> values = [];
 
         internal void Add(string stage, Guid actor, long ticks, long bytes)
         {
             var key = (stage, actor);
-            values.TryGetValue(key, out var previous);
-            values[key] = (previous.Ticks + ticks, previous.Bytes + bytes, previous.Count + 1);
+            lock (gate)
+            {
+                values.TryGetValue(key, out var previous);
+                values[key] = (previous.Ticks + ticks, previous.Bytes + bytes, previous.Count + 1);
+            }
         }
 
         internal void Emit()
         {
-            foreach (var (key, value) in values)
-                PoseEvaluationEventSource.Log.Phase(key.Stage, key.Actor == Guid.Empty ? "" : key.Actor.ToString("D"),
-                    value.Ticks, value.Bytes, value.Count);
+            lock (gate)
+            {
+                foreach (var (key, value) in values)
+                    EmitPhase(key.Stage, key.Actor, value.Ticks, value.Bytes, value.Count);
+            }
         }
     }
 

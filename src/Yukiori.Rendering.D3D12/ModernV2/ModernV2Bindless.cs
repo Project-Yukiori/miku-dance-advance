@@ -479,6 +479,34 @@ internal sealed class ModernV2Bindless : IDisposable
             },
         });
 
+    internal GpuDescriptorHandle AllocateRawBufferUavTable(ReadOnlySpan<ID3D12Resource> resources)
+    {
+        if (resources.IsEmpty || resources.Length > UavTableSize)
+            throw new ArgumentOutOfRangeException(nameof(resources), $"UAV table expects 1..{UavTableSize} raw buffers.");
+        var ring = srvSlots[runtime.SlotIndex];
+        if (ring.NextUav + UavTableSize > ring.UavCapacity)
+            throw new InvalidOperationException("Modern V2 UAV descriptor ring capacity exceeded.");
+        int baseIndex = ring.UavStart + ring.NextUav;
+        ring.NextUav += UavTableSize;
+        for (int i = 0; i < resources.Length; i++)
+        {
+            var res = resources[i];
+            var desc = new UnorderedAccessViewDescription
+            {
+                Format = Format.R32_Typeless,
+                ViewDimension = UnorderedAccessViewDimension.Buffer,
+                Buffer = new BufferUnorderedAccessView
+                {
+                    NumElements = checked((int)(res.Description.Width / 4)),
+                    Flags = BufferUnorderedAccessViewFlags.Raw,
+                },
+            };
+            var handle = ring.Heap.GetCPUDescriptorHandleForHeapStart().Offset(baseIndex + i, srvStride);
+            device.CreateUnorderedAccessView(res, null, desc, handle);
+        }
+        return ring.Heap.GetGPUDescriptorHandleForHeapStart().Offset(baseIndex, srvStride);
+    }
+
     private GpuDescriptorHandle AllocateUav(ID3D12Resource resource, UnorderedAccessViewDescription description)
     {
         var ring = srvSlots[runtime.SlotIndex];

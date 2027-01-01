@@ -111,7 +111,10 @@ public static class SceneCsmProjection
         float splitLambda = 0.65f,
         Vector3? sceneCasterBoundsMin = null,
         Vector3? sceneCasterBoundsMax = null,
-        Matrix4x4? sceneWorld = null)
+        Matrix4x4? sceneWorld = null,
+        Vector3? sceneReceiverBoundsMin = null,
+        Vector3? sceneReceiverBoundsMax = null,
+        float worldAnchorLastCascadeMaxRadius = 0f)
     {
         ArgumentNullException.ThrowIfNull(camera);
         camera.Validate();
@@ -131,6 +134,16 @@ public static class SceneCsmProjection
                 || cMinCheck.X > cMaxCheck.X || cMinCheck.Y > cMaxCheck.Y || cMinCheck.Z > cMaxCheck.Z)
                 throw new ArgumentException("Caster bounds must be finite with min <= max.");
         }
+        if ((sceneReceiverBoundsMin is null) != (sceneReceiverBoundsMax is null))
+            throw new ArgumentException("Receiver bounds min and max must either both be specified or both be null.");
+        if (sceneReceiverBoundsMin is { } rMinCheck && sceneReceiverBoundsMax is { } rMaxCheck)
+        {
+            if (!PerCharacterShadowProjection.Finite(rMinCheck) || !PerCharacterShadowProjection.Finite(rMaxCheck)
+                || rMinCheck.X > rMaxCheck.X || rMinCheck.Y > rMaxCheck.Y || rMinCheck.Z > rMaxCheck.Z)
+                throw new ArgumentException("Receiver bounds must be finite with min <= max.");
+        }
+        if (!float.IsFinite(worldAnchorLastCascadeMaxRadius) || worldAnchorLastCascadeMaxRadius < 0f)
+            throw new ArgumentOutOfRangeException(nameof(worldAnchorLastCascadeMaxRadius), "World-anchor max radius must be finite and nonnegative.");
 
         float effectiveMaxDist = MathF.Max(maxDistance, camera.Near + 0.01f);
         float[] splits = ComputeSplitDistances(camera.Near, camera.Far, cascadeCount, effectiveMaxDist, splitLambda);
@@ -140,7 +153,10 @@ public static class SceneCsmProjection
         var lightView = PerCharacterShadowProjection.BuildOriginAnchoredLightView(lightDirection);
         var world = sceneWorld ?? Matrix4x4.Identity;
 
-        float casterMinZ = float.PositiveInfinity;
+        Vector3 casterLightMin = new(float.PositiveInfinity);
+        Vector3 casterLightMax = new(float.NegativeInfinity);
+        float casterRadius = 0f;
+        Vector3 casterCenterWorld = Vector3.Zero;
         bool hasCasters = false;
         if (sceneCasterBoundsMin is { } cMin && sceneCasterBoundsMax is { } cMax)
         {
@@ -150,11 +166,40 @@ public static class SceneCsmProjection
                     (corner & 1) == 0 ? cMin.X : cMax.X,
                     (corner & 2) == 0 ? cMin.Y : cMax.Y,
                     (corner & 4) == 0 ? cMin.Z : cMax.Z);
-                float lz = Vector3.Transform(p, lightView).Z;
-                casterMinZ = MathF.Min(casterMinZ, lz);
+                var lp = Vector3.Transform(p, lightView);
+                casterLightMin = Vector3.Min(casterLightMin, lp);
+                casterLightMax = Vector3.Max(casterLightMax, lp);
             }
+            casterCenterWorld = (cMin + cMax) * 0.5f;
+            casterRadius = Vector3.Distance(cMin, cMax) * 0.5f;
             hasCasters = true;
         }
+
+        Vector3 receiverLightMin = new(float.PositiveInfinity);
+        Vector3 receiverLightMax = new(float.NegativeInfinity);
+        float receiverRadius = 0f;
+        bool hasReceivers = false;
+        if (sceneReceiverBoundsMin is { } rMin && sceneReceiverBoundsMax is { } rMax)
+        {
+            for (int corner = 0; corner < 8; corner++)
+            {
+                var p = new Vector3(
+                    (corner & 1) == 0 ? rMin.X : rMax.X,
+                    (corner & 2) == 0 ? rMin.Y : rMax.Y,
+                    (corner & 4) == 0 ? rMin.Z : rMax.Z);
+                var lp = Vector3.Transform(p, lightView);
+                receiverLightMin = Vector3.Min(receiverLightMin, lp);
+                receiverLightMax = Vector3.Max(receiverLightMax, lp);
+            }
+            receiverRadius = Vector3.Distance(rMin, rMax) * 0.5f;
+            hasReceivers = true;
+        }
+
+        float casterMinZ = casterLightMin.Z;
+        bool useWorldAnchoredLastCascade = worldAnchorLastCascadeMaxRadius > 0f
+            && hasCasters
+            && float.IsFinite(casterRadius)
+            && casterRadius <= worldAnchorLastCascadeMaxRadius;
 
         float snapMarginScale = shadowResolution / (shadowResolution - 2f);
         float halfParity = (shadowResolution & 1) * 0.5f;
@@ -164,59 +209,107 @@ public static class SceneCsmProjection
         {
             float splitNear = splits[i];
             float splitFar = splits[i + 1];
-            float sliceLen = splitFar - splitNear;
 
             Vector3 sphereCenter;
             float sphereRadius;
-            if (camera.VerticalFovDegrees is { } fovDeg)
-            {
-                float tanHalfFov = MathF.Tan(fovDeg * MathF.PI / 360f);
-                float nearHalfH = splitNear * tanHalfFov;
-                float nearHalfW = nearHalfH * aspect;
-                float farHalfH = splitFar * tanHalfFov;
-                float farHalfW = farHalfH * aspect;
-                float rnSq = nearHalfW * nearHalfW + nearHalfH * nearHalfH;
-                float rfSq = farHalfW * farHalfW + farHalfH * farHalfH;
+            float texelWorldSize;
+            float minX, maxX, minY, maxY, minZ, maxZ;
 
-                float centerOffset = Math.Clamp(0.5f * sliceLen + (rfSq - rnSq) / (2f * sliceLen), 0f, sliceLen);
-                sphereCenter = camera.Eye + forward * (splitNear + centerOffset);
-                float dNearSq = centerOffset * centerOffset + rnSq;
-                float dFarSq = (sliceLen - centerOffset) * (sliceLen - centerOffset) + rfSq;
-                sphereRadius = MathF.Sqrt(MathF.Max(dNearSq, dFarSq));
+            if (useWorldAnchoredLastCascade && i == cascadeCount - 1)
+            {
+                // World-anchor the last cascade to the shadow-caster XY footprint and full caster+receiver Z depth.
+                // Directional rays preserve light-space XY, so every possible cast shadow lies strictly inside
+                // caster XY while remaining bit-for-bit invariant under camera orbit, pan, tilt, and zoom.
+                float rawSpanX = MathF.Max(casterLightMax.X - casterLightMin.X, 0.01f);
+                float rawSpanY = MathF.Max(casterLightMax.Y - casterLightMin.Y, 0.01f);
+                float rawHalf = MathF.Max(rawSpanX, rawSpanY) * 0.5f;
+                // >=10% XY padding places all casters inside uv in [0.045, 0.955], strictly clear of the 3% border fade.
+                float halfExtent = (rawHalf * 1.10f + 0.5f) * snapMarginScale;
+                texelWorldSize = (2f * halfExtent) / shadowResolution;
+
+                float rawCenterX = (casterLightMin.X + casterLightMax.X) * 0.5f;
+                float rawCenterY = (casterLightMin.Y + casterLightMax.Y) * 0.5f;
+                float snappedX = (MathF.Floor(rawCenterX / texelWorldSize - halfParity + 0.5f) + halfParity) * texelWorldSize;
+                float snappedY = (MathF.Floor(rawCenterY / texelWorldSize - halfParity + 0.5f) + halfParity) * texelWorldSize;
+
+                minX = snappedX - halfExtent;
+                maxX = snappedX + halfExtent;
+                minY = snappedY - halfExtent;
+                maxY = snappedY + halfExtent;
+
+                float rawMinZ = casterLightMin.Z;
+                float rawMaxZ = casterLightMax.Z;
+                if (hasReceivers)
+                {
+                    float receiverMaxZ = receiverRadius <= worldAnchorLastCascadeMaxRadius
+                        ? receiverLightMax.Z
+                        : MathF.Min(receiverLightMax.Z, casterLightMax.Z + MathF.Max(casterRadius * 4f, 200f));
+                    rawMaxZ = MathF.Max(rawMaxZ, receiverMaxZ);
+                }
+
+                float rawRangeZ = MathF.Max(rawMaxZ - rawMinZ, 1.0f);
+                // >=8% far-Z padding keeps every receiver strictly below ndc.z = 0.95 (clear of the 3% Z border fade).
+                float zPadMin = MathF.Max(rawRangeZ * 0.03f, 0.25f);
+                float zPadMax = MathF.Max(rawRangeZ * 0.08f, 0.50f);
+                minZ = rawMinZ - zPadMin;
+                maxZ = rawMaxZ + zPadMax;
+
+                sphereCenter = casterCenterWorld;
+                sphereRadius = MathF.Max(casterRadius, 0.01f);
             }
             else
             {
-                float halfH = camera.OrthographicHeight * 0.5f;
-                float halfW = halfH * aspect;
-                sphereCenter = camera.Eye + forward * (splitNear + sliceLen * 0.5f);
-                sphereRadius = MathF.Sqrt(halfW * halfW + halfH * halfH + sliceLen * sliceLen * 0.25f);
+                float sliceLen = splitFar - splitNear;
+                if (camera.VerticalFovDegrees is { } fovDeg)
+                {
+                    float tanHalfFov = MathF.Tan(fovDeg * MathF.PI / 360f);
+                    float nearHalfH = splitNear * tanHalfFov;
+                    float nearHalfW = nearHalfH * aspect;
+                    float farHalfH = splitFar * tanHalfFov;
+                    float farHalfW = farHalfH * aspect;
+                    float rnSq = nearHalfW * nearHalfW + nearHalfH * nearHalfH;
+                    float rfSq = farHalfW * farHalfW + farHalfH * farHalfH;
+
+                    float centerOffset = Math.Clamp(0.5f * sliceLen + (rfSq - rnSq) / (2f * sliceLen), 0f, sliceLen);
+                    sphereCenter = camera.Eye + forward * (splitNear + centerOffset);
+                    float dNearSq = centerOffset * centerOffset + rnSq;
+                    float dFarSq = (sliceLen - centerOffset) * (sliceLen - centerOffset) + rfSq;
+                    sphereRadius = MathF.Sqrt(MathF.Max(dNearSq, dFarSq));
+                }
+                else
+                {
+                    float halfH = camera.OrthographicHeight * 0.5f;
+                    float halfW = halfH * aspect;
+                    sphereCenter = camera.Eye + forward * (splitNear + sliceLen * 0.5f);
+                    sphereRadius = MathF.Sqrt(halfW * halfW + halfH * halfH + sliceLen * sliceLen * 0.25f);
+                }
+
+                float halfExtent = MathF.Max(sphereRadius, 0.01f) * snapMarginScale;
+                texelWorldSize = (2f * halfExtent) / shadowResolution;
+
+                Vector3 lightCenter = Vector3.Transform(sphereCenter, lightView);
+                float snappedX = (MathF.Floor(lightCenter.X / texelWorldSize - halfParity + 0.5f) + halfParity) * texelWorldSize;
+                float snappedY = (MathF.Floor(lightCenter.Y / texelWorldSize - halfParity + 0.5f) + halfParity) * texelWorldSize;
+
+                minX = snappedX - halfExtent;
+                maxX = snappedX + halfExtent;
+                minY = snappedY - halfExtent;
+                maxY = snappedY + halfExtent;
+
+                minZ = lightCenter.Z - sphereRadius;
+                maxZ = lightCenter.Z + sphereRadius;
+                if (hasCasters)
+                {
+                    minZ = MathF.Min(minZ, casterMinZ);
+                }
+                else
+                {
+                    minZ -= MathF.Max(sphereRadius * 2f, 50f);
+                }
+                float zPad = MathF.Max((maxZ - minZ) * 0.01f, 0.05f);
+                minZ -= zPad;
+                maxZ += zPad;
             }
-
-            float halfExtent = MathF.Max(sphereRadius, 0.01f) * snapMarginScale;
-            float texelWorldSize = (2f * halfExtent) / shadowResolution;
-
-            Vector3 lightCenter = Vector3.Transform(sphereCenter, lightView);
-            float snappedX = (MathF.Floor(lightCenter.X / texelWorldSize - halfParity + 0.5f) + halfParity) * texelWorldSize;
-            float snappedY = (MathF.Floor(lightCenter.Y / texelWorldSize - halfParity + 0.5f) + halfParity) * texelWorldSize;
-
-            float minX = snappedX - halfExtent;
-            float maxX = snappedX + halfExtent;
-            float minY = snappedY - halfExtent;
-            float maxY = snappedY + halfExtent;
-
-            float minZ = lightCenter.Z - sphereRadius;
-            float maxZ = lightCenter.Z + sphereRadius;
-            if (hasCasters)
-            {
-                minZ = MathF.Min(minZ, casterMinZ);
-            }
-            else
-            {
-                minZ -= MathF.Max(sphereRadius * 2f, 50f);
-            }
-            float zPad = MathF.Max((maxZ - minZ) * 0.01f, 0.05f);
-            minZ -= zPad;
-            maxZ += zPad;
 
             float rangeX = maxX - minX;
             float rangeY = maxY - minY;

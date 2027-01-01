@@ -98,6 +98,8 @@ public sealed partial class D3D12FrameRenderer
         public D3D12TemporalGiMemoryBudget.Admission? TemporalGiAdmission;
         public bool CaptureLowMemory;
         public double CaptureRetirementMilliseconds;
+        public int OitOverflowRetryAttempt;
+        public bool RetryForOitOverflow;
         public bool TemporalReset;
         public string TemporalResetReason = "None";
         public int TemporalPhase;
@@ -228,7 +230,7 @@ public sealed partial class D3D12FrameRenderer
                 && state.Frame.Materials.Any(flags => !flags.PhysicalStage)));
         state.RetainTriangleScratch = !state.EmptyScene && D3D12RayGiRenderer.UsesTriangleScratch(state.Scene, state.RayGiOptions, state.Capture);
         rayGiRenderer?.BeginFrame(state.RetainTriangleScratch);
-        pathTracingRenderer?.BeginFrame();
+        if (state.OitOverflowRetryAttempt == 0) pathTracingRenderer?.BeginFrame();
         if (state.Width is < 1 or > 4096 || state.Height is < 1 or > 4096) throw new ArgumentOutOfRangeException("width");
         state.StraightAlpha = state.Frame.Options?.AlphaOutput == FrameAlphaOutput.Straight;
         ulong v2PostReservation = EstimateV2PostMemory(runtime, state.Width, state.Height, state.DiffusionActive, state.BloomActive);
@@ -447,7 +449,8 @@ public sealed partial class D3D12FrameRenderer
     private void BeginFrameRecording(FrameExecutionState state)
     {
         TemporalUpscalingStatistics = null;
-        LastSceneDrawCalls = LastPassDrawCalls = LastReadbackCount = LastSubmissionCount = 0;
+        LastSceneDrawCalls = LastPassDrawCalls = 0;
+        if (state.OitOverflowRetryAttempt == 0) LastReadbackCount = LastSubmissionCount = 0;
         EditorOverlayDrawCalls = 0;
         LastPasses = [];
         state.RecordAllocatedStart = GC.GetAllocatedBytesForCurrentThread();
@@ -601,7 +604,10 @@ public sealed partial class D3D12FrameRenderer
             var ptHdr = runtime.Transients.Track(new D3D12GpuTarget("$pt-hdr", ptHdrRes, ptRtv, state.Width, state.Height, Format.R16G16B16A16_Float, false));
             targetRecorder.Add(ptHdr);
 
-            (pathTracingRenderer ??= new(runtime, cache)).Record(state.Context, state.Frame, ptHdr, state.DefaultDepth, state.Vb, state.Ib, state.Capture, state.PreparedSky, skyEnvironmentPass);
+            if (state.OitOverflowRetryAttempt > 0)
+                pathTracingRenderer!.RecordPendingResolve(state.Context, ptHdr, state.DefaultDepth, state.StraightAlpha);
+            else
+                (pathTracingRenderer ??= new(runtime, cache)).Record(state.Context, state.Frame, ptHdr, state.DefaultDepth, state.Vb, state.Ib, state.Capture, state.PreparedSky, skyEnvironmentPass);
             Recorded(state, "path-tracing", ptHdr, state.DefaultDepth);
 
             var ptOptions = state.Frame.Options?.PathTracing ?? PathTracingOptions.Default;
@@ -1128,6 +1134,21 @@ public sealed partial class D3D12FrameRenderer
         state.Context.Diagnostics?.EndRecording();
         long recordAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - state.RecordAllocatedStart;
         var submitTimer = System.Diagnostics.Stopwatch.StartNew(); var completion = runtime.Submit(); LastSubmissionCount++; state.SubmitMilliseconds = submitTimer.Elapsed.TotalMilliseconds;
+        var v2 = TryGetModernV2Renderer();
+        bool checkOit = v2?.NeedsOitCheck(state.Capture) == true;
+        if (state.Capture || checkOit)
+            runtime.Wait(completion);
+        if (checkOit && v2!.ConsumeOitOverflow())
+        {
+            // Submit cleared the runtime abort callbacks. Discard only unpublished histories.
+            rayGiRenderer?.AbortFrame();
+            v2.AbortFrame();
+            if (state.NativeTaa) nativeTaaPass?.AbortPending();
+            if (state.Temporal) temporalHistory.Invalidate("OitOverflow");
+            if (state.PathTracing) pathTracingRenderer!.RetainSubmittedSample();
+            state.RetryForOitOverflow = true;
+            return default!;
+        }
         lastSubmittedSurfaceStyles = state.SurfaceStyles;
         lastSubmittedModernV2PluginStyles = !state.PathTracing ? ModernV2PluginStyles : null;
         if (D3D12RayGiRenderer.IsTemporalEnabled(state.RayGiOptions)) rayGiRenderer?.CommitFrame();
@@ -1160,7 +1181,7 @@ public sealed partial class D3D12FrameRenderer
         }
         if (state.Capture)
         {
-            runtime.Wait(completion); var pixels = state.Destination ?? (rgba = new byte[checked(state.DisplayWidth * state.DisplayHeight * 4)]); var data = readback!.Map<byte>(0, checked((int)bytes));
+            var pixels = state.Destination ?? (rgba = new byte[checked(state.DisplayWidth * state.DisplayHeight * 4)]); var data = readback!.Map<byte>(0, checked((int)bytes));
             try { for (int y = 0; y < state.DisplayHeight; y++) data.Slice(y * footprints[0].Footprint.RowPitch, state.DisplayWidth * 4).CopyTo(pixels.Span.Slice(y * state.DisplayWidth * 4, state.DisplayWidth * 4)); }
             finally { readback.Unmap(0); }
             rayGiRenderer?.CompleteDiagnosticCapture();

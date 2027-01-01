@@ -652,24 +652,7 @@ internal sealed class D3D12PathTracingRenderer(D3D12GpuRuntime runtime, D3D12Gpu
 
         TransitionBuffer(cmds, buffers.GuidePosDepth, ref buffers.GuidePosDepthState, ResourceStates.PixelShaderResource);
 
-        // Fullscreen resolve to the frame's output RTV + primary DSV (enables ToonHybrid authored outlines).
-        var resolvePipe = GetResolvePipeline(output.Format, depth.Format);
-        cmds.UnsetRenderTargets();
-        context.Transition(output, ResourceStates.RenderTarget);
-        context.Transition(depth, ResourceStates.DepthWrite);
-        cmds.OMSetRenderTargets(output.Handle, depth.Handle);
-        cmds.RSSetViewport(0, 0, width, height, 0, 1);
-        cmds.RSSetScissorRect(new RawRect(0, 0, width, height));
-        cmds.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-        cmds.SetGraphicsRootSignature(resolvePipe.Root);
-        cmds.SetPipelineState(resolvePipe.State);
-        cmds.SetGraphicsRootConstantBufferView(0, context.UploadConstants(new ResolveConstantsGpu(
-            new((uint)width, (uint)height, (uint)options.ShadingMode, straightAlpha ? 1u : 0u))));
-        cmds.SetGraphicsRootShaderResourceView(1, resolvedRadiance.GPUVirtualAddress);
-        cmds.SetGraphicsRootShaderResourceView(2, buffers.GuidePosDepth.GPUVirtualAddress);
-        cmds.DrawInstanced(3, 1, 0, 0);
-        output.Initialized = true;
-        depth.Initialized = true;
+        RecordResolve(context, output, depth, buffers, resolvedRadiance, options.ShadingMode, straightAlpha);
 
         pendingKey = decision.NextCommittedKey;
         pendingSkyHash = currentSkyHash;
@@ -695,6 +678,45 @@ internal sealed class D3D12PathTracingRenderer(D3D12GpuRuntime runtime, D3D12Gpu
             Width: width,
             Height: height,
             DispatchCount: dispatches);
+    }
+
+    // The path tracer accumulates in place. A submitted sample cannot be rolled back
+    // like an unsubmitted command list. Only replay its resolve and the styled overlay.
+    internal void RetainSubmittedSample() => pendingStateRestore = null;
+
+    internal void RecordPendingResolve(D3D12RecordingContext context, D3D12GpuTarget output, D3D12GpuTarget depth, bool straightAlpha)
+    {
+        var buffers = pendingHistoryBuffers ?? historyBuffers!;
+        context.Own((pendingHistoryOwner ?? historyOwner!).Lease());
+        var stats = pendingStatistics!;
+        var radiance = stats.Denoiser is RayGiDenoiser.Spatial or RayGiDenoiser.TemporalSpatial
+            ? buffers.Denoised : buffers.Accumulation;
+        RecordResolve(context, output, depth, buffers, radiance, stats.ShadingMode, straightAlpha);
+    }
+
+    private void RecordResolve(D3D12RecordingContext context, D3D12GpuTarget output, D3D12GpuTarget depth,
+        PersistentHistoryBuffers buffers, ID3D12Resource resolvedRadiance, PathTracingShadingMode shadingMode, bool straightAlpha)
+    {
+        var cmds = context.Commands;
+        int width = output.Width, height = output.Height;
+        // Fullscreen resolve to the frame's output RTV + primary DSV (enables ToonHybrid authored outlines).
+        var resolvePipe = GetResolvePipeline(output.Format, depth.Format);
+        cmds.UnsetRenderTargets();
+        context.Transition(output, ResourceStates.RenderTarget);
+        context.Transition(depth, ResourceStates.DepthWrite);
+        cmds.OMSetRenderTargets(output.Handle, depth.Handle);
+        cmds.RSSetViewport(0, 0, width, height, 0, 1);
+        cmds.RSSetScissorRect(new RawRect(0, 0, width, height));
+        cmds.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+        cmds.SetGraphicsRootSignature(resolvePipe.Root);
+        cmds.SetPipelineState(resolvePipe.State);
+        cmds.SetGraphicsRootConstantBufferView(0, context.UploadConstants(new ResolveConstantsGpu(
+            new((uint)width, (uint)height, (uint)shadingMode, straightAlpha ? 1u : 0u))));
+        cmds.SetGraphicsRootShaderResourceView(1, resolvedRadiance.GPUVirtualAddress);
+        cmds.SetGraphicsRootShaderResourceView(2, buffers.GuidePosDepth.GPUVirtualAddress);
+        cmds.DrawInstanced(3, 1, 0, 0);
+        output.Initialized = true;
+        depth.Initialized = true;
     }
 
     internal static Color4 ResolveEmptyBackground(Vector4 background, PathTracingShadingMode shadingMode, bool straightAlpha)

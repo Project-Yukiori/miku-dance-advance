@@ -226,6 +226,7 @@ struct MdaV2ReflectionLight
     float3 Direction;
     float3 Color;
     float RoomWeight;
+    float PrimaryShadowVis;
     bool SkyCharacter;
 };
 
@@ -257,7 +258,7 @@ float3 MdaV2SampleSpecularIbl(float3 reflectDir, float roughness, bool isCharact
 
     float keyAlign = saturate(dot(reflectDir, source.Direction));
     float glossExp = lerp(48.0, 3.0, saturate(roughness));
-    float keyLobe = pow(keyAlign, glossExp) * lerp(1.6, 0.25, saturate(roughness));
+    float keyLobe = pow(keyAlign, glossExp) * lerp(1.6, 0.25, saturate(roughness)) * saturate(source.PrimaryShadowVis);
     float studioStrength = saturate(max(LuminanceRec709(source.Color) * 1.8, intensity)) * lerp(1.0, 0.35, source.RoomWeight);
     return max(studioBase * studioStrength + source.Color * keyLobe, 0.0);
 }

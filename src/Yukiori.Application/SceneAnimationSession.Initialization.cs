@@ -8,6 +8,7 @@
 // (third_party/saba/src/Saba/Model/MMD/VMDAnimation.cpp) and three.js r170 MMDPhysics.warmup/MMDAnimationHelper.
 // This host policy holds the exact target pose; it does not reproduce saba's blended transition or replay motion.
 using System.Runtime.ExceptionServices;
+using Yukiori.Animation;
 using Yukiori.Core;
 using Yukiori.Formats;
 using Yukiori.Physics;
@@ -50,8 +51,10 @@ public sealed partial class SceneAnimationSession
                 using var graphMeasure = PoseEvaluationMetrics.Measure("initialization.graph-plan");
                 graph = PrepareSharedBoundaryGraph(next, CurrentFrame);
             }
-            var independentOrder = !shared && outsideBindings.Length != 0
-                ? ValidateOutsideParents(outsideBindings, next) : null;
+            var independentTopology = !shared && outsideBindings.Length != 0
+                ? GetSharedBoundaryTopology(next, outsideBindings) : null;
+            int independentDegree = independentTopology is not null && entries.All(entry => entry.Controller?.SoftBodiesEnabled != true)
+                ? IndependentDegree(next, cancellationToken) : 1;
             if (!shared && outsideBindings.Length == 0 && entries.All(entry => entry.Controller?.SoftBodiesEnabled != true))
             {
                 // These graphs cannot exchange solver state or change fixed-pose animation inputs.
@@ -60,12 +63,7 @@ public sealed partial class SceneAnimationSession
                 {
                     int degree = Math.Min(workIndices.Count, Math.Clamp(Environment.ProcessorCount, 1, 16));
                     var localFrames = new OriginalFrameScene?[workIndices.Count];
-                    var errors = new ExceptionDispatchInfo?[workIndices.Count];
-                    Parallel.For(0, workIndices.Count, new ParallelOptions
-                    {
-                        MaxDegreeOfParallelism = degree,
-                        TaskScheduler = TaskScheduler.Default,
-                    }, w =>
+                    RunBoundaryWorkers(workIndices.Count, degree, w =>
                     {
                         int index = workIndices[w];
                         var entry = next[index];
@@ -79,20 +77,13 @@ public sealed partial class SceneAnimationSession
                         }
                         catch (Exception error) when (error is not OperationCanceledException)
                         {
-                            errors[w] = ExceptionDispatchInfo.Capture(
-                                new SceneActorAnimationException(entry.Object.Id, "pose initialization", error));
+                            throw new SceneActorAnimationException(entry.Object.Id, "pose initialization", error);
                         }
-                        catch (Exception error)
-                        {
-                            errors[w] = ExceptionDispatchInfo.Capture(error);
-                        }
-                    });
-                    for (int w = 0; w < workIndices.Count; w++)
+                    }, w =>
                     {
-                        errors[w]?.Throw();
                         int index = workIndices[w];
                         next[index] = next[index] with { LocalFrame = localFrames[w]! };
-                    }
+                    });
                 }
                 else for (int index = 0; index < next.Length; index++)
                 {
@@ -120,14 +111,15 @@ public sealed partial class SceneAnimationSession
                         deferRigidSkinning: deferSharedRigidSkinning && step + 1 < substeps, boundaryGraph: graph);
                     continue;
                 }
-                foreach (int index in independentOrder ?? ValidateOutsideParents(outsideBindings, next))
+                var topology = independentTopology ?? GetSharedBoundaryTopology(next, outsideBindings);
+                RunAttachedJobs(topology, independentDegree, index =>
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var entry = next[index];
-                    if (entry.Controller is not { } controller || entry.Motion is not { } motion) continue;
+                    if (entry.Controller is not { } controller || entry.Motion is not { } motion) return;
                     try
                     {
-                        if (outsideBindings.Any(binding => binding.ObjectId == entry.Object.Id))
+                        if (topology.BindingsByIndex[index].Length != 0)
                             controller.SetOutsideParents(EffectiveOutsideParents(entry.Object.Id, next, outsideBindings));
                         double local = Math.Min(CurrentFrame, controller.DurationFrames);
                         var pose = controller.PhysicsEnabled
@@ -138,7 +130,7 @@ public sealed partial class SceneAnimationSession
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
                     { throw new SceneActorAnimationException(entry.Object.Id, "pose initialization", error); }
-                }
+                });
             }
             OriginalFrameScene composed;
             using (PoseEvaluationMetrics.Measure("initialization.compose"))

@@ -106,6 +106,15 @@ float MdaV2SampleShadowVogel16(
     return sum * (1.0 / 16.0);
 }
 
+// Fade across the outer 3% of the actual light projection.
+float MdaV2ShadowBorderWeight(float2 uv, float depth)
+{
+    float fadeX = min(smoothstep(0.002, 0.032, uv.x), smoothstep(0.002, 0.032, 1.0 - uv.x));
+    float fadeY = min(smoothstep(0.002, 0.032, uv.y), smoothstep(0.002, 0.032, 1.0 - uv.y));
+    float fadeZ = smoothstep(0.0, 0.03, 1.0 - depth);
+    return saturate(min(fadeX, fadeY) * fadeZ);
+}
+
 // Internal PCSM evaluation returning raw filtered visibility, bounds status, and smooth 3% border fade weight.
 float MdaV2SamplePcsmRaw(
     float3 worldPos,
@@ -138,11 +147,7 @@ float MdaV2SamplePcsmRaw(
         return 1.0;
 
     inBounds = true;
-    // Smooth 3% border fadeout prevents any visible PCSM frustum seam on ground planes.
-    float fadeX = min(smoothstep(0.002, 0.032, uv.x), smoothstep(0.002, 0.032, 1.0 - uv.x));
-    float fadeY = min(smoothstep(0.002, 0.032, uv.y), smoothstep(0.002, 0.032, 1.0 - uv.y));
-    float fadeZ = smoothstep(0.0, 0.03, 1.0 - ndc.z);
-    edgeWeight = saturate(min(fadeX, fadeY) * fadeZ);
+    edgeWeight = MdaV2ShadowBorderWeight(uv, ndc.z);
 
     float2 rpdbGrad = MdaV2ComputeReceiverPlaneDepthGradient(ndc, worldDx, worldDy, g_PcsmLightViewProj);
     return MdaV2SampleShadowVogel16(
@@ -203,10 +208,16 @@ float MdaV2SampleCsmCascade(
 
     inBounds = true;
     float2 rpdbGrad = MdaV2ComputeReceiverPlaneDepthGradient(ndc, worldDx, worldDy, lightVp);
-    return MdaV2SampleShadowVogel16(
+    float visibility = MdaV2SampleShadowVogel16(
         texIdx, uv, ndc.z,
         float2(invRes, invRes), texelWorld, depthRange,
         rpdbGrad, g_ShadowTuning.y, screenPixel);
+
+    // The last split bounds the camera slice used to fit this map. Its light-space
+    // footprint can still cover receivers beyond that rotating plane.
+    if (cascadeIdx + 1 == (int)round(g_CsmSplitDepths.w))
+        return lerp(1.0, visibility, MdaV2ShadowBorderWeight(uv, ndc.z));
+    return visibility;
 }
 
 float MdaV2SampleSceneCsm(float3 worldPos, float3 worldNormal, float3 lightDir, float2 screenPixel, float3 worldDx, float3 worldDy)
@@ -224,25 +235,24 @@ float MdaV2SampleSceneCsm(float3 worldPos, float3 worldNormal, float3 lightDir, 
         selected = 1;
     if (cascadeCount >= 3 && viewDepth > g_CsmSplitDepths.y)
         selected = 2;
-    if (viewDepth > g_CsmSplitDepths.z)
-        return 1.0;
 
     bool in0 = false;
     float vis0 = MdaV2SampleCsmCascade(selected, worldPos, worldNormal, lightDir, screenPixel, worldDx, worldDy, in0);
     if (!in0)
     {
-        if (selected + 1 < cascadeCount)
+        for (int fb = selected + 1; fb < cascadeCount; fb++)
         {
             bool inFallback = false;
-            float visFallback = MdaV2SampleCsmCascade(selected + 1, worldPos, worldNormal, lightDir, screenPixel, worldDx, worldDy, inFallback);
-            return inFallback ? visFallback : 1.0;
+            float visFallback = MdaV2SampleCsmCascade(fb, worldPos, worldNormal, lightDir, screenPixel, worldDx, worldDy, inFallback);
+            if (inFallback)
+                return visFallback;
         }
         return 1.0;
     }
 
     // Smooth cascade transition band prevents visible seam lines on stages.
     float splitFar = (selected == 0) ? g_CsmSplitDepths.x : ((selected == 1) ? g_CsmSplitDepths.y : g_CsmSplitDepths.z);
-    float fadeBand = max(splitFar * 0.10, 0.5);
+    float fadeBand = max(splitFar * 0.15, 1.0);
     if (selected + 1 < cascadeCount && viewDepth > splitFar - fadeBand)
     {
         bool in1 = false;
@@ -313,8 +323,18 @@ float MdaV2SampleFaceStageShadow(DrawConstantsData mat, float3 worldPos, float3 
     float3 headFwd = SafeNormalize(mat.FaceBasisForward.xyz, float3(0.0, 0.0, -1.0));
     float3 safeLight = SafeNormalize(lightDir, float3(0.0, 1.0, 0.0));
     float3 probePos = mat.FaceCenterWorld.xyz + headFwd * 1.45 + safeLight * 1.60;
-    // Constant screen coord keeps IGN rotation uniform across the spatially constant head probe (zero face/eye grain).
-    float csmVis = MdaV2SampleSceneCsm(probePos, safeLight, safeLight, float2(0.0, 0.0), float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0));
+    // Prefer the last (world-anchored on bounded stages) cascade so head/face stage shadows stay
+    // camera-invariant instead of switching cascades as the camera dollies in or out.
+    float csmVis = 1.0;
+    if (g_CsmTexelSizes.w >= 0.5)
+    {
+        int cascadeCount = (int)round(g_CsmSplitDepths.w);
+        bool inLast = false;
+        if (cascadeCount > 0)
+            csmVis = MdaV2SampleCsmCascade(cascadeCount - 1, probePos, safeLight, safeLight, float2(0.0, 0.0), float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0), inLast);
+        if (!inLast)
+            csmVis = MdaV2SampleSceneCsm(probePos, safeLight, safeLight, float2(0.0, 0.0), float3(0.0, 0.0, 0.0), float3(0.0, 0.0, 0.0));
+    }
     return isEye ? lerp(0.35, 1.0, csmVis) : lerp(0.26, 1.0, csmVis);
 }
 

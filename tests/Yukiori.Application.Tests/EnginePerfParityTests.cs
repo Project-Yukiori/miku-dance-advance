@@ -413,6 +413,168 @@ public sealed class EnginePerfParityTests
         Assert.True(parallelSession.IsFaulted);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MixedActorGraphPreservesSerialSnapshotsAndFirstFault(bool realtime)
+    {
+        var model = CreateStandardPhysicsAndMorphModel();
+        var layout = new SceneCompositionEditor();
+        var rest = SharedPhysicsFixture.Rest(model);
+        var ids = Enumerable.Range(0, 15)
+            .Select(i => layout.Add($"actor{i}", $"actor{i}.pmx", ModelRole.Character, rest).Id).ToArray();
+        var motions = ids.Select((id, i) => new SceneActorMotion(id, model, CreateActorMotion(120, i + 1))).ToArray();
+        SceneOutsideParentBinding[] bindings =
+        [
+            new(ids[0], 0, ids[2], 0, Matrix4x4.Identity),
+            new(ids[2], 0, ids[3], 0, Matrix4x4.Identity),
+            new(ids[4], 0, ids[3], 0, Matrix4x4.Identity),
+        ];
+        var backends = new Dictionary<Guid, ConcurrentIndependentBackend>();
+        using var actual = new SceneAnimationSession(layout.Objects, motions,
+            actor => backends[actor.Id] = new ConcurrentIndependentBackend(true),
+            cancellationToken: CancellationToken.None, outsideParents: bindings) { ContinueAfterMotionEnd = realtime };
+        using var oracle = new SceneAnimationSession(layout.Objects, motions, _ => new ConcurrentIndependentBackend(false),
+            cancellationToken: TestToken, outsideParents: bindings) { ContinueAfterMotionEnd = realtime };
+
+        foreach (int frame in new[] { 3, 15, 3 })
+        {
+            AssertSceneBitEqual(oracle.Seek(frame, TestToken), actual.Seek(frame, CancellationToken.None));
+            foreach (double dt in new[] { 1d / 60, 1d / 30, 1d / 15 })
+            {
+                AssertSceneBitEqual(oracle.Advance(dt, TestToken), actual.Advance(dt, CancellationToken.None));
+                AssertActorsEqual(oracle.Actors, actual.Actors);
+                foreach (var id in ids)
+                    AssertBoneMatricesBitEqual(oracle.GetBoneWorldMatrices(id), actual.GetBoneWorldMatrices(id));
+            }
+        }
+
+        var snapshot = actual.Frame;
+        var clock = actual.CurrentFrame;
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.Throws<OperationCanceledException>(() => actual.Advance(1d / 30, cancelled.Token));
+        Assert.Same(snapshot, actual.Frame);
+        // Slot 1 can fail in the first layer, but DFS reaches the grandchild at slot 0 first.
+        backends[ids[0]].FailOnStep = backends[ids[1]].FailOnStep = true;
+        var error = Assert.Throws<SceneActorAnimationException>(() => actual.Advance(1d / 30, CancellationToken.None));
+        Assert.Equal(ids[0], error.ObjectId);
+        Assert.True(actual.IsFaulted);
+        Assert.Equal(clock, actual.CurrentFrame);
+        Assert.Same(snapshot, actual.Frame);
+        backends[ids[0]].FailOnStep = backends[ids[1]].FailOnStep = false;
+        AssertSceneBitEqual(oracle.Seek(3, TestToken), actual.Seek(3, CancellationToken.None));
+    }
+
+    [Fact]
+    public void MixedActorGraphStabilizationPreservesSerialSnapshotsAndFirstFault()
+    {
+        var model = CreateStandardPhysicsAndMorphModel();
+        var layout = new SceneCompositionEditor();
+        var rest = SharedPhysicsFixture.Rest(model);
+        var ids = Enumerable.Range(0, 8)
+            .Select(i => layout.Add($"stab{i}", $"stab{i}.pmx", ModelRole.Character, rest).Id).ToArray();
+        var motions = ids.Select((id, i) => new SceneActorMotion(id, model, CreateActorMotion(60, i + 1))).ToArray();
+        SceneOutsideParentBinding[] bindings =
+        [
+            new(ids[0], 0, ids[2], 0, Matrix4x4.Identity),
+            new(ids[2], 0, ids[3], 0, Matrix4x4.Identity),
+            new(ids[4], 0, ids[3], 0, Matrix4x4.Identity),
+        ];
+        var backends = new Dictionary<Guid, ConcurrentIndependentBackend>();
+        using var actual = new SceneAnimationSession(layout.Objects, motions,
+            actor => backends[actor.Id] = new ConcurrentIndependentBackend(true),
+            cancellationToken: CancellationToken.None, outsideParents: bindings);
+        using var oracle = new SceneAnimationSession(layout.Objects, motions,
+            _ => new ConcurrentIndependentBackend(false),
+            cancellationToken: TestToken, outsideParents: bindings);
+
+        AssertSceneBitEqual(
+            oracle.StabilizePhysicsAtCurrentFrame(6, TestToken),
+            actual.StabilizePhysicsAtCurrentFrame(6, CancellationToken.None));
+        AssertActorsEqual(oracle.Actors, actual.Actors);
+        foreach (var id in ids)
+            AssertBoneMatricesBitEqual(oracle.GetBoneWorldMatrices(id), actual.GetBoneWorldMatrices(id));
+
+        var snapshot = actual.Frame;
+        backends[ids[0]].FailOnStep = backends[ids[1]].FailOnStep = true;
+        var error = Assert.Throws<SceneActorAnimationException>(() => actual.StabilizePhysicsAtCurrentFrame(2, CancellationToken.None));
+        Assert.Equal(ids[0], error.ObjectId);
+        Assert.Equal("pose initialization", error.Operation);
+        Assert.True(actual.IsFaulted);
+        Assert.Same(snapshot, actual.Frame);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SubstantialNonPhysicsMultiActorEvaluationMatchesSerialBitwise(bool deferSkinning)
+    {
+        var model = CreateSubstantialNonPhysicsModel(boneCount: 36);
+        var layout = new SceneCompositionEditor();
+        var rest = SharedPhysicsFixture.Rest(model);
+        var ids = Enumerable.Range(0, 6)
+            .Select(i => layout.Add($"rig{i}", $"rig{i}.pmx", ModelRole.Character, rest).Id).ToArray();
+        var motions = ids.Select((id, i) => new SceneActorMotion(
+            id, model, CreateActorMotion(60, i + 1), PhysicsEnabled: false)).ToArray();
+
+        using var actual = new SceneAnimationSession(layout.Objects, motions,
+            _ => throw new InvalidOperationException("Unexpected physics backend"),
+            cancellationToken: CancellationToken.None) { DeferVertexSkinningToRenderer = deferSkinning };
+        using var oracle = new SceneAnimationSession(layout.Objects, motions,
+            _ => throw new InvalidOperationException("Unexpected physics backend"),
+            cancellationToken: TestToken) { DeferVertexSkinningToRenderer = deferSkinning };
+
+        foreach (int frame in new[] { 0, 12, 24 })
+        {
+            AssertSceneBitEqual(oracle.Seek(frame, TestToken), actual.Seek(frame, CancellationToken.None));
+            for (int step = 0; step < 3; step++)
+            {
+                AssertSceneBitEqual(oracle.Advance(1.0 / 30, TestToken), actual.Advance(1.0 / 30, CancellationToken.None));
+                AssertActorsEqual(oracle.Actors, actual.Actors);
+                foreach (var id in ids)
+                    AssertBoneMatricesBitEqual(oracle.GetBoneWorldMatrices(id), actual.GetBoneWorldMatrices(id));
+            }
+        }
+    }
+
+    private static PmxModel CreateSubstantialNonPhysicsModel(int boneCount)
+    {
+        var baseModel = CreateStandardPhysicsAndMorphModel();
+        var bones = baseModel.Bones.ToList();
+        for (int b = bones.Count; b < boneCount; b++)
+        {
+            bones.Add(new PmxBone
+            {
+                Name = $"extra_{b}",
+                EnglishName = "",
+                Position = new(0, b * 0.1f, 0),
+                ParentIndex = b - 1,
+                DeformDepth = 0,
+                Flags = PmxBoneFlags.AllowRotate | PmxBoneFlags.AllowTranslate,
+                IkLinks = Array.Empty<PmxIkLink>(),
+            });
+        }
+        return new PmxModel
+        {
+            Header = baseModel.Header,
+            Name = baseModel.Name,
+            EnglishName = baseModel.EnglishName,
+            Comment = baseModel.Comment,
+            EnglishComment = baseModel.EnglishComment,
+            Vertices = baseModel.Vertices,
+            Faces = baseModel.Faces,
+            Textures = baseModel.Textures,
+            Materials = baseModel.Materials,
+            Bones = bones.ToArray(),
+            Morphs = baseModel.Morphs,
+            DisplayFrames = baseModel.DisplayFrames,
+            RigidBodies = Array.Empty<PmxRigidBody>(),
+            Joints = baseModel.Joints,
+            SoftBodies = baseModel.SoftBodies,
+        };
+    }
+
     [Fact]
     public void IndependentParallelFallsBackWhenPoseEvaluationMetricsAreActive()
     {

@@ -95,8 +95,9 @@ internal sealed partial class ModernV2GeometryPasses(ModernV2ShaderLibrary shade
         commands.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
         BindShadowVertexAndIndexBuffers(commands, scene, vertexBuffer, indexBuffer, prepared.VertexExtrasBuffer);
 
-        var psoSingle = GetShadowPso(doubleSided: false, frontCounterClockwise, applyDepthBias, reverseZ, hasExtras);
-        var psoDouble = GetShadowPso(doubleSided: true, frontCounterClockwise, applyDepthBias, reverseZ, hasExtras);
+        bool depthClip = projectionMode >= 4u;
+        var psoSingle = GetShadowPso(doubleSided: false, frontCounterClockwise, applyDepthBias, reverseZ, hasExtras, depthClip);
+        var psoDouble = GetShadowPso(doubleSided: true, frontCounterClockwise, applyDepthBias, reverseZ, hasExtras, depthClip);
         ID3D12PipelineState? activePso = null;
         int draws = 0;
 
@@ -864,9 +865,9 @@ internal sealed partial class ModernV2GeometryPasses(ModernV2ShaderLibrary shade
         };
     }
 
-    private ID3D12PipelineState GetShadowPso(bool doubleSided, bool fcc, bool applyBias, bool reverseZ = false, bool hasExtras = false)
+    private ID3D12PipelineState GetShadowPso(bool doubleSided, bool fcc, bool applyBias, bool reverseZ = false, bool hasExtras = false, bool depthClip = true)
     {
-        string key = $"v2:shadow:ds={doubleSided}:fcc={fcc}:bias={applyBias}:rz={reverseZ}:ext={hasExtras}";
+        string key = $"v2:shadow:ds={doubleSided}:fcc={fcc}:bias={applyBias}:rz={reverseZ}:ext={hasExtras}:dc={depthClip}";
         return shaders.GetOrCreateGraphicsPso(key, () =>
         {
             var (vs, ps) = GetShadowShaders(hasExtras);
@@ -875,6 +876,7 @@ internal sealed partial class ModernV2GeometryPasses(ModernV2ShaderLibrary shade
             raster.FrontCounterClockwise = fcc;
             raster.DepthBias = applyBias ? 8 : 0;
             raster.SlopeScaledDepthBias = applyBias ? 0.38f : 0f;
+            raster.DepthClipEnable = depthClip;
             var ds = DepthStencilDescription.Default;
             if (reverseZ)
                 ds.DepthFunc = ComparisonFunction.GreaterEqual;
@@ -1332,6 +1334,7 @@ internal sealed partial class ModernV2GeometryPasses(ModernV2ShaderLibrary shade
     {
         if (disposed) return;
         disposed = true;
+        DisposeOitResources();
         for (int i = 0; i < translucentSlotIbs.Length; i++)
         {
             translucentSlotIbs[i]?.Dispose();

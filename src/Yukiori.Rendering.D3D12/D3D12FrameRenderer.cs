@@ -140,41 +140,56 @@ public sealed partial class D3D12FrameRenderer : IDisposable
         if (rendering) throw new InvalidOperationException("Reentrant/concurrent rendering is unsupported.");
         options ??= D3D12FrameRenderOptions.Default;
 
-        var state = new FrameExecutionState
+        const int maxOitOverflowRetries = 8;
+        for (int retryAttempt = 0; ; retryAttempt++)
         {
-            Frame = frame,
-            Width = width,
-            Height = height,
-            Capture = capture,
-            AppendPresent = appendPresent,
-            Destination = destination,
-            RayGiOptions = options.RayGiOptions,
-            Upscaling = options.SpatialUpscaling ?? D3D12SpatialUpscalingOptions.Off,
-            TemporalUpscaling = options.TemporalUpscaling,
-            SurfaceStyles = options.SurfaceStyles,
-            Diffusion = options.Diffusion,
-            CaptureMemory = options.CaptureMemory ?? D3D12CaptureMemoryOptions.Default,
-            Sharpening = options.Sharpening,
-            DepthRim = options.DepthRim,
-            Bloom = options.Bloom,
-            ToneCurve = options.ToneCurve,
-            PostProcess = options.PostProcess,
-            SkyEnvironment = options.SkyEnvironment,
-        };
+            var state = new FrameExecutionState
+            {
+                Frame = frame,
+                Width = width,
+                Height = height,
+                Capture = capture,
+                AppendPresent = appendPresent,
+                Destination = destination,
+                RayGiOptions = options.RayGiOptions,
+                Upscaling = options.SpatialUpscaling ?? D3D12SpatialUpscalingOptions.Off,
+                TemporalUpscaling = options.TemporalUpscaling,
+                SurfaceStyles = options.SurfaceStyles,
+                Diffusion = options.Diffusion,
+                CaptureMemory = options.CaptureMemory ?? D3D12CaptureMemoryOptions.Default,
+                Sharpening = options.Sharpening,
+                DepthRim = options.DepthRim,
+                Bloom = options.Bloom,
+                ToneCurve = options.ToneCurve,
+                PostProcess = options.PostProcess,
+                SkyEnvironment = options.SkyEnvironment,
+                OitOverflowRetryAttempt = retryAttempt,
+            };
 
-        ValidateAndResolveRequest(state);
-        PrepareMemoryAndTemporalState(state);
-        BeginFrameRecording(state);
-        try
-        {
-            AllocateFrameResourcesAndBindInputs(state);
-            RecordSceneAndSamplingPasses(state);
-            RecordPostProcessAndOverlayPasses(state);
-            return SubmitAndFinalizeFrame(state);
-        }
-        finally
-        {
-            CleanupAfterFrame(state);
+            try
+            {
+                ValidateAndResolveRequest(state);
+                PrepareMemoryAndTemporalState(state);
+                BeginFrameRecording(state);
+                AllocateFrameResourcesAndBindInputs(state);
+                RecordSceneAndSamplingPasses(state);
+                RecordPostProcessAndOverlayPasses(state);
+                var result = SubmitAndFinalizeFrame(state);
+                if (!state.RetryForOitOverflow)
+                    return result;
+                if (retryAttempt >= maxOitOverflowRetries)
+                    throw new InvalidOperationException("OIT capacity exhausted. The incomplete frame was discarded.");
+            }
+            catch
+            {
+                if (state.PathTracing && (retryAttempt > 0 || state.RetryForOitOverflow))
+                    pathTracingRenderer?.InvalidateHistory("OitOverflow");
+                throw;
+            }
+            finally
+            {
+                if (rendering) CleanupAfterFrame(state);
+            }
         }
     }
 

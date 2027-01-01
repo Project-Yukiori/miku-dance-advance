@@ -73,24 +73,50 @@ float4 PSContactShadow(FullscreenVSOut input
     float3 worldPos = ReconstructWorldPosition(centerUv, centerDepth);
     float3 worldN = SafeNormalize(LoadContactAttribute(g_Post.TexIndices0.y, coord, sampleIndex).xyz, float3(0.0, 1.0, 0.0));
     float3 lightDir = SafeNormalize(g_PrimaryLightDirAndStrength.xyz, float3(0.0, 1.0, 0.0));
+    float3 viewDir = ComputeViewDirection(worldPos);
 
-    // Back-facing pixels are already in terminator/shadow; fade smoothly near the terminator.
+    // Back-facing pixels are already in terminator/shadow; fade smoothly near the terminator and grazing silhouettes.
     float ndotl = dot(worldN, lightDir);
     if (ndotl < -0.04)
         return 1.0;
     float lightFacingFade = smoothstep(-0.04, 0.16, ndotl);
 
-    float linearDepth = max(LinearizeDepthFromWorldPos(worldPos), 0.1);
-    float distScale = clamp(linearDepth / 22.0, 0.45, 2.2);
-    float rayLen = max(g_Post.Params0.y, 0.02) * distScale;
-    float thickness = max(g_Post.Params0.z, 0.04) * distScale;
-    float minDiff = (0.010 + 0.012 * (1.0 - saturate(ndotl))) * distScale;
+    float ndotv = dot(worldN, viewDir);
+    float viewFacingFade = smoothstep(0.02, 0.16, ndotv);
+    if (viewFacingFade <= 1e-4)
+        return 1.0;
 
-    float3 startWorld = worldPos + worldN * (0.014 * distScale);
+    // Keep contact shadow scale anchored in world space so shadows do not swell or shrink as the camera zooms.
+    float rayLen = max(g_Post.Params0.y, 0.02);
+    float thickness = max(g_Post.Params0.z, 0.04);
+    float minDiff = 0.008 + 0.010 * (1.0 - saturate(ndotl));
+    float minPlaneHeight = max(0.010, minDiff * 0.75);
+
+    float3 startWorld = worldPos + worldN * 0.008;
     float3 endWorld = startWorld + lightDir * rayLen;
 
     float4 startClip = mul(float4(startWorld, 1.0), g_ViewProjection);
     float4 endClip = mul(float4(endWorld, 1.0), g_ViewProjection);
+    if (startClip.w <= 1e-4)
+        return 1.0;
+
+    // Fade out cleanly when the projected screen-space ray collapses to sub-pixel length (distant or light-aligned views).
+    float2 startNdc = startClip.xy / startClip.w;
+    float2 startUv = float2(0.5 + 0.5 * startNdc.x, 0.5 - 0.5 * startNdc.y);
+    float endT = 1.0;
+    if (endClip.w <= 1e-4)
+    {
+        float denom = startClip.w - endClip.w;
+        endT = denom > 1e-5 ? saturate((startClip.w - 1e-3) / denom) : 0.0;
+    }
+    float4 clampedEndClip = lerp(startClip, endClip, endT);
+    float2 endNdc = clampedEndClip.xy / max(clampedEndClip.w, 1e-4);
+    float2 endUv = float2(0.5 + 0.5 * endNdc.x, 0.5 - 0.5 * endNdc.y);
+    float screenRayPx = length((endUv - startUv) * g_Post.Metrics.xy);
+    float subPixelFade = smoothstep(1.0, 3.0, screenRayPx);
+    if (subPixelFade <= 1e-4)
+        return 1.0;
+
     float startLinZ = LinearizeDepthFromWorldPos(startWorld);
     float endLinZ = LinearizeDepthFromWorldPos(endWorld);
 
@@ -114,11 +140,20 @@ float4 PSContactShadow(FullscreenVSOut input
         if (rayLinZ <= 0.05)
             break;
 
-        float sampleDevDepth = LoadContactDepth(int2(sampleUv * g_Post.Metrics.xy), sampleIndex);
+        int2 sampleCoord = clamp(int2(sampleUv * g_Post.Metrics.xy), int2(0, 0), maxCoord);
+        if (all(sampleCoord == coord))
+            continue;
+
+        float sampleDevDepth = LoadContactDepth(sampleCoord, sampleIndex);
         if (sampleDevDepth <= 0.0)
             continue;
 
-        float3 sampleWorld = ReconstructWorldPosition(sampleUv, sampleDevDepth);
+        float2 sampleCenterUv = (float2(sampleCoord) + 0.5) * g_Post.Metrics.zw;
+        float3 sampleWorld = ReconstructWorldPosition(sampleCenterUv, sampleDevDepth);
+        // Reject pixels lying on or behind the receiver's own tangent plane to prevent flat/convex self-occlusion.
+        if (dot(sampleWorld - worldPos, worldN) <= minPlaneHeight)
+            continue;
+
         float sampleLinZ = LinearizeDepthFromWorldPos(sampleWorld);
 
         float diff = rayLinZ - sampleLinZ;
@@ -135,7 +170,7 @@ float4 PSContactShadow(FullscreenVSOut input
     }
 
     float hitFactor = lerp(saturate(occAccum / 2.8), maxOcc, 0.25);
-    float shadowAmount = saturate(hitFactor * lightFacingFade * g_Post.Params0.x);
+    float shadowAmount = saturate(hitFactor * lightFacingFade * viewFacingFade * subPixelFade * g_Post.Params0.x);
     bool isHairOrSkin = (role == MDA_ROLE_HAIR) || (role == MDA_ROLE_SKIN) || ((semFlags & MDA_SEM_IS_HAIR) != 0u);
     float3 baseFloor = isHairOrSkin ? float3(0.32, 0.30, 0.32) : float3(0.24, 0.23, 0.27);
     float3 shadowFloor = min(max(MdaV2AmbientTint(MdaV2PixelSkyCharacter(semRaw, semFlags)) * 0.48 + 0.22, baseFloor), float3(0.85, 0.85, 0.85));

@@ -439,6 +439,106 @@ public sealed class ModernV2CoreTests
         }
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void SceneCsmProjectionWorldAnchorsLastCascadeWithinMaxRadiusAndExcludesSkydomes(int cascadeCount)
+    {
+        var lightDir = Vector3.Normalize(new Vector3(0.35f, 0.80f, -0.49f));
+        var casterMin = new Vector3(-150f, 0f, -150f);
+        var casterMax = new Vector3(150f, 30f, 150f);
+        var receiverMin = new Vector3(-180f, 0f, -180f);
+        var receiverMax = new Vector3(180f, 30f, 180f);
+
+        (SceneCamera Cam, int W, int H)[] views =
+        [
+            (new SceneCamera(new Vector3(0, 12, -18), new Vector3(0, 8, 0), Vector3.UnitY, 20f, 0.1f, 1000f, VerticalFovDegrees: 30f), 1280, 720),
+            (new SceneCamera(new Vector3(85, 28, -95), new Vector3(10, 4, -5), Vector3.UnitY, 20f, 0.1f, 1000f, VerticalFovDegrees: 35f), 1280, 720),
+            (new SceneCamera(new Vector3(-210, 90, 230), new Vector3(-40, 0, 30), Vector3.UnitY, 20f, 0.1f, 1000f, VerticalFovDegrees: 30f), 1920, 1080),
+            (new SceneCamera(new Vector3(0, 45, 320), Vector3.Zero, Vector3.UnitY, 20f, 0.1f, 1000f, VerticalFovDegrees: 40f), 1322, 675),
+        ];
+
+        SceneCsmCascade? referenceLast = null;
+        foreach (var (cam, w, h) in views)
+        {
+            var result = SceneCsmProjection.Fit(
+                cam, w, h, lightDir, cascadeCount, shadowResolution: 2048, maxDistance: 120f, splitLambda: 0.65f,
+                sceneCasterBoundsMin: casterMin, sceneCasterBoundsMax: casterMax,
+                sceneReceiverBoundsMin: receiverMin, sceneReceiverBoundsMax: receiverMax,
+                worldAnchorLastCascadeMaxRadius: 600f);
+
+            var last = result.Cascades[^1];
+            if (referenceLast is null)
+            {
+                referenceLast = last;
+            }
+            else
+            {
+                // World-anchored last cascade must be bit-for-bit identical across arbitrary camera orbit, pan, dolly, and aspect changes.
+                Assert.Equal(referenceLast.LightViewProjection, last.LightViewProjection);
+                Assert.Equal(referenceLast.WorldToLightClip, last.WorldToLightClip);
+                Assert.Equal(referenceLast.TexelWorldSize, last.TexelWorldSize);
+                Assert.Equal(referenceLast.DepthRange, last.DepthRange);
+            }
+
+            // Every caster corner must project strictly clear of the 3% XY border fade (uv in [0.035, 0.965]) and inside [0, 0.96] depth.
+            for (int c = 0; c < 8; c++)
+            {
+                var p = new Vector3(
+                    (c & 1) == 0 ? casterMin.X : casterMax.X,
+                    (c & 2) == 0 ? casterMin.Y : casterMax.Y,
+                    (c & 4) == 0 ? casterMin.Z : casterMax.Z);
+                var clip = Vector4.Transform(new Vector4(p, 1f), last.LightViewProjection);
+                var ndc = new Vector3(clip.X, clip.Y, clip.Z) / clip.W;
+                float u = 0.5f + 0.5f * ndc.X;
+                float v = 0.5f - 0.5f * ndc.Y;
+                Assert.InRange(u, 0.035f, 0.965f);
+                Assert.InRange(v, 0.035f, 0.965f);
+                Assert.InRange(ndc.Z, 0.005f, 0.955f);
+            }
+
+            // Every receiver corner must also stay strictly below the 3% far-Z border fade (ndc.z < 0.96).
+            for (int c = 0; c < 8; c++)
+            {
+                var p = new Vector3(
+                    (c & 1) == 0 ? receiverMin.X : receiverMax.X,
+                    (c & 2) == 0 ? receiverMin.Y : receiverMax.Y,
+                    (c & 4) == 0 ? receiverMin.Z : receiverMax.Z);
+                var clip = Vector4.Transform(new Vector4(p, 1f), last.LightViewProjection);
+                float ndcZ = clip.Z / clip.W;
+                Assert.InRange(ndcZ, -0.05f, 0.955f);
+            }
+        }
+
+        // Skydome immunity: a giant non-casting receiver dome (radius > 600) must NOT dilute caster XY texel size or blow up Z depth.
+        var withSkydome = SceneCsmProjection.Fit(
+            views[0].Cam, 1280, 720, lightDir, cascadeCount, shadowResolution: 2048,
+            sceneCasterBoundsMin: casterMin, sceneCasterBoundsMax: casterMax,
+            sceneReceiverBoundsMin: new Vector3(-3000f), sceneReceiverBoundsMax: new Vector3(3000f),
+            worldAnchorLastCascadeMaxRadius: 600f).Cascades[^1];
+        Assert.Equal(referenceLast!.TexelWorldSize, withSkydome.TexelWorldSize);
+        Assert.True(withSkydome.DepthRange < 2000f, $"Skydome receiver must not blow up DepthRange (got {withSkydome.DepthRange}).");
+
+        // Giant unbounded casters (radius > 600) must gracefully fall back to camera-fitted last cascade.
+        var giantA = SceneCsmProjection.Fit(
+            views[0].Cam, 1280, 720, lightDir, cascadeCount, shadowResolution: 2048,
+            sceneCasterBoundsMin: new Vector3(-900f, 0f, -900f), sceneCasterBoundsMax: new Vector3(900f, 30f, 900f),
+            worldAnchorLastCascadeMaxRadius: 600f).Cascades[^1];
+        var giantB = SceneCsmProjection.Fit(
+            views[2].Cam, 1280, 720, lightDir, cascadeCount, shadowResolution: 2048,
+            sceneCasterBoundsMin: new Vector3(-900f, 0f, -900f), sceneCasterBoundsMax: new Vector3(900f, 30f, 900f),
+            worldAnchorLastCascadeMaxRadius: 600f).Cascades[^1];
+        Assert.NotEqual(giantA.LightViewProjection, giantB.LightViewProjection);
+
+        // Parameter validation guards.
+        Assert.Throws<ArgumentException>(() => SceneCsmProjection.Fit(
+            views[0].Cam, 1280, 720, lightDir, sceneReceiverBoundsMin: receiverMin, sceneReceiverBoundsMax: null));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SceneCsmProjection.Fit(
+            views[0].Cam, 1280, 720, lightDir, worldAnchorLastCascadeMaxRadius: -1f));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SceneCsmProjection.Fit(
+            views[0].Cam, 1280, 720, lightDir, worldAnchorLastCascadeMaxRadius: float.NaN));
+    }
+
     [Fact]
     public void ProjectSceneAssemblerComposesVertexColorsAndSmoothNormalsAcrossMixedModels()
     {

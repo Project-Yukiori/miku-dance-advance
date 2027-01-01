@@ -4,8 +4,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.Tracing;
+using System.Numerics;
 using System.Text.Json;
+using Yukiori.Core;
+using Yukiori.Formats;
+using Yukiori.Physics;
 using Xunit;
 
 namespace Yukiori.Application.Tests;
@@ -113,5 +119,92 @@ public sealed class InteractionDiagnosticsTests : IDisposable
             Assert.Equal(2, InteractionDiagnostics.Snapshot().Events.Length);
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void BridgePoseEventSourcesPreservesParallelMultiActorExecutionAndCapturesPhases()
+    {
+        var baseModel = SharedPhysicsFixture.Model();
+        var model = new PmxModel
+        {
+            Header = baseModel.Header,
+            Name = baseModel.Name,
+            EnglishName = baseModel.EnglishName,
+            Comment = baseModel.Comment,
+            EnglishComment = baseModel.EnglishComment,
+            Vertices = baseModel.Vertices.ToArray(),
+            Faces = baseModel.Faces.ToArray(),
+            Textures = baseModel.Textures.ToArray(),
+            Materials = baseModel.Materials.ToArray(),
+            Bones = baseModel.Bones.ToArray(),
+            Morphs = baseModel.Morphs.ToArray(),
+            DisplayFrames = baseModel.DisplayFrames.ToArray(),
+            RigidBodies = baseModel.RigidBodies.ToArray(),
+            Joints = baseModel.Joints.ToArray(),
+            SoftBodies = baseModel.SoftBodies.ToArray(),
+        };
+        var rest = SharedPhysicsFixture.Rest(model);
+        var layout = new SceneCompositionEditor();
+        var actors = Enumerable.Range(0, 6).Select(i =>
+        {
+            var obj = layout.Add("diag" + i, $"diag{i}.pmx", ModelRole.Character, rest);
+            layout.SetTransform(obj.Id, new(i * 4f, 0, 0), Quaternion.Identity, 1);
+            return layout.Objects[^1];
+        }).ToArray();
+        var motions = actors.Select((a, i) => new SceneActorMotion(
+            a.Id, model, SharedPhysicsFixture.Motion(30, new(0.2f * (i + 1), 0, 0)), PhysicsEnabled: true)).ToArray();
+
+        InteractionDiagnostics.Start(new() { Capacity = 4096, CaptureSlowWindows = false, BridgePoseEventSources = true });
+        static bool IsPoseEventSourceEnabled() =>
+            EventSource.GetSources().SingleOrDefault(s => s.Name == "MDA-PoseEvaluation")?.IsEnabled() == true;
+        Assert.False(IsPoseEventSourceEnabled());
+
+        var threads = new ConcurrentBag<int>();
+        int active = 0, peak = 0;
+        using var overlap = new ManualResetEventSlim();
+        using var parallel = new SceneAnimationSession(
+            layout.Objects, motions,
+            _ => new ParallelProbeBackend(threads, () =>
+            {
+                int now = Interlocked.Increment(ref active);
+                int old;
+                do { old = peak; if (old >= now) break; } while (Interlocked.CompareExchange(ref peak, now, old) != old);
+                if (now >= 2) overlap.Set();
+                if (Environment.ProcessorCount >= 2) overlap.Wait(TimeSpan.FromMilliseconds(200));
+                Interlocked.Decrement(ref active);
+            }),
+            cancellationToken: CancellationToken.None);
+
+        var pInit = parallel.StabilizePhysicsAtCurrentFrame(4, CancellationToken.None);
+        var pAdv = parallel.Advance(1.0 / 30, CancellationToken.None);
+        var report = InteractionDiagnostics.Snapshot();
+
+        Assert.False(IsPoseEventSourceEnabled());
+        Assert.Contains(report.Events, e => e.Stage == "initialization.compose");
+        if (Environment.ProcessorCount >= 2)
+            Assert.True(peak >= 2 || threads.Distinct().Count() >= 2, $"Expected parallel workers under BridgePoseEventSources, peak={peak} threads={threads.Distinct().Count()}");
+
+        using var cts = new CancellationTokenSource();
+        using var oracle = new SceneAnimationSession(
+            layout.Objects, motions,
+            _ => new ParallelProbeBackend([], null),
+            cancellationToken: cts.Token);
+        var sInit = oracle.StabilizePhysicsAtCurrentFrame(4, cts.Token);
+        var sAdv = oracle.Advance(1.0 / 30, cts.Token);
+        Assert.Equal(sInit.Surface.Snapshot.Vertices.ToArray(), pInit.Surface.Snapshot.Vertices.ToArray());
+        Assert.Equal(sAdv.Surface.Snapshot.Vertices.ToArray(), pAdv.Surface.Snapshot.Vertices.ToArray());
+    }
+
+    private sealed class ParallelProbeBackend(ConcurrentBag<int> threads, Action? onStep) : ICharacterPhysicsBackend
+    {
+        private Matrix4x4[] bodies = [];
+        public string Name => "parallel-probe";
+        public IReadOnlyList<string> Diagnostics => Array.Empty<string>();
+        public bool SupportsConcurrentIndependentWorlds => true;
+        public void Initialize(CharacterPhysicsDefinition definition, ReadOnlySpan<Matrix4x4> bodyWorldTransforms) => bodies = bodyWorldTransforms.ToArray();
+        public void SetKinematicTarget(int bodyIndex, Matrix4x4 worldTransform, float stepSeconds) => bodies[bodyIndex] = worldTransform;
+        public Matrix4x4 GetBodyWorldTransform(int bodyIndex) => bodies[bodyIndex];
+        public void Step(float stepSeconds) { threads.Add(Environment.CurrentManagedThreadId); onStep?.Invoke(); }
+        public void Dispose() { }
     }
 }

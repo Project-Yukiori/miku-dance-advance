@@ -5,6 +5,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Yukiori.Core;
 using Vortice;
 using Vortice.Direct3D;
@@ -21,13 +22,342 @@ internal sealed partial class ModernV2GeometryPasses
         SceneMaterial Material, ulong Constants, uint PrimitiveOrder, int MaterialIndex, bool HasPlugin,
         ID3D12PipelineState Gather, ID3D12PipelineState? Stencil, int StencilRef);
 
+    // Must match MDA_OIT_NODE_STRIDE in TransparencyOitCommon.hlsli (depth:4 + order:4 + next:4 + half4 color:8).
+    internal const int GpuOitNodeBytes = 20;
+    private const long MinOitBufferBytes = 32L * 1024 * 1024;
+    private const long DefaultMinAdaptiveBudgetBytes = 64L * 1024 * 1024;
+    private const long DefaultMaxAdaptiveBudgetBytes = 512L * 1024 * 1024;
+    private const int PredicatedFallbackMaxMaterials = 256;
+    private const int MaxAdaptiveTileDimension = 64;
+
+    /// <summary>Optional test hook to force a tiny GPU OIT buffer cap and deterministically exercise
+    /// both GPU-predicated 2x2 fallback and exact multi-tile overflow recovery.</summary>
+    internal static int? TestMaxOitBufferBytesOverride { get; set; }
+
+    /// <summary>Last harvested GPU OIT telemetry for diagnostics and verification tests.</summary>
+    internal readonly record struct GpuOitTelemetry(
+        uint MaxPrimaryFragments,
+        uint PrimaryOverflows,
+        uint FallbackOverflows,
+        uint MaxFallbackFragments,
+        long BufferBytes,
+        int TileCols,
+        int TileRows);
+
+    internal GpuOitTelemetry LastGpuOitTelemetry { get; private set; }
+
     private readonly List<OitDraw> oitDrawScratch = [];
     private ID3D12Resource? oitBuffer;
-    private GpuDescriptorHandle oitUav;
+    private long oitBufferBytes;
+    private ID3D12Resource? oitStatsBuffer;
+    private ID3D12Resource? oitPredBuffer;
+    private readonly ID3D12Resource?[] oitReadbackSlots = new ID3D12Resource?[D3D12SsaaGiMemoryBudget.MaximumInFlightFrames];
+    private readonly bool[] oitSlotPending = new bool[D3D12SsaaGiMemoryBudget.MaximumInFlightFrames];
+    private readonly int[] oitSlotTileCols = new int[D3D12SsaaGiMemoryBudget.MaximumInFlightFrames];
+    private readonly int[] oitSlotTileRows = new int[D3D12SsaaGiMemoryBudget.MaximumInFlightFrames];
+    private readonly int[] oitSlotWidth = new int[D3D12SsaaGiMemoryBudget.MaximumInFlightFrames];
+    private readonly int[] oitSlotHeight = new int[D3D12SsaaGiMemoryBudget.MaximumInFlightFrames];
+    private readonly int[] oitSlotSamples = new int[D3D12SsaaGiMemoryBudget.MaximumInFlightFrames];
+    private readonly long[] oitSlotBufferBytes = new long[D3D12SsaaGiMemoryBudget.MaximumInFlightFrames];
+
+    private GpuDescriptorHandle oitUavTable;
     private uint oitSrv;
-    private long oitBufferFrame = -1;
+    private long oitDescriptorFrame = -1;
+    private long oitStatsClearedFrame = -1;
+    private long cachedMaxOitBudgetBytes = -1;
+
+    // Unchecked preview slots are safe by construction and can be harvested on reuse.
+    private bool oitNeedsValidation;
+    internal bool HasOitStats(long frameId) => oitStatsClearedFrame == frameId;
+    internal bool NeedsOitValidation => oitNeedsValidation;
+
+    private long oitHighWaterFragments;
+    private int oitAdaptiveTileCols = 1;
+    private int oitAdaptiveTileRows = 1;
+    private int oitConsecutivePrimaryOverflows;
+    private int oitConsecutiveRelaxableFrames;
+    private (int Width, int Height, int Samples) oitLastViewport;
+
     private ID3D12PipelineState? oitClear;
+    private ID3D12PipelineState? oitCheckOverflow;
     private ID3D12PipelineState? oitComposite;
+
+    private void DisposeOitResources()
+    {
+        oitBuffer?.Dispose();
+        oitBuffer = null;
+        oitBufferBytes = 0;
+        oitStatsBuffer?.Dispose();
+        oitStatsBuffer = null;
+        oitPredBuffer?.Dispose();
+        oitPredBuffer = null;
+        for (int i = 0; i < oitReadbackSlots.Length; i++)
+        {
+            oitReadbackSlots[i]?.Dispose();
+            oitReadbackSlots[i] = null;
+            oitSlotPending[i] = false;
+        }
+    }
+
+    private long ResolveMaxOitBudgetBytes(D3D12GpuRuntime runtime)
+    {
+        if (TestMaxOitBufferBytesOverride is { } testOverride)
+            return Math.Max(64L * 1024, testOverride);
+
+        if (cachedMaxOitBudgetBytes > 0)
+            return cachedMaxOitBudgetBytes;
+
+        try
+        {
+            var budget = D3D12SsaaGiMemoryBudget.Query(runtime);
+            // Allow up to 1/8 of available VRAM, bounded cleanly to [64 MB, 256 MB] (32 MB floor on tight devices/WARP).
+            long eighth = (long)Math.Min(budget.AvailableBytes / 8UL, (ulong)DefaultMaxAdaptiveBudgetBytes);
+            long minFloor = budget.AvailableBytes >= 512UL * 1024 * 1024
+                ? DefaultMinAdaptiveBudgetBytes
+                : 32L * 1024 * 1024;
+            long resolved = Math.Clamp(eighth, minFloor, DefaultMaxAdaptiveBudgetBytes);
+            // Align down to 16 MB boundary.
+            resolved = Math.Max(32L * 1024 * 1024, (resolved / (16L * 1024 * 1024)) * (16L * 1024 * 1024));
+            cachedMaxOitBudgetBytes = resolved;
+            return resolved;
+        }
+        catch
+        {
+            cachedMaxOitBudgetBytes = DefaultMinAdaptiveBudgetBytes;
+            return cachedMaxOitBudgetBytes;
+        }
+    }
+
+    private static long RoundToOitBucket(long bytes, long maxBudget)
+    {
+        if (bytes >= maxBudget)
+            return maxBudget;
+        long[] buckets =
+        [
+            8L * 1024 * 1024,
+            16L * 1024 * 1024,
+            32L * 1024 * 1024,
+            64L * 1024 * 1024,
+            96L * 1024 * 1024,
+            128L * 1024 * 1024,
+            192L * 1024 * 1024,
+            256L * 1024 * 1024,
+            384L * 1024 * 1024,
+            512L * 1024 * 1024,
+        ];
+        foreach (long bucket in buckets)
+        {
+            if (bucket >= bytes)
+                return Math.Min(bucket, maxBudget);
+        }
+        return maxBudget;
+    }
+
+    private static long TileHeadBytes(int tileWidth, int tileHeight, int sampleCount)
+        => 4L + 4L * tileWidth * tileHeight * sampleCount;
+
+    private static int TileNodeCapacity(long bufferBytes, int tileWidth, int tileHeight, int sampleCount)
+    {
+        long heads = TileHeadBytes(tileWidth, tileHeight, sampleCount);
+        if (bufferBytes <= heads)
+            return 0;
+        long nodes = (bufferBytes - heads) / GpuOitNodeBytes;
+        return (int)Math.Min(nodes, int.MaxValue);
+    }
+
+    internal static void EnsureMinimumTileGridForHeads(int width, int height, int sampleCount, long bufferBytes, ref int cols, ref int rows)
+    {
+        // Guarantee every tile leaves at least half the buffer (or >= 1024 nodes on tiny test overrides) for fragment nodes.
+        while (cols < MaxAdaptiveTileDimension || rows < MaxAdaptiveTileDimension)
+        {
+            int maxTileW = (width + cols - 1) / cols;
+            int maxTileH = (height + rows - 1) / rows;
+            long heads = TileHeadBytes(maxTileW, maxTileH, sampleCount);
+            long remaining = bufferBytes - heads;
+            if (remaining >= Math.Max(bufferBytes / 2, 1024L * GpuOitNodeBytes))
+                break;
+            if (maxTileW >= maxTileH && cols < MaxAdaptiveTileDimension && maxTileW > 1)
+                cols = Math.Min(MaxAdaptiveTileDimension, cols * 2);
+            else if (rows < MaxAdaptiveTileDimension && maxTileH > 1)
+                rows = Math.Min(MaxAdaptiveTileDimension, rows * 2);
+            else if (cols < MaxAdaptiveTileDimension && maxTileW > 1)
+                cols = Math.Min(MaxAdaptiveTileDimension, cols * 2);
+            else
+                break;
+        }
+
+        if (TileNodeCapacity(bufferBytes, (width + cols - 1) / cols, (height + rows - 1) / rows, sampleCount) == 0)
+            throw new InvalidOperationException("The OIT buffer cannot hold even one node per tile.");
+    }
+
+    private void EscalateTileGrid(int width, int height)
+    {
+        if (oitAdaptiveTileCols == 1 && oitAdaptiveTileRows == 1)
+        {
+            oitAdaptiveTileCols = width > 1 ? 2 : 1;
+            oitAdaptiveTileRows = height > 1 ? 2 : 1;
+            return;
+        }
+        int tileW = (width + oitAdaptiveTileCols - 1) / oitAdaptiveTileCols;
+        int tileH = (height + oitAdaptiveTileRows - 1) / oitAdaptiveTileRows;
+        if (tileW >= tileH && oitAdaptiveTileCols < MaxAdaptiveTileDimension && tileW > 1)
+            oitAdaptiveTileCols = Math.Min(MaxAdaptiveTileDimension, oitAdaptiveTileCols * 2);
+        else if (oitAdaptiveTileRows < MaxAdaptiveTileDimension && tileH > 1)
+            oitAdaptiveTileRows = Math.Min(MaxAdaptiveTileDimension, oitAdaptiveTileRows * 2);
+        else if (oitAdaptiveTileCols < MaxAdaptiveTileDimension && tileW > 1)
+            oitAdaptiveTileCols = Math.Min(MaxAdaptiveTileDimension, oitAdaptiveTileCols * 2);
+    }
+
+    /// <summary>Harvests the completed 16-byte GPU OIT readback for <paramref name="slot"/>.
+    /// Caller must ensure the slot's fence has already completed (zero stall).</summary>
+    internal bool HarvestCompletedOitSlot(int slot, D3D12GpuRuntime runtime)
+    {
+        if ((uint)slot >= (uint)oitSlotPending.Length || !oitSlotPending[slot])
+            return false;
+        oitSlotPending[slot] = false;
+
+        var rb = oitReadbackSlots[slot];
+        if (rb is null)
+            return false;
+
+        uint maxPrimary, primaryOverflows, fallbackOverflows, maxFallback;
+        var mapped = rb.Map<uint>(0, 4);
+        try
+        {
+            maxPrimary = mapped[0];
+            primaryOverflows = mapped[1];
+            fallbackOverflows = mapped[2];
+            maxFallback = mapped[3];
+        }
+        finally
+        {
+            rb.Unmap(0);
+        }
+
+        int slotCols = oitSlotTileCols[slot];
+        int slotRows = oitSlotTileRows[slot];
+        int slotW = oitSlotWidth[slot];
+        int slotH = oitSlotHeight[slot];
+        int slotSamples = oitSlotSamples[slot];
+        long slotBufBytes = oitSlotBufferBytes[slot];
+        long maxBudget = ResolveMaxOitBudgetBytes(runtime);
+
+        LastGpuOitTelemetry = new(maxPrimary, primaryOverflows, fallbackOverflows, maxFallback, slotBufBytes, slotCols, slotRows);
+
+        if (fallbackOverflows > 0u)
+        {
+            // Start the retry at the actual failed grid, including any split forced by the head table.
+            oitAdaptiveTileCols = slotCols;
+            oitAdaptiveTileRows = slotRows;
+            long peakFragments = Math.Max(maxPrimary, maxFallback);
+            oitHighWaterFragments = Math.Max(oitHighWaterFragments, (long)Math.Ceiling(peakFragments * 1.35));
+            if (slotBufBytes >= maxBudget || peakFragments > TileNodeCapacity(maxBudget, slotW, slotH, slotSamples))
+            {
+                // Skip repeating the failed 2x2 fallback at the same capacity.
+                if (slotBufBytes >= maxBudget && slotCols == 1 && slotRows == 1 && primaryOverflows > 0)
+                    EscalateTileGrid(slotW, slotH);
+                EscalateTileGrid(slotW, slotH);
+            }
+            oitConsecutiveRelaxableFrames = 0;
+        }
+        else if (primaryOverflows > 0u)
+        {
+            // Primary single-pass overflowed; grow buffer up to maxBudget before ever escalating tiles.
+            oitHighWaterFragments = Math.Max(oitHighWaterFragments, (long)Math.Ceiling(maxPrimary * 1.35));
+            oitConsecutivePrimaryOverflows++;
+            oitConsecutiveRelaxableFrames = 0;
+            if (slotBufBytes >= maxBudget && oitConsecutivePrimaryOverflows >= 2 && slotCols == 1 && slotRows == 1)
+            {
+                EscalateTileGrid(slotW, slotH);
+                oitConsecutivePrimaryOverflows = 0;
+            }
+        }
+        else
+        {
+            oitConsecutivePrimaryOverflows = 0;
+            long observed = Math.Max(maxPrimary, maxFallback);
+            if (observed > oitHighWaterFragments)
+                oitHighWaterFragments = observed;
+            else if (oitHighWaterFragments > 0)
+                oitHighWaterFragments = (oitHighWaterFragments * 15 + observed) / 16;
+
+            // Quickly relax back to single-pass 1x1 once scene overdraw comfortably fits in a single pass.
+            if (slotCols * slotRows > 1)
+            {
+                long estimatedTotal = observed * slotCols * slotRows;
+                int singlePassCap = TileNodeCapacity(slotBufBytes, slotW, slotH, slotSamples);
+                if (singlePassCap > 0 && estimatedTotal < singlePassCap * 3L / 4L)
+                {
+                    if (++oitConsecutiveRelaxableFrames >= 4)
+                    {
+                        oitAdaptiveTileCols = 1;
+                        oitAdaptiveTileRows = 1;
+                        oitConsecutiveRelaxableFrames = 0;
+                    }
+                }
+                else
+                {
+                    oitConsecutiveRelaxableFrames = 0;
+                }
+            }
+        }
+
+        return fallbackOverflows > 0u;
+    }
+
+    private void EnsureGpuOitResources(D3D12RecordingContext context, long targetBufferBytes)
+    {
+        var runtime = context.Runtime;
+        var device = context.Device;
+        int slot = runtime.SlotIndex;
+
+        bool recreatedMain = false;
+        if (oitBuffer is null || oitBufferBytes != targetBufferBytes)
+        {
+            var nextBuffer = device.CreateCommittedResource(
+                HeapType.Default,
+                ResourceDescription.Buffer((ulong)targetBufferBytes, ResourceFlags.AllowUnorderedAccess),
+                ResourceStates.Common);
+            if (oitBuffer is not null)
+                runtime.RetireAfterFence(oitBuffer, runtime.SubmittedFence);
+            oitBuffer = nextBuffer;
+            oitBufferBytes = targetBufferBytes;
+            recreatedMain = true;
+        }
+
+        if (oitStatsBuffer is null)
+        {
+            oitStatsBuffer = device.CreateCommittedResource(
+                HeapType.Default,
+                ResourceDescription.Buffer(16, ResourceFlags.AllowUnorderedAccess),
+                ResourceStates.Common);
+            recreatedMain = true;
+        }
+
+        if (oitPredBuffer is null)
+        {
+            oitPredBuffer = device.CreateCommittedResource(
+                HeapType.Default,
+                ResourceDescription.Buffer(16, ResourceFlags.AllowUnorderedAccess),
+                ResourceStates.Common);
+            recreatedMain = true;
+        }
+
+        if (oitReadbackSlots[slot] is null)
+        {
+            oitReadbackSlots[slot] = device.CreateCommittedResource(
+                HeapType.Readback,
+                ResourceDescription.Buffer(16),
+                ResourceStates.CopyDest);
+        }
+
+        if (recreatedMain || oitDescriptorFrame != runtime.FrameId)
+        {
+            oitUavTable = bindless.AllocateRawBufferUavTable([oitBuffer, oitStatsBuffer, oitPredBuffer]);
+            oitSrv = bindless.AllocateRawBufferSrv(oitBuffer, (ulong)oitBufferBytes);
+            oitDescriptorFrame = runtime.FrameId;
+        }
+    }
 
     private int RecordExactTransparency(
         D3D12RecordingContext context, OriginalFrameScene frame, ModernV2PreparedScene prepared,
@@ -40,11 +370,34 @@ internal sealed partial class ModernV2GeometryPasses
         if (plan.Tiles.Length == 0)
             return 0;
 
+        var runtime = context.Runtime;
+        int slot = runtime.SlotIndex;
+        bool isFirstCallInFrame = oitStatsClearedFrame != runtime.FrameId;
+
+        // Harvest any completed previous readback on this fence-retired slot (zero stall).
+        // Guard by isFirstCallInFrame so SSAA multi-sample sub-passes never read the unsubmitted current slot.
+        if (isFirstCallInFrame)
+        {
+            HarvestCompletedOitSlot(slot, runtime);
+            oitNeedsValidation = false;
+        }
+
+        var viewportKey = (width, height, sampleCount);
+        if (oitLastViewport != viewportKey)
+        {
+            oitLastViewport = viewportKey;
+            oitAdaptiveTileCols = 1;
+            oitAdaptiveTileRows = 1;
+            oitConsecutivePrimaryOverflows = 0;
+            oitConsecutiveRelaxableFrames = 0;
+        }
+
         var commands = context.Commands;
         var scene = frame.Surface.Snapshot;
         bool fcc = D3D12RasterWinding.FrontCounterClockwise(frame);
         bool hasExtras = prepared.VertexExtrasBuffer is not null;
         uint order = 0;
+        long totalTranslucentTriangles = 0;
         oitDrawScratch.Clear();
         foreach (int i in prepared.TranslucentDraws)
         {
@@ -56,63 +409,101 @@ internal sealed partial class ModernV2GeometryPasses
                 sampleCount: sampleCount, pluginSpec: material.PluginSurfaceShader, passMode: TranslucentPassMode.StencilOnly) : null;
             int stencilRef = ModernV2StencilBits.HairMaskBit | (material.CharacterStencilId << ModernV2StencilBits.CharacterStencilIdShift);
             var draw = BuildDrawConstants(frame, material, options, prevWorld, prepared.AdditionalUvBufferSrv);
+            uint triCount = (uint)(material.Material.IndexCount / 3);
+            totalTranslucentTriangles += triCount;
             // Use the original IB here: SV_PrimitiveID already indexes the material-local Mikk records.
             oitDrawScratch.Add(new(material.Material, context.UploadConstants(draw), order, i,
                 material.PluginSurfaceShader is not null, gather, stencil, stencilRef));
-            order = checked(order + (uint)(material.Material.IndexCount / 3));
+            order = checked(order + triCount);
         }
 
-        if (oitBufferFrame != context.Runtime.FrameId || oitBuffer is null)
-        {
-            // Jittered SSAA samples may need larger tiles than the first sample.
-            // Reserve exactly one budgeted slab for the whole recording, including all its samples.
-            oitBuffer = context.Runtime.Transients.Resource(context, HeapType.Default,
-                ResourceDescription.Buffer(ModernV2TransparencyPlan.MaximumBufferBytes, ResourceFlags.AllowUnorderedAccess),
-                ResourceStates.UnorderedAccess);
-            oitUav = bindless.AllocateRawBufferUav(oitBuffer);
-            oitSrv = bindless.AllocateRawBufferSrv(oitBuffer, oitBuffer.Description.Width);
-            oitBufferFrame = context.Runtime.FrameId;
-        }
-        var scratch = oitBuffer;
+        if (oitDrawScratch.Count == 0)
+            return 0;
+
+        long maxBudget = ResolveMaxOitBudgetBytes(runtime);
+        int tileCols = oitAdaptiveTileCols;
+        int tileRows = oitAdaptiveTileRows;
+
+        int maxTileW = (width + tileCols - 1) / tileCols;
+        int maxTileH = (height + tileRows - 1) / tileRows;
+        long headBytes = TileHeadBytes(maxTileW, maxTileH, sampleCount);
+        long desiredNodes = Math.Max(1_048_576L, (long)maxTileW * maxTileH * sampleCount * 8L);
+        if (oitHighWaterFragments > 0)
+            desiredNodes = Math.Max(desiredNodes, (long)Math.Ceiling(oitHighWaterFragments * 1.35));
+
+        // Cap cold allocations before selecting a grid for the actual buffer.
+        long initialCap = Math.Min(maxBudget, 128L * 1024 * 1024);
+        long rawDesiredBytes = headBytes + desiredNodes * GpuOitNodeBytes;
+        long effectiveCap = oitHighWaterFragments > 0 ? maxBudget : initialCap;
+        long targetBytes = TestMaxOitBufferBytesOverride is not null
+            ? maxBudget
+            : RoundToOitBucket(Math.Max(MinOitBufferBytes, rawDesiredBytes), effectiveCap);
+        // Never shrink mid-frame during SSAA multi-sample recording; grow only if needed.
+        if (oitDescriptorFrame == runtime.FrameId && oitBuffer is not null && targetBytes < oitBufferBytes)
+            targetBytes = oitBufferBytes;
+        // Avoid pointless thrashing when existing buffer already covers the target within 2x.
+        if (oitBuffer is not null && oitBufferBytes >= targetBytes && oitBufferBytes <= maxBudget && oitBufferBytes <= targetBytes * 2)
+            targetBytes = oitBufferBytes;
+
+        EnsureMinimumTileGridForHeads(width, height, sampleCount, targetBytes, ref tileCols, ref tileRows);
+        EnsureGpuOitResources(context, targetBytes);
+        oitStatsClearedFrame = runtime.FrameId;
+
+        bool CanOverflow(int w, int h) =>
+            totalTranslucentTriangles > TileNodeCapacity(oitBufferBytes, w, h, sampleCount) / ((long)w * h * sampleCount);
+
         var clear = oitClear ??= shaders.GetOrCreateComputePso("v2:oit:clear",
             shaders.CompileCompute("TransparencyOit.hlsl", "CSOitClear"));
+        var checkOverflow = oitCheckOverflow ??= shaders.GetOrCreateComputePso("v2:oit:check-overflow",
+            shaders.CompileCompute("TransparencyOit.hlsl", "CSOitCheckOverflow"));
         var composite = oitComposite ??= shaders.GetOrCreateComputePso("v2:oit:composite",
             shaders.CompileCompute("TransparencyOit.hlsl", "CSOitComposite"));
         var resolve = GetOitResolvePso(sampleCount);
-        int draws = 0;
+
+        commands.ResourceBarrierTransition(oitBuffer!, ResourceStates.Common, ResourceStates.UnorderedAccess);
+        commands.ResourceBarrierTransition(oitStatsBuffer!, ResourceStates.Common, ResourceStates.UnorderedAccess);
+        commands.ResourceBarrierTransition(oitPredBuffer!, ResourceStates.Common, ResourceStates.UnorderedAccess);
 
         commands.RSSetViewport(0, 0, width, height, 0, 1);
         commands.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
         BindVertexAndIndexBuffers(commands, scene, vertexBuffer, prevVertexBuffer, indexBuffer, prepared.VertexExtrasBuffer, scene.Indices.Length);
         bindless.BindCompute(commands, frameCbv);
         bindless.BindGraphics(commands, frameCbv);
-        commands.SetComputeRootDescriptorTable(ModernV2Bindless.RootParamUavTable, oitUav);
-        commands.SetGraphicsRootDescriptorTable(ModernV2Bindless.RootParamUavTable, oitUav);
+        commands.SetComputeRootDescriptorTable(ModernV2Bindless.RootParamUavTable, oitUavTable);
+        commands.SetGraphicsRootDescriptorTable(ModernV2Bindless.RootParamUavTable, oitUavTable);
         commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)sampleCount, 4);
         commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)sampleCount, 4);
         commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, oitSrv, 7);
-        foreach (var tile in plan.Tiles)
-        {
-            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tile.Rect.Width, 2);
-            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tile.Rect.Height, 3);
-            commands.SetPipelineState(clear);
-            commands.Dispatch((tile.Rect.Width + 7) / 8, (tile.Rect.Height + 7) / 8, 1);
-            commands.ResourceBarrierUnorderedAccessView(scratch);
 
-            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tile.Rect.Left, 0);
-            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tile.Rect.Top, 1);
-            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tile.Rect.Width, 2);
-            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tile.Rect.Height, 3);
-            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tile.MaxFragments, 5);
-            commands.RSSetScissorRect(new RawRect(tile.Rect.Left, tile.Rect.Top, tile.Rect.Right, tile.Rect.Bottom));
+        int primaryGatherDraws = 0;
+        int recordedGatherDraws = 0;
+        int recordedResolveDraws = 0;
+
+        void RecordTileGather(ModernV2TransparencyPlan.Rect tileRect, int tileCapacity, bool clearStats, bool primary)
+        {
+            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileRect.Width, 2);
+            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileRect.Height, 3);
+            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileCapacity, 5);
+            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, clearStats ? 1u : 0u, 8);
+            commands.SetPipelineState(clear);
+            commands.Dispatch((tileRect.Width + 7) / 8, (tileRect.Height + 7) / 8, 1);
+            commands.ResourceBarrierUnorderedAccessView(oitBuffer!);
+            if (clearStats)
+                commands.ResourceBarrierUnorderedAccessView(oitStatsBuffer!);
+
+            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileRect.Left, 0);
+            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileRect.Top, 1);
+            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileRect.Width, 2);
+            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileRect.Height, 3);
+            commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileCapacity, 5);
+            commands.RSSetScissorRect(new RawRect(tileRect.Left, tileRect.Top, tileRect.Right, tileRect.Bottom));
             commands.OMSetRenderTargets(rtvs, depth);
             ID3D12PipelineState? current = null;
             for (int i = 0; i < oitDrawScratch.Count; i++)
             {
                 var draw = oitDrawScratch[i];
-                // Skip only the gather command. Constants, primitive order and the
-                // independent discard-aware stencil pass still include every draw.
-                if (!draw.HasPlugin && !plan.NeedsGather(i, draw.MaterialIndex, tile.Rect)) continue;
+                if (!plan.IsGpuDriven && !draw.HasPlugin && !plan.NeedsGather(i, draw.MaterialIndex, tileRect))
+                    continue;
                 if (!ReferenceEquals(current, draw.Gather))
                 {
                     current = draw.Gather;
@@ -121,21 +512,139 @@ internal sealed partial class ModernV2GeometryPasses
                 commands.SetGraphicsRoot32BitConstant(ModernV2Bindless.RootParamConstants, draw.PrimitiveOrder, 6);
                 commands.SetGraphicsRootConstantBufferView(ModernV2Bindless.RootParamPassCbv, draw.Constants);
                 commands.DrawIndexedInstanced(draw.Material.IndexCount, 1, draw.Material.StartIndex, 0, 0);
-                draws++;
+                recordedGatherDraws++;
+                if (primary)
+                    primaryGatherDraws++;
             }
             commands.UnsetRenderTargets();
-            commands.ResourceBarrierUnorderedAccessView(scratch);
+            commands.ResourceBarrierUnorderedAccessView(oitBuffer!);
+        }
+
+        void RecordTileCompositeAndResolve(ModernV2TransparencyPlan.Rect tileRect)
+        {
+            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileRect.Width, 2);
+            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileRect.Height, 3);
             commands.SetPipelineState(composite);
-            commands.Dispatch((tile.Rect.Width + 7) / 8, (tile.Rect.Height + 7) / 8, 1);
-            commands.ResourceBarrierTransition(scratch, ResourceStates.UnorderedAccess, ResourceStates.PixelShaderResource);
+            commands.Dispatch((tileRect.Width + 7) / 8, (tileRect.Height + 3) / 4, 1);
+            commands.ResourceBarrierTransition(oitBuffer!, ResourceStates.UnorderedAccess, ResourceStates.PixelShaderResource);
             commands.OMSetRenderTargets(rtvs[0]);
+            commands.RSSetScissorRect(new RawRect(tileRect.Left, tileRect.Top, tileRect.Right, tileRect.Bottom));
             commands.SetPipelineState(resolve);
             commands.DrawInstanced(3, 1, 0, 0);
             commands.UnsetRenderTargets();
-            commands.ResourceBarrierTransition(scratch, ResourceStates.PixelShaderResource, ResourceStates.UnorderedAccess);
+            commands.ResourceBarrierTransition(oitBuffer!, ResourceStates.PixelShaderResource, ResourceStates.UnorderedAccess);
+            recordedResolveDraws++;
         }
 
-        int gatherDraws = draws;
+        if (tileCols == 1 && tileRows == 1)
+        {
+            var fullRect = new ModernV2TransparencyPlan.Rect(0, 0, width, height);
+            int fullCapacity = TileNodeCapacity(oitBufferBytes, width, height, sampleCount);
+            bool canOverflow = CanOverflow(width, height);
+            bool enablePredicated2x2 = canOverflow && oitDrawScratch.Count <= PredicatedFallbackMaxMaterials && width >= 2 && height >= 2;
+            oitNeedsValidation |= enablePredicated2x2 ? CanOverflow((width + 1) / 2, (height + 1) / 2) : canOverflow;
+
+            // Primary single-pass full-viewport gather (1 clear, M draws, 0 CPU triangle projection!).
+            RecordTileGather(fullRect, fullCapacity, clearStats: isFirstCallInFrame, primary: true);
+
+            // Check actual GPU fragment count against buffer capacity (1 thread dispatch).
+            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)fullCapacity, 5);
+            // A primary with no recovery path is itself a final tile. Count its overflow
+            // independently of successful predicated fallback in other SSAA samples.
+            commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, canOverflow && !enablePredicated2x2 ? 1u : 0u, 9);
+            commands.SetPipelineState(checkOverflow);
+            commands.Dispatch(1, 1, 1);
+
+            if (enablePredicated2x2)
+            {
+                commands.ResourceBarrierTransition(oitPredBuffer!, ResourceStates.UnorderedAccess, ResourceStates.Predication);
+
+                // Execute primary composite + resolve ONLY when predOverflow == 0 (skip when != 0).
+                commands.SetPredication(oitPredBuffer!, 0, PredicationOp.NotEqualZero);
+                RecordTileCompositeAndResolve(fullRect);
+
+                // Execute 2x2 exact tiled fallback ONLY when predOverflow != 0 (skip when == 0).
+                // Note: RT3 (ReactiveMask) uses BlendOp.Max which is idempotent across re-gather; RT0 was skipped above.
+                commands.SetPredication(oitPredBuffer!, 0, PredicationOp.EqualZero);
+                int midX = width / 2;
+                int midY = height / 2;
+                ReadOnlySpan<ModernV2TransparencyPlan.Rect> subTiles =
+                [
+                    new(0, 0, midX, midY),
+                    new(midX, 0, width, midY),
+                    new(0, midY, midX, height),
+                    new(midX, midY, width, height),
+                ];
+                foreach (var subTile in subTiles)
+                {
+                    int subCap = TileNodeCapacity(oitBufferBytes, subTile.Width, subTile.Height, sampleCount);
+                    RecordTileGather(subTile, subCap, clearStats: false, primary: false);
+                    commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)subCap, 5);
+                    commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, 1u, 9); // isFallback = 1
+                    commands.SetPipelineState(checkOverflow);
+                    commands.Dispatch(1, 1, 1);
+                    commands.ResourceBarrierUnorderedAccessView(oitStatsBuffer!);
+                    RecordTileCompositeAndResolve(subTile);
+                }
+
+                commands.SetPredication(null, 0, PredicationOp.EqualZero);
+                commands.ResourceBarrierTransition(oitPredBuffer!, ResourceStates.Predication, ResourceStates.Common);
+            }
+            else
+            {
+                commands.ResourceBarrierTransition(oitPredBuffer!, ResourceStates.UnorderedAccess, ResourceStates.Common);
+                RecordTileCompositeAndResolve(fullRect);
+            }
+        }
+        else
+        {
+            oitNeedsValidation |= CanOverflow((width + tileCols - 1) / tileCols, (height + tileRows - 1) / tileRows);
+            commands.ResourceBarrierTransition(oitPredBuffer!, ResourceStates.UnorderedAccess, ResourceStates.Common);
+            bool cleared = !isFirstCallInFrame;
+            for (int r = 0; r < tileRows; r++)
+            {
+                int top = r * height / tileRows;
+                int bottom = (r + 1) * height / tileRows;
+                if (bottom <= top) continue;
+                for (int c = 0; c < tileCols; c++)
+                {
+                    int left = c * width / tileCols;
+                    int right = (c + 1) * width / tileCols;
+                    if (right <= left) continue;
+                    var tileRect = new ModernV2TransparencyPlan.Rect(left, top, right, bottom);
+                    int tileCap = TileNodeCapacity(oitBufferBytes, tileRect.Width, tileRect.Height, sampleCount);
+                    RecordTileGather(tileRect, tileCap, clearStats: !cleared, primary: true);
+                    cleared = true;
+                    commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, (uint)tileCap, 5);
+                    commands.SetComputeRoot32BitConstant(ModernV2Bindless.RootParamConstants, 1u, 9); // isFallback = 1
+                    commands.SetPipelineState(checkOverflow);
+                    commands.Dispatch(1, 1, 1);
+                    commands.ResourceBarrierUnorderedAccessView(oitStatsBuffer!);
+                    RecordTileCompositeAndResolve(tileRect);
+                }
+            }
+        }
+
+        // Keep one cumulative readback per slot, including every SSAA sample.
+        commands.ResourceBarrierTransition(oitStatsBuffer!, ResourceStates.UnorderedAccess, ResourceStates.CopySource);
+        commands.CopyBufferRegion(oitReadbackSlots[slot]!, 0, oitStatsBuffer!, 0, 16);
+        commands.ResourceBarrierTransition(oitStatsBuffer!, ResourceStates.CopySource, ResourceStates.Common);
+        commands.ResourceBarrierTransition(oitBuffer!, ResourceStates.UnorderedAccess, ResourceStates.Common);
+
+        oitSlotPending[slot] = true;
+        oitSlotTileCols[slot] = tileCols;
+        oitSlotTileRows[slot] = tileRows;
+        oitSlotWidth[slot] = width;
+        oitSlotHeight[slot] = height;
+        oitSlotSamples[slot] = sampleCount;
+        oitSlotBufferBytes[slot] = oitBufferBytes;
+        if (isFirstCallInFrame)
+        {
+            int capturedSlot = slot;
+            runtime.OnAbort(() => oitSlotPending[capturedSlot] = false);
+        }
+
+        int stencilDraws = 0;
         // The gather shader uses early depth tests for UAV writes, so it must not write stencil.
         // Preserve the discard-aware hair/eye stencil contract through the original surface PS.
         commands.RSSetScissorRect(new RawRect(0, 0, width, height));
@@ -147,16 +656,19 @@ internal sealed partial class ModernV2GeometryPasses
             commands.OMSetStencilRef(draw.StencilRef);
             commands.SetGraphicsRootConstantBufferView(ModernV2Bindless.RootParamPassCbv, draw.Constants);
             commands.DrawIndexedInstanced(draw.Material.IndexCount, 1, draw.Material.StartIndex, 0, 0);
-            draws++;
+            stencilDraws++;
         }
         commands.UnsetRenderTargets();
+
         if (context.Diagnostics is { } diagnostics)
         {
-            diagnostics.GatherDraws += gatherDraws;
-            diagnostics.StencilDraws += draws - gatherDraws;
-            diagnostics.ResolveDraws += plan.Tiles.Length;
+            diagnostics.GatherDraws += recordedGatherDraws;
+            diagnostics.StencilDraws += stencilDraws;
+            diagnostics.ResolveDraws += recordedResolveDraws;
+            if (tileCols * tileRows > 1)
+                diagnostics.Tiles += tileCols * tileRows - 1;
         }
-        return draws;
+        return primaryGatherDraws + stencilDraws;
     }
 
     private static Dictionary<string, string?> OitDefines(int samples)

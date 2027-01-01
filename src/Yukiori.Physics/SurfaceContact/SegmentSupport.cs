@@ -52,7 +52,7 @@ internal sealed record SegmentSupport(int[] Faces, int[] Vertices, double Mass, 
             if (candidates.Count == 0) continue;
 
             var nearby = new List<int>();
-            foreach (var group in Components(faces, candidates))
+            foreach (var group in SurfaceConnectivity.Components(faces, candidates))
             {
                 var distances = group.SelectMany(i => faces[i].Ids).Where(Weighted).Distinct()
                     .Select(i => projections[i].Radius).Order().ToArray();
@@ -72,7 +72,7 @@ internal sealed record SegmentSupport(int[] Faces, int[] Vertices, double Mass, 
         accepted.Sort();
         var vertices = accepted.SelectMany(i => faces[i].Ids).Where(Inside).Distinct().Order().ToArray();
         double span = 0;
-        foreach (var group in Components(faces, accepted))
+        foreach (var group in SurfaceConnectivity.Components(faces, accepted))
         {
             var fractions = group.SelectMany(i => faces[i].Ids).Where(Inside).Select(i => projections[i].Fraction);
             span = Math.Max(span, fractions.Max() - fractions.Min());
@@ -81,9 +81,12 @@ internal sealed record SegmentSupport(int[] Faces, int[] Vertices, double Mass, 
     }
 
     private static bool HasMajority(bool a, bool b, bool c) => (a && b) || (a && c) || (b && c);
+}
 
+internal static class SurfaceConnectivity
+{
     // Union by shared edge. A shared vertex alone cannot bridge gaps in the evidence.
-    private static IEnumerable<IEnumerable<int>> Components(Face[] faces, List<int> selected)
+    public static IEnumerable<IEnumerable<int>> Components(Face[] faces, List<int> selected)
     {
         var owner = new Dictionary<(int, int), int>();
         var parent = Enumerable.Range(0, selected.Count).ToArray();

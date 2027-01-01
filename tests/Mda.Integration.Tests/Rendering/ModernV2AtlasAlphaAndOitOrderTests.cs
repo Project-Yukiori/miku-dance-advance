@@ -122,6 +122,7 @@ public sealed class ModernV2AtlasAlphaAndOitOrderTests
     [InlineData(OriginalTextureSampling.PointClamp, 1, 6, true)]
     [InlineData(OriginalTextureSampling.LinearClamp, 1, 6, true)]
     [InlineData(OriginalTextureSampling.LinearClamp, 1, 9, false)]
+    [InlineData(OriginalTextureSampling.PointClamp, 1, 8, false)]
     [InlineData(OriginalTextureSampling.PointClamp, 0, 4, true)]
     [InlineData(OriginalTextureSampling.PointClamp, 9, 4, true)]
     public void ClampKeepsCoverageOfTheOriginalTriangle(OriginalTextureSampling sampling, int x, int y, bool covered)
@@ -136,6 +137,41 @@ public sealed class ModernV2AtlasAlphaAndOitOrderTests
     {
         AssertAtlasCoverage(10, 2, y, OriginalTextureSampling.LinearClamp,
             new(0, baseV), new(1, baseV), new(0.5f, tipV), true);
+    }
+
+    [Theory]
+    [InlineData(3, 2, true)]
+    [InlineData(3, 3, false)]
+    public void SubTexelTrianglesSampleTheCrossedRowAndColumn(int x, int y, bool covered)
+    {
+        AssertAtlasCoverage(10, x, y, OriginalTextureSampling.PointClamp,
+            new(0.01f, 0.21f), new(0.99f, 0.21f), new(0.99f, 0.24f), covered);
+        AssertAtlasCoverage(10, y, x, OriginalTextureSampling.PointWrap,
+            new(0.21f, 0.01f), new(0.21f, 0.99f), new(0.24f, 0.99f), covered);
+    }
+
+    [Theory]
+    [InlineData(OriginalTextureSampling.PointClamp, 240, true)]
+    [InlineData(OriginalTextureSampling.PointWrap, 240, true)]
+    [InlineData(OriginalTextureSampling.PointClamp, 255, false)]
+    [InlineData(OriginalTextureSampling.PointWrap, 255, false)]
+    public void TransparentHoleDoesNotOverridePartialAlphaCoverage(
+        OriginalTextureSampling sampling, byte background, bool translucent)
+    {
+        var rgba = new byte[10 * 10 * 4];
+        Array.Fill(rgba, background);
+        rgba[3] = 0;
+        var verts = new List<SceneVertex>();
+        var indices = new List<uint>();
+        AppendQuad(verts, indices, -1, -1, 1, 1, 0, Vector2.Zero, Vector2.UnitX, Vector2.One, Vector2.UnitY);
+        var material = new SceneMaterial("Cloth", 0, 6, Vector4.One, Vector3.Zero, Vector3.Zero, 8f,
+            DiffuseTexture: 0, AlphaCutoff: 0f);
+        var scene = new SceneSnapshot(verts.ToArray(), indices.ToArray(), [material],
+            [new SceneTexture("hole", 10, 10, rgba)], Matrix4x4.Identity, DefaultCamera(), -Vector3.UnitZ);
+        var profile = new OriginalStyleProfile(Vector3.One, Vector3.Zero, Matrix4x4.Identity, sampling);
+        var frame = new OriginalFrameScene(new OriginalStyleScene(scene, [new OriginalStyleMaterialBinding(Vector3.One)], profile),
+            null, null, new OriginalFrameOptions(OriginalAlphaBlendMode.Normal, true, true, PipelineMode: RenderPipelineMode.ModernV2));
+        Assert.Equal(new MaterialSurfaceClassification(translucent, false), OriginalStyleHelpers.ClassifyMaterialSurface(frame, 0));
     }
 
     private static void AssertAtlasCoverage(int size, int x, int y,

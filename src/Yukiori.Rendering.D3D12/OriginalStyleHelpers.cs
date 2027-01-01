@@ -210,25 +210,15 @@ internal static class OriginalStyleHelpers
         int vertexCount = scene.VertexCount;
 
         long totalSamples = 0;
-        long zeroCount = 0;
+        bool hasZeroAlpha = false;
         long nearOpaqueCount = 0;
 
         bool RecordAlpha(byte alpha, int count)
         {
-            if (alpha == 0) zeroCount += count;
+            if (alpha == 0) hasZeroAlpha = true;
             else if (alpha < NearOpaqueAlphaThreshold) return true;
             else if (alpha < 255) nearOpaqueCount += count;
             return false;
-        }
-
-        bool RecordPoint(ReadOnlySpan<byte> pixels, Vector2 point)
-        {
-            totalSamples++;
-            int x = (int)MathF.Floor(point.X);
-            int y = (int)MathF.Floor(point.Y);
-            int ax = wrap ? WrapIndex(x, width) : Math.Clamp(x, 0, width - 1);
-            int ay = wrap ? WrapIndex(y, height) : Math.Clamp(y, 0, height - 1);
-            return RecordAlpha(pixels[(ay * width + ax) * 4 + 3], 1);
         }
 
         // Only wrap after clipping to the triangle. Repeated periods within a row see
@@ -307,25 +297,13 @@ internal static class OriginalStyleHelpers
             if (max.X >= MaxCenterCoordinate || max.Y >= MaxCenterCoordinate)
                 return new(whole.HasAnyTransparency, whole.HasPartialAlpha);
 
-            // Preserve subpixel and degenerate islands without sampling across a shared seam.
-            Vector2 centroid = (p0 + p1 + p2) * (1f / 3f);
-            if (RecordPoint(rgba, Vector2.Lerp(p0, centroid, 1e-3f))
-                || RecordPoint(rgba, Vector2.Lerp(p1, centroid, 1e-3f))
-                || RecordPoint(rgba, Vector2.Lerp(p2, centroid, 1e-3f))
-                || RecordPoint(rgba, centroid))
-                return new(true, true);
-
-            // Intersect each row of texel centers with both sides of the triangle.
-            // Sorting by Y makes the long edge common to the upper and lower halves.
+            // Sweep texel footprints, not just centers: a narrow UV island can lie
+            // entirely between sample centers. Exclude mere contact at atlas seams.
             if (p0.Y > p1.Y) (p0, p1) = (p1, p0);
             if (p1.Y > p2.Y) (p1, p2) = (p2, p1);
             if (p0.Y > p1.Y) (p0, p1) = (p1, p0);
-            float area = (p1.X - p0.X) * (p2.Y - p0.Y) - (p1.Y - p0.Y) * (p2.X - p0.X);
-            if (MathF.Abs(area) <= 1e-5f)
-                continue;
-
-            int first = (int)MathF.Ceiling(p0.Y - 0.5f);
-            int last = (int)MathF.Floor(p2.Y - 0.5f);
+            int first = (int)MathF.Floor(p0.Y);
+            int last = LastCoveredTexel(p2.Y, first);
             if (!wrap)
             {
                 first = Math.Clamp(first, 0, height - 1);
@@ -341,48 +319,42 @@ internal static class OriginalStyleHelpers
 
         if (totalSamples <= 0)
             return new(whole.HasAnyTransparency, whole.HasPartialAlpha);
-        if (zeroCount > 0)
-            return new(true, false);
-        if (nearOpaqueCount > 0 && nearOpaqueCount * 10L > totalSamples)
+        if (nearOpaqueCount * 10L > totalSamples)
             return new(true, true);
-        return new(false, false);
+        return new(hasZeroAlpha, false);
     }
+
+    // An exact upper boundary belongs to the next island. A collapsed UV axis
+    // still samples one texel, including when the coordinate is an integer.
+    private static int LastCoveredTexel(double end, int first)
+        => Math.Max(first, (int)Math.Ceiling(end) - 1);
 
     private static (int Left, int Right) CoveredColumns(
         Vector2 p0, Vector2 p1, Vector2 p2, int y, int width, int height, bool wrap)
     {
-        double center = Math.Clamp(y + 0.5, p0.Y, p2.Y);
-        double a = EdgeX(p0, p2, center);
-        double b = center < p1.Y || p1.Y == p2.Y
-            ? EdgeX(p0, p1, center)
-            : EdgeX(p1, p2, center);
-        double minX = Math.Min(a, b);
-        double maxX = Math.Max(a, b);
-        // Clamp acts on interpolated coordinates. The first and last rows
-        // also receive the projection of the triangle beyond their centers.
-        if (!wrap && (y == 0 || y == height - 1))
-        {
-            IncludeClampedVertex(p0);
-            IncludeClampedVertex(p1);
-            IncludeClampedVertex(p2);
+        // Project the part of the triangle inside this row onto X. In clamp mode
+        // the edge rows also receive the entire region above or below the texture.
+        double top = !wrap && y == 0 ? p0.Y : y;
+        double bottom = !wrap && y == height - 1 ? p2.Y : y + 1;
+        double minX = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity;
+        IncludeEdge(p0, p1);
+        IncludeEdge(p1, p2);
+        IncludeEdge(p0, p2);
 
-            void IncludeClampedVertex(Vector2 p)
-            {
-                if ((y == 0 && p.Y <= center) || (y == height - 1 && p.Y >= center))
-                {
-                    minX = Math.Min(minX, p.X);
-                    maxX = Math.Max(maxX, p.X);
-                }
-            }
-        }
-        int left = (int)Math.Ceiling(minX - 0.5);
-        int right = (int)Math.Floor(maxX - 0.5);
-        if (!wrap)
+        int left = (int)Math.Floor(minX);
+        int right = LastCoveredTexel(maxX, left);
+        return wrap ? (left, right) : (Math.Clamp(left, 0, width - 1), Math.Clamp(right, 0, width - 1));
+
+        // Edges are ordered by Y. Horizontal edges contribute both endpoints.
+        void IncludeEdge(Vector2 a, Vector2 b)
         {
-            left = Math.Clamp(left, 0, width - 1);
-            right = Math.Clamp(right, 0, width - 1);
+            if (a.Y > bottom || b.Y < top) return;
+            double start = a.Y >= top ? a.X : EdgeX(a, b, top);
+            double end = b.Y <= bottom ? b.X : EdgeX(a, b, bottom);
+            minX = Math.Min(minX, Math.Min(start, end));
+            maxX = Math.Max(maxX, Math.Max(start, end));
         }
-        return (left, right);
     }
 
     private static double EdgeX(Vector2 a, Vector2 b, double y)

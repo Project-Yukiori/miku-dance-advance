@@ -19,31 +19,32 @@ public static class PmxCharacterRigAdapter
         var features=UnsupportedRigFeatures.None;
         if(model.Bones.Any(b=>b.Flags.HasFlag(PmxBoneFlags.DeformOuterParent)))features|=UnsupportedRigFeatures.ExternalParent;
         if(model.RigidBodies.Count!=0)features|=UnsupportedRigFeatures.Physics;
-        RigBone Bone(PmxBone b,int index)
-        {
-            bool rotate=b.Flags.HasFlag(PmxBoneFlags.AppendRotate),translate=b.Flags.HasFlag(PmxBoneFlags.AppendTranslate);
-            AppendTransform? append=null;
-            if(rotate||translate)
-            {
-                // Real-world PMX models exported from PMXEditor/Blender can leave AppendRotate/AppendTranslate
-                // set with an unassigned (-1) or self-referential (index) source bone; MMD 9.32 treats those
-                // as no-op grants. Malformed weights and out-of-range indices still pass through so CharacterRig
-                // rejects genuinely corrupted data.
-                bool isNoOpGrant=(b.AppendBoneIndex==-1||b.AppendBoneIndex==index)
-                    &&float.IsFinite(b.AppendWeight)&&MathF.Abs(b.AppendWeight)<=1000f;
-                if(!isNoOpGrant)
-                    append=new(b.AppendBoneIndex,b.AppendWeight,b.Flags.HasFlag(PmxBoneFlags.AppendLocal),rotate,translate);
-            }
-            IkDefinition? ik=b.Flags.HasFlag(PmxBoneFlags.Ik)?CreateIk(b):null;
-            return new(b.Name,b.Position,b.ParentIndex,b.DeformDepth,b.Flags.HasFlag(PmxBoneFlags.DeformAfterPhysics),append,ik,
-                b.Flags.HasFlag(PmxBoneFlags.FixedAxis)?b.FixedAxis:null);
-        }
         int boneCount=model.Bones.Count;
-        return new(model.Bones.Select(Bone),rest.Vertices.ToArray(),model.Vertices.Select(v=>CreateBinding(v,boneCount)),
+        return new(model.Bones.Select(CreateBone),rest.Vertices.ToArray(),model.Vertices.Select(v=>CreateBinding(v,boneCount)),
             features,BoneEvaluationSchedule.Mmd);
     }
 
-    private static SkinBinding CreateBinding(PmxVertex v,int boneCount)
+    internal static RigBone CreateBone(PmxBone b,int index)
+    {
+        bool rotate=b.Flags.HasFlag(PmxBoneFlags.AppendRotate),translate=b.Flags.HasFlag(PmxBoneFlags.AppendTranslate);
+        AppendTransform? append=null;
+        if(rotate||translate)
+        {
+            // Real-world PMX models exported from PMXEditor/Blender can leave AppendRotate/AppendTranslate
+            // set with an unassigned (-1) or self-referential (index) source bone; MMD 9.32 treats those
+            // as no-op grants. Malformed weights and out-of-range indices still pass through so CharacterRig
+            // rejects genuinely corrupted data.
+            bool isNoOpGrant=(b.AppendBoneIndex==-1||b.AppendBoneIndex==index)
+                &&float.IsFinite(b.AppendWeight)&&MathF.Abs(b.AppendWeight)<=1000f;
+            if(!isNoOpGrant)
+                append=new(b.AppendBoneIndex,b.AppendWeight,b.Flags.HasFlag(PmxBoneFlags.AppendLocal),rotate,translate);
+        }
+        IkDefinition? ik=b.Flags.HasFlag(PmxBoneFlags.Ik)?CreateIk(b):null;
+        return new(b.Name,b.Position,b.ParentIndex,b.DeformDepth,b.Flags.HasFlag(PmxBoneFlags.DeformAfterPhysics),append,ik,
+            b.Flags.HasFlag(PmxBoneFlags.FixedAxis)?b.FixedAxis:null);
+    }
+
+    internal static SkinBinding CreateBinding(PmxVertex v,int boneCount,bool allowFallback=true)
     {
         var kind=(SkinningKind)v.WeightType;
         if(!Enum.IsDefined(kind))return RawBinding(kind,v);
@@ -121,7 +122,7 @@ public static class PmxCharacterRigAdapter
                     new(weights[0],weights[1],weights[2],weights[3]),v.SdefC,v.SdefR0,v.SdefR1);
         }
 
-        if(boneCount>0)
+        if(allowFallback&&boneCount>0)
         {
             int fallbackBone=firstValidBone>=0?firstValidBone:0;
             return new(SkinningKind.Bdef1,fallbackBone,-1,-1,-1,new(1f,0f,0f,0f));

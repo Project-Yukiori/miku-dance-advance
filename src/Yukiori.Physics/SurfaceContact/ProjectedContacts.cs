@@ -138,18 +138,17 @@ internal static class ProjectedContacts
 
     // Both clipped polygons use the same panel barycentrics. Their intersection
     // can consist entirely of edge crossings, with no matching input corners.
-    public static double? MaximumOverlap(Footprint inside, Footprint outside)
+    public static List<Point3> CommonVertices(Footprint inside, Footprint outside)
     {
         Span<Point3> lines = stackalloc Point3[2 * MaxPlanes - PanelPlanes];
         inside.Planes.CopyTo(lines);
         outside.Planes.AsSpan(PanelPlanes).CopyTo(lines[inside.Planes.Length..]);
         lines = lines[..(inside.Planes.Length + outside.Planes.Length - PanelPlanes)];
-        Point3 gap = inside.Gaps + outside.Gaps;
-        double? maximum = null;
+        List<Point3> vertices = [];
         for (int i = 0; i < lines.Length; i++)
             for (int j = i + 1; j < lines.Length; j++)
                 if (TryVertex(lines, i, j, out var weights))
-                    maximum = Math.Max(maximum ?? double.NegativeInfinity, gap.Dot(weights));
-        return maximum;
+                    vertices.Add(weights);
+        return vertices;
     }
 }

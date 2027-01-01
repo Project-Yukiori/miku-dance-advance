@@ -315,6 +315,54 @@ public sealed class SurfaceContactTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void LargeSurfaceSpanningAPinchStillBoundsTheClearLayer(int sign)
+    {
+        double height = sign > 0 ? .01 : .02;
+        double limit = sign > 0 ? .02 : .005;
+        double pinch = sign > 0 ? -.01 : .03;
+        Point3[] p = [default, X, Y,
+            new(.05, .05, height), new(.85, .05, height), new(.05, .85, height),
+            new(.15, .15, pinch),
+            new(.16, .15, pinch), new(.15, .16, pinch),
+            new(.7, .15, limit), new(.71, .15, limit), new(.7, .16, limit)];
+        Surface large = sign > 0 ? Inside : Outside;
+        Surface small = sign > 0 ? new(Side.Outside, [new(6, 8, 7), new(9, 11, 10)]) :
+            new(Side.Inside, [new(6, 7, 8), new(9, 10, 11)]);
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        var q = solver.Solve(p, X, Y, [large, small]).Positions;
+        Assert.Equal(q, solver.Solve(p, X, Y, [small, large]).Positions);
+        foreach (var point in p[9..])
+        {
+            double z = (1 - point.X - point.Y) * q[0].Z + point.X * q[1].Z + point.Y * q[2].Z;
+            Assert.InRange(z, Math.Min(height, limit) - 1e-7, Math.Max(height, limit) + 1e-7);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void CloseOppositeContactsAcrossAnEdgeUseBothFaces(int sign)
+    {
+        Point3[] p = [default, X, Y, X + Y,
+            new(.45, .45, sign * .01), new(.44, .45, sign * .01), new(.45, .44, sign * .01),
+            new(.55, .55, -sign * .01), new(.56, .55, -sign * .01), new(.55, .56, -sign * .01)];
+        Surface first = sign > 0 ? new(Side.Inside, [new(4, 5, 6)]) : new(Side.Outside, [new(4, 6, 5)]);
+        Surface second = sign > 0 ? new(Side.Outside, [new(7, 9, 8)]) : new(Side.Inside, [new(7, 8, 9)]);
+        var solver = new SurfaceContactSolver([new(0, 1, 2), new(1, 3, 2)], [.1, .1, .1, .1]);
+        var q = solver.Solve(p, X, Y, [first, second]).Positions;
+        var reverse = new SurfaceContactSolver([new(1, 3, 2), new(0, 1, 2)], [.1, .1, .1, .1]);
+        Assert.Equal(q, reverse.Solve(p, X, Y, [second, first]).Positions);
+        AssertClear(q, p[4..7]);
+        foreach (var point in p[7..])
+        {
+            double z = (1 - point.Y) * q[1].Z + (1 - point.X) * q[2].Z + (point.X + point.Y - 1) * q[3].Z;
+            Assert.True(Math.Sign(point.Z) * (point.Z - z) <= 1e-7);
+        }
+    }
+
     [Fact]
     public void InitiallyClearOppositeSurfaceCanBlockTheProposedMove()
     {

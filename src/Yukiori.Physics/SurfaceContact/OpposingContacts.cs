@@ -105,8 +105,11 @@ internal static class OpposingContacts
             .Select(group => (Face: mesh.Faces[group.Key], Hits: group.ToArray())).ToArray();
         for (int pass = 0; pass < MaxProjectionPasses; pass++)
         {
-            foreach (var pair in opposing)
-                ProjectHeightDifference(pair.Face, pair.Hits, caps, trial);
+            // Try the individual half-spaces first. A single projection may
+            // already clear both sides without moving a distant contact.
+            if (pass > 0)
+                foreach (var pair in opposing)
+                    ProjectHeightDifference(pair.Face, pair.Hits, caps, trial);
             bool changed = false;
             foreach (var hit in hits)
             {
@@ -119,38 +122,41 @@ internal static class OpposingContacts
         return hits.All(h => Residual(mesh, h, trial) <= ProjectedContacts.DepthTolerance);
     }
 
-    // Recover feasible slopes next to a pinch. On the other faces preserve the
-    // local allowance: neither side may exceed the total residual of the initial
-    // history-preserving pose. All faces still share the same vertex offsets.
-    private static Hit[] LocalBounds(Panel mesh, Hit[] region, double[] caps, double[] offsets, double[] trial)
+    // Relax only paired samples in the neighborhood of an actual pinch. Vertex
+    // bounds can overlap merely because two distant contacts share a triangle.
+    // A one-sided sample keeps its depth, even on the pinched face itself.
+    private static Hit[] LocalBounds(Panel mesh, Hit[] region, double[] caps)
     {
-        List<Hit> bounds = [];
-        foreach (var group in region.GroupBy(h => h.Face))
+        var overlap = new double[mesh.Count];
+        var paired = new bool[region.Length];
+        foreach (var group in Enumerable.Range(0, region.Length).GroupBy(i => region[i].Face))
         {
-            var hits = group.ToArray();
             var face = mesh.Faces[group.Key];
-            trial[face.A] = offsets[face.A];
-            trial[face.B] = offsets[face.B];
-            trial[face.C] = offsets[face.C];
-            // Honor the one-ring allowance on neighboring faces that already
-            // admit a common height. Only separated bounds require a new slope.
-            double lower = double.NegativeInfinity, upper = double.PositiveInfinity;
-            foreach (var hit in hits)
-            {
-                if (hit.Sign > 0) lower = Math.Max(lower, hit.Depth);
-                else upper = Math.Min(upper, -hit.Depth);
-            }
-            if (lower > upper + ProjectedContacts.DepthTolerance && TryProject(mesh, hits, caps, trial))
-            {
-                bounds.AddRange(hits);
-                continue;
-            }
-
-            double allowance = hits.GroupBy(h => h.Sign)
-                .Sum(side => Math.Max(0, side.Max(h => Residual(mesh, h, offsets))));
-            foreach (var hit in hits) bounds.Add(hit with { Depth = hit.Depth - allowance });
+            var outside = group.Where(i => region[i].Sign < 0).ToArray();
+            foreach (int i in group.Where(i => region[i].Sign > 0))
+                foreach (int j in outside)
+                {
+                    Point3 delta = region[i].Weights - region[j].Weights;
+                    if (delta.Max > ProjectedContacts.ClipSlack || delta.Min < -ProjectedContacts.ClipSlack) continue;
+                    paired[i] = paired[j] = true;
+                    double gap = region[i].Depth + region[j].Depth;
+                    if (gap <= ProjectedContacts.DepthTolerance) continue;
+                    overlap[face.A] = Math.Max(overlap[face.A], gap);
+                    overlap[face.B] = Math.Max(overlap[face.B], gap);
+                    overlap[face.C] = Math.Max(overlap[face.C], gap);
+                }
         }
-        return bounds.ToArray();
+
+        var bounds = new Hit[region.Length];
+        for (int i = 0; i < region.Length; i++)
+        {
+            var hit = region[i];
+            var face = mesh.Faces[hit.Face];
+            double allowance = paired[i] ? face.Sample(overlap).Max : 0;
+            double reach = hit.Weights.Dot(face.Sample(caps));
+            bounds[i] = hit with { Depth = Math.Min(hit.Depth - allowance, reach) };
+        }
+        return bounds;
     }
 
     private static void Refine(Panel mesh, List<Hit> hits, double[] caps, double[] offsets)
@@ -179,7 +185,7 @@ internal static class OpposingContacts
             if (region.All(h => h.IsVertex || Residual(mesh, h, offsets) <= ProjectedContacts.DepthTolerance)) continue;
             if (!TryProject(mesh, region, caps, trial))
             {
-                var bounds = LocalBounds(mesh, region, caps, offsets, trial);
+                var bounds = LocalBounds(mesh, region, caps);
                 offsets.CopyTo(trial, 0);
                 if (!TryProject(mesh, bounds, caps, trial)) continue;
             }

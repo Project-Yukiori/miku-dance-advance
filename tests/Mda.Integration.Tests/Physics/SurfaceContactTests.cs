@@ -253,6 +253,26 @@ public sealed class SurfaceContactTests
         Assert.Equal(previous[3], q.Offsets[3]);
     }
 
+    [Theory]
+    [InlineData(.2, .2, .05)]
+    [InlineData(.5, .5, .04)]
+    [InlineData(.2, .2, -.05)]
+    [InlineData(.5, .5, -.04)]
+    public void OneSidedContactNextToAPinchKeepsItsDepth(double u, double v, double depth)
+    {
+        Point3[] pose = [default, X, Y, X + Y,
+            new(u, v, depth), new(u - .01, v, 0), new(u, v - .01, 0),
+            new(1, 1, .01), new(.99, 1, .01), new(1, .99, .01),
+            new(1, 1, -.01), new(.99, 1, -.01), new(1, .99, -.01)];
+        Surface patch = depth > 0 ? new(Side.Inside, [new(4, 5, 6)]) : new(Side.Outside, [new(4, 6, 5)]);
+        var solver = new SurfaceContactSolver([new(0, 1, 2), new(1, 3, 2)], [.1, .1, .1, .1]);
+        var result = solver.Solve(pose, X, Y, [patch, new(Side.Inside, [new(7, 8, 9)]),
+            new(Side.Outside, [new(10, 12, 11)])]);
+        var q = result.Positions;
+        Assert.Equal(depth, (1 - u - v) * q[0].Z + u * q[1].Z + v * q[2].Z, 12);
+        Assert.Equal(0, q[3].Z);
+    }
+
     [Fact]
     public void InitiallyClearOppositeSurfaceCanBlockTheProposedMove()
     {

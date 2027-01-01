@@ -12,9 +12,17 @@ public enum SurfaceFit
     IncompleteWidths, OutsideBounds, Accepted
 }
 
+public enum SectionStatus { Insufficient, Inconsistent, OutsideBounds, MissingNeighbor, Disagreement, Accepted }
+
+/// <summary>Partial cross sections, in model units. NeighborRadius is the adjacent mesh
+/// radius scaled to the target segment's proportions, never a replacement for local evidence.</summary>
+public sealed record SectionEstimate(SectionStatus Status, int Count, double? LocalRadius = null,
+    double? NeighborRadius = null, bool? NearEnd = null);
+
 internal static class SegmentSections
 {
-    private const int RayPairs = 8, MinimumPairs = 6;
+    private const int RayPairs = 8, MinimumPairs = 6, MinimumSections = 3;
+    private const double SurfaceFactor = 1.50;
     private static readonly Point3[] Rays = Enumerable.Range(0, 2 * RayPairs)
         .Select(i => new Point3(Math.Cos(i * Math.PI / RayPairs), 0, Math.Sin(i * Math.PI / RayPairs))).ToArray();
 
@@ -35,7 +43,7 @@ internal static class SegmentSections
             double surface = distances.Length >= 2 ? Quantile(distances, .75) : 0;
             if (surface > 0)
             {
-                cap = Math.Min(cap, 1.50 * surface);
+                cap = Math.Min(cap, SurfaceFactor * surface);
                 floor = Math.Max(floor, .45 * surface);
             }
         }
@@ -49,6 +57,14 @@ internal static class SegmentSections
     {
         if (triangles.Length == 0) return (SurfaceFit.NoTriangles, 0);
         if (!reliable) return (SurfaceFit.LimitedSupport, 0);
+        var (local, length) = Local(axis, points, triangles, across);
+        var (status, radius) = across.HasValue ? Widths(local.Values) : Rings(local, triangles);
+        return (status, length * radius);
+    }
+
+    private static (Dictionary<int, Point3>, double) Local(Segment axis, Dictionary<int, Point3> points,
+        Face[] triangles, Point3? across)
+    {
         var delta = axis.End - axis.Start;
         var y = delta.Unit();
         double length = delta.Length();
@@ -62,8 +78,7 @@ internal static class SegmentSections
             var p = points[i] - axis.Start;
             local.Add(i, new(p.Dot(x) / length, p.Dot(y) / length, p.Dot(z) / length));
         }
-        var (status, radius) = across.HasValue ? Widths(local.Values) : Rings(local, triangles);
-        return (status, length * radius);
+        return (local, length);
     }
 
     private static (SurfaceFit, double) Widths(IEnumerable<Point3> points)
@@ -89,8 +104,54 @@ internal static class SegmentSections
 
     private static (SurfaceFit, double) Rings(Dictionary<int, Point3> points, Face[] triangles)
     {
-        var radii = new List<double>();
-        int first = 10, last = 0;
+        var rings = Sample(points, triangles).ToArray();
+        if (rings.Length < MinimumSections || rings[^1].Station - rings[0].Station < 3)
+            return (SurfaceFit.SparseSections, 0);
+        if (rings[0].Station > 5 || rings[^1].Station < 5) return (SurfaceFit.OneSided, 0);
+        return (SurfaceFit.Accepted, Quantile(rings.Select(r => r.Radius).Order().ToArray(), .5));
+    }
+
+    // A short run cannot establish a full mesh fit. Only extrapolate from the half
+    // facing a measured neighbor. Check individual rays too: averaging opposing hits
+    // alone would let a badly off-center or flattened patch look circular.
+    public static SectionEstimate Corroborate(Segment axis, Dictionary<int, Point3> points, Face[] triangles,
+        RadiusRange bounds, double? startRadius, double? endRadius)
+    {
+        var (local, length) = Local(axis, points, triangles, null);
+        var rings = Sample(local, triangles).ToArray();
+        int count = rings.Length;
+        if (count < MinimumSections) return new(SectionStatus.Insufficient, count);
+        var radii = rings.Select(r => length * r.Radius).Order().ToArray();
+        double radius = Quantile(radii, .5);
+        if (radii.Any(r => bounds.Check(r) != ShapeIssue.None))
+            return new(SectionStatus.OutsideBounds, count, radius);
+        if (rings[^1].Station - rings[0].Station != count - 1 ||
+            (rings[0].Station < 5 && rings[^1].Station > 5) ||
+            !Consistent(radii[0], radii[^1]) || rings.Any(r => !r.Balanced()))
+            return new(SectionStatus.Inconsistent, count, radius);
+
+        bool nearEnd = rings[0].Station >= 5;
+        double? neighbor = nearEnd ? endRadius : startRadius;
+        var status = neighbor == null ? SectionStatus.MissingNeighbor
+            : radii.All(r => Consistent(r, neighbor.Value)) ? SectionStatus.Accepted : SectionStatus.Disagreement;
+        return new(status, count, radius, neighbor, nearEnd);
+    }
+
+    private static bool Consistent(double a, double b) => Math.Max(a, b) <= SurfaceFactor * Math.Min(a, b);
+
+    private readonly record struct Ring(int Station, double Radius, double[] Hits)
+    {
+        public bool Balanced()
+        {
+            int pairs = 0;
+            for (int i = 0; i < RayPairs; i++)
+                if (Consistent(Hits[i], Radius) && Consistent(Hits[i + RayPairs], Radius)) pairs++;
+            return pairs >= MinimumPairs;
+        }
+    }
+
+    private static IEnumerable<Ring> Sample(Dictionary<int, Point3> points, Face[] triangles)
+    {
         for (int station = 2; station <= 8; station++)
         {
             var hits = new double[Rays.Length];
@@ -104,13 +165,8 @@ internal static class SegmentSections
                 if (double.IsFinite(mean)) pairs.Add(mean);
             }
             if (pairs.Count < MinimumPairs) continue;
-            radii.Add(Quantile(pairs.Order().ToArray(), .5));
-            first = Math.Min(station, first);
-            last = station;
+            yield return new(station, Quantile(pairs.Order().ToArray(), .5), hits);
         }
-        if (radii.Count < 3 || last - first < 3) return (SurfaceFit.SparseSections, 0);
-        if (first > 5 || last < 5) return (SurfaceFit.OneSided, 0);
-        return (SurfaceFit.Accepted, Quantile(radii.Order().ToArray(), .5));
     }
 
     private static void Intersect(Point3 a, Point3 b, Point3 c, double height, double[] hits)

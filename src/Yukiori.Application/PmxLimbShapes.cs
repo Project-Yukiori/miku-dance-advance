@@ -4,6 +4,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using System.Text.Json.Serialization;
 using Yukiori.Formats;
 using Yukiori.Physics;
 using Yukiori.Physics.SurfaceContact;
@@ -22,6 +23,11 @@ public sealed record LimbProfile(string ModelSha256, IReadOnlyDictionary<LimbKey
 public sealed record LimbShape(LimbKey Key, LimbLocation Location, IReadOnlyList<int> RelatedBodies,
     ShapeAnalysis Analysis, ShapeReference Reference, IReadOnlyDictionary<string, bool> Contacts)
 {
+    /// <summary>Present only for an enhanced retry. Analysis retains the standard result,
+    /// including its rejection. Use Reference for the final geometry.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SectionEstimate? Enhancement { get; init; }
+
     internal bool HasVerifiedChain { get; init; }
 }
 
@@ -29,28 +35,38 @@ public sealed record LimbShape(LimbKey Key, LimbLocation Location, IReadOnlyList
 /// to third joints. No fingertip extrapolation, physics registration or playback mutation.</summary>
 public static class PmxLimbShapes
 {
-    public static IReadOnlyList<LimbShape> Analyze(PmxModel model) => AnalyzeCore(model, null);
+    public static IReadOnlyList<LimbShape> Analyze(PmxModel model) => AnalyzeCore(model, null, false);
+
+    /// <summary>Additionally consider partial arm sections corroborated by the adjacent
+    /// segment's mesh. Does not change contact permissions or replace a usable reference.</summary>
+    public static IReadOnlyList<LimbShape> AnalyzeEnhanced(PmxModel model) => AnalyzeCore(model, null, true);
 
     /// <summary>The caller supplies the SHA-256 of the original model bytes. Reuse the same
     /// profile on reanalysis. Automatic results and manual choices are kept separate.</summary>
     public static IReadOnlyList<LimbShape> Analyze(PmxModel model, string modelSha256, LimbProfile profile)
+        => AnalyzeCore(model, Validate(modelSha256, profile), false);
+
+    public static IReadOnlyList<LimbShape> AnalyzeEnhanced(PmxModel model, string modelSha256, LimbProfile profile)
+        => AnalyzeCore(model, Validate(modelSha256, profile), true);
+
+    private static LimbProfile Validate(string modelSha256, LimbProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
         if (modelSha256 is not { Length: 64 } || !modelSha256.All(char.IsAsciiHexDigit) ||
             !modelSha256.Equals(profile.ModelSha256, StringComparison.OrdinalIgnoreCase) || profile.Overrides == null)
             throw new ArgumentException("Invalid profile binding.", nameof(profile));
-        return AnalyzeCore(model, profile);
+        return profile;
     }
 
-    private static List<LimbShape> AnalyzeCore(PmxModel model, LimbProfile? profile)
+    private static List<LimbShape> AnalyzeCore(PmxModel model, LimbProfile? profile, bool enhanced)
     {
         ArgumentNullException.ThrowIfNull(model);
         var skeleton = new PmxLimbSkeleton(model.Bones);
-        return Analyze(model, skeleton, new PmxLimbSurface(model, skeleton.BodyBones()), profile);
+        return Analyze(model, skeleton, new PmxLimbSurface(model, skeleton.BodyBones()), profile, enhanced);
     }
 
     internal static List<LimbShape> Analyze(PmxModel model, PmxLimbSkeleton skeleton,
-        PmxLimbSurface surface, LimbProfile? profile)
+        PmxLimbSurface surface, LimbProfile? profile, bool enhanced)
     {
         var edits = profile?.Overrides.ToDictionary() ?? [];
         var result = new List<LimbShape>();
@@ -72,7 +88,46 @@ public static class PmxLimbShapes
             result.Add(new(key, location, links, analysis, reference, contacts) { HasVerifiedChain = verified });
         }
         if (edits.Count != 0) throw new ArgumentException("Unknown limb binding.", nameof(profile));
+        if (enhanced) Enhance(result, surface);
         return result;
+    }
+
+    private static void Enhance(List<LimbShape> shapes, PmxLimbSurface surface)
+    {
+        for (int i = 0; i < shapes.Count; i++)
+        {
+            var shape = shapes[i];
+            if (shape.Key.Part is not (LimbPart.UpperArm or LimbPart.Forearm) ||
+                shape.Reference.Source != ShapeSource.Skip ||
+                shape.Analysis.Fit is not (SurfaceFit.SparseSections or SurfaceFit.OneSided)) continue;
+
+            var evidence = shape.Location.Evidence!;
+            var axis = new Segment(Point(evidence.Bind.Start), Point(evidence.Bind.End));
+            var bounds = new RadiusRange(shape.Analysis.MinimumRadius, shape.Analysis.MaximumRadius);
+            var (points, faces) = surface.Geometry(evidence);
+            var estimate = SegmentSections.Corroborate(axis, points, faces, bounds,
+                Neighbor(start: true), Neighbor(start: false));
+            var reference = estimate.Status == SectionStatus.Accepted &&
+                SegmentShapes.Auxiliary(axis, bounds, estimate.LocalRadius!.Value) is { } capsule
+                ? new ShapeReference(ShapeSource.LocalSections, [], capsule) : shape.Reference;
+            shapes[i] = shape with { Enhancement = estimate, Reference = reference };
+
+            // Only independently fitted meshes across the shared joint qualify.
+            // Height cancels when comparing the two nominal radius proportions.
+            double? Neighbor(bool start)
+            {
+                foreach (var other in shapes)
+                {
+                    if (other.Key.Side != shape.Key.Side || other.Key.Finger != null ||
+                        other.Reference.Source != ShapeSource.Mesh) continue;
+                    if (start ? other.Location.ControlEnd == shape.Location.ControlStart
+                        : other.Location.ControlStart == shape.Location.ControlEnd)
+                        return other.Reference.Capsule!.Value.Radius * Proportions(shape.Key).RadiusOverHeight
+                            / Proportions(other.Key).RadiusOverHeight;
+                }
+                return null;
+            }
+        }
     }
 
     private static ShapeReference Apply(LimbOverride edit, Dictionary<string, bool> contacts, ShapeReference automatic)

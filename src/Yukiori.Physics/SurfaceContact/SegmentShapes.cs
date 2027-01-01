@@ -8,7 +8,7 @@ using System.Numerics;
 
 namespace Yukiori.Physics.SurfaceContact;
 
-public enum ShapeSource { Skip, Author, Mesh, Skeleton, Manual }
+public enum ShapeSource { Skip, Author, Mesh, Skeleton, Manual, LocalSections }
 public enum BodySelection { NotChecked, Missing, Rejected, InsufficientCoverage, Reused }
 public enum ShapeRejection
 {
@@ -60,21 +60,22 @@ internal static class SegmentShapes
         var (fit, radius) = SegmentSections.Fit(axis, points, faces, reliable, across);
         if (fit == SurfaceFit.Accepted)
         {
-            if (Auxiliary(radius) is { } mesh) return Result(new(ShapeSource.Mesh, [], mesh), fit);
+            if (Auxiliary(axis, bounds, radius) is { } mesh) return Result(new(ShapeSource.Mesh, [], mesh), fit);
             fit = SurfaceFit.OutsideBounds;
         }
         double estimated = Math.Min(ratios.RadiusOverLength * length, ratios.RadiusOverHeight * height);
-        return Result(Auxiliary(estimated) is { } fallback
+        return Result(Auxiliary(axis, bounds, estimated) is { } fallback
             ? new(ShapeSource.Skeleton, [], fallback) : new(ShapeSource.Skip, []), fit, estimated);
+    }
 
-        ReferenceCapsule? Auxiliary(double r)
-        {
-            // Coaxial by construction. Insetting by at most the radius covers both
-            // ends. The largest allowed radius (.65 L) keeps the span below 2.5 L.
-            if (bounds.Check(r) != ShapeIssue.None) return null;
-            var inset = Math.Min(r / length, .25) * (axis.End - axis.Start);
-            return new(ToVector(axis.Start + inset), ToVector(axis.End - inset), r);
-        }
+    internal static ReferenceCapsule? Auxiliary(Segment axis, RadiusRange bounds, double r)
+    {
+        // Coaxial by construction. Insetting by at most the radius covers both
+        // ends. The largest allowed radius (.65 L) keeps the span below 2.5 L.
+        if (bounds.Check(r) != ShapeIssue.None) return null;
+        var delta = axis.End - axis.Start;
+        var inset = Math.Min(r / delta.Length(), .25) * delta;
+        return new(ToVector(axis.Start + inset), ToVector(axis.End - inset), r);
     }
 
     private static Vector3 ToVector(Point3 p) => new((float)p.X, (float)p.Y, (float)p.Z);

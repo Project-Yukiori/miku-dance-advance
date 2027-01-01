@@ -98,8 +98,10 @@ internal sealed class PanelTopology
             var (a, b, x, f) = edge;
             var (d, c, y, g) = other;
             // Opposite half-edge directions establish winding even on sharp folds.
-            // A match at all three corners belongs to explicit back pairing instead.
-            if (Near(a, b) || Near(c, d) || Near(x, y) || Area(faces[f]) == default || Area(faces[g]) == default ||
+            // When all three corners are close, only an exact common edge can distinguish
+            // thin neighbors. An exact reverse triangle still needs explicit back pairing.
+            if (Near(x, y) && (rest[x] == rest[y] || rest[a] != rest[c] || rest[b] != rest[d])) continue;
+            if (Area(faces[f]) == default || Area(faces[g]) == default ||
                 !compatible(a, c) || !compatible(b, d)) continue;
             Connect(a, c);
             Connect(b, d);

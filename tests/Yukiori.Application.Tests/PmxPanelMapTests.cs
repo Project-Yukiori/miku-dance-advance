@@ -153,11 +153,37 @@ public sealed class PmxPanelMapTests
         Assert.Equal(p[2], p[4]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SearchRadiusDoesNotEraseShortSeamsOrWeldThinTriangles(bool shortEdge)
+    {
+        var a = shortEdge ? -X / 16384 : default;
+        var b = shortEdge ? default : X;
+        var height = shortEdge ? Y : Y / 32768;
+        var model = Mesh([a, b, a + height, b, a, -height], [new(0, 1, 2), new(3, 4, 5)]);
+        var map = PmxPanelMap.Bind(model, Pair, true);
+        int tip = shortEdge ? 1 : 0;
+        var delta = new Vector3[map.Weights.Count];
+        delta[map.SourceToNode[tip]] = Z / 8;
+        var p = Positions(model);
+        Assert.True(map.TryApply(p, Enumerable.Repeat(Z, 6).ToArray(), delta));
+        Assert.Equal(Z / 8, p[tip]);
+        Assert.Equal(p[1], p[3]);
+        Assert.Equal(p[0], p[4]);
+        Assert.Single(map.NodeToSource[map.SourceToNode[2]]);
+        Assert.Single(map.NodeToSource[map.SourceToNode[5]]);
+    }
+
     [Fact]
     public void SeamDiscoveryDoesNotClaimAnUnpairedReverseFace()
     {
-        var model = Mesh([default, X, Y, X, default, Y], [new(0, 1, 2), new(3, 4, 5)]);
-        Assert.Equal(6, PmxPanelMap.Bind(model, Pair, true).NodeToSource.Count);
+        var offset = Z / 32768;
+        foreach (var gap in new[] { Vector3.Zero, offset })
+        {
+            var model = Mesh([default, X, Y, X + gap, gap, Y + gap], [new(0, 1, 2), new(3, 4, 5)]);
+            Assert.Equal(6, PmxPanelMap.Bind(model, Pair, true).NodeToSource.Count);
+        }
     }
 
     [Fact]

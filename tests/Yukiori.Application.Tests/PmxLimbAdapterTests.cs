@@ -242,7 +242,7 @@ public sealed class PmxLimbAdapterTests
             PmxLimbAdapter.Analyze(Model(name)).Locations.Single(x => x.Side == LimbSide.Right && x.Part == part);
 
         public PmxModel Model(string name = "Skin", float scale = 1, int? indexCount = null,
-            PmxRigidBody[]? bodies = null) => new()
+            PmxRigidBody[]? bodies = null, PmxSoftBody[]? softBodies = null) => new()
         {
             Header = EditedMotionProjectTests.Model().Header,
             Name = "", EnglishName = "", Comment = "", EnglishComment = "", Textures = [],
@@ -261,7 +261,7 @@ public sealed class PmxLimbAdapterTests
                 SphereTextureIndex = -1, SphereMode = PmxSphereMode.None, ToonMode = PmxToonMode.Separate,
                 ToonTextureIndex = -1, Memo = "", FaceVertexCount = indexCount ?? vertices.Count
             }],
-            Morphs = [], DisplayFrames = [], Joints = [], RigidBodies = bodies ?? [], SoftBodies = []
+            Morphs = [], DisplayFrames = [], Joints = [], RigidBodies = bodies ?? [], SoftBodies = softBodies ?? []
         };
     }
 }

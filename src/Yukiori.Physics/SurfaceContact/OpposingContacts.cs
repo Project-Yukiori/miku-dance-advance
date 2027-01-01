@@ -15,7 +15,8 @@ internal static class OpposingContacts
 
     // Conservative vertex intervals give a stable starting pose and a local
     // history fallback. They can conflict even when the actual contacts do not.
-    public static double[] Resolve(Panel mesh, List<Hit> hits, double[] caps, double[]? previous)
+    public static double[] Resolve(Panel mesh, List<Hit> hits, double[] caps, double[]? previous,
+        bool retainNeighbors)
     {
         var lower = Enumerable.Repeat(double.NegativeInfinity, mesh.Count).ToArray();
         var upper = Enumerable.Repeat(double.PositiveInfinity, mesh.Count).ToArray();
@@ -50,16 +51,25 @@ internal static class OpposingContacts
         // an earlier frame supplied offsets.
         var active = hits.Where(h => h.Depth + h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)) > 0).ToArray();
         var envelope = ProjectedContacts.Envelope(active).ToArray();
-        var held = new double[mesh.Count];
+        var held = new bool[mesh.Count];
         if (previous != null)
         {
             foreach (var (first, opposite, _) in envelope)
             {
                 if (opposite is not Hit other || first.Depth + other.Depth <= ProjectedContacts.DepthTolerance) continue;
                 var face = mesh.Faces[first.Face];
-                held[face.A] = previous[face.A];
-                held[face.B] = previous[face.B];
-                held[face.C] = previous[face.C];
+                held[face.A] = held[face.B] = held[face.C] = true;
+            }
+            if (retainNeighbors)
+            {
+                // A pressure at the rim of the pinch shares its conflict budget.
+                // Do not keep an unrelated free tail alive or propagate past one edge.
+                var pinched = held.ToArray();
+                foreach (var (i, j) in mesh.Edges)
+                {
+                    if (pinched[i] && (lower[j] > 0 || upper[j] < 0)) held[j] = true;
+                    if (pinched[j] && (lower[i] > 0 || upper[i] < 0)) held[i] = true;
+                }
             }
         }
 
@@ -71,7 +81,7 @@ internal static class OpposingContacts
             double target = 0;
             if (budget[i] > 0 && double.IsFinite(lo) && double.IsFinite(hi))
             {
-                target = held[i];
+                if (held[i]) target = previous![i];
                 lo -= budget[i];
                 hi += budget[i];
             }

@@ -11,11 +11,11 @@ internal static class PanelCorrection
     private const double MinGain = 1e-12, ScaleResolution = 1e-8;
     private const int FoldPasses = 3;
 
-    private static Point3[] Shift(Point3[] p, Point3 direction, double[] offsets, double scale)
+    private static Point3[] Shift(Point3[] p, Point3 direction, double[] offsets)
     {
         var result = new Point3[p.Length];
         for (int i = 0; i < p.Length; i++)
-            result[i] = offsets[i] == 0 ? p[i] : p[i] + (offsets[i] * scale) * direction;
+            result[i] = offsets[i] == 0 ? p[i] : p[i] + offsets[i] * direction;
         return result;
     }
 
@@ -24,7 +24,7 @@ internal static class PanelCorrection
     private static void PreserveFolds(Panel mesh, Panel.Snapshot original, Point3[] p, Point3 direction, double[] amount, double[] caps)
     {
         double step = original.Median * 1e-6;
-        Point3[] q = Shift(p, direction, amount, 1);
+        Point3[] q = Shift(p, direction, amount);
         for (int pass = 0; pass < FoldPasses; pass++)
         {
             bool changed = false;
@@ -58,10 +58,10 @@ internal static class PanelCorrection
         }
     }
 
-    private static double[] Spread(Panel mesh, Panel.Snapshot original, Point3[] p, Point3 direction, List<Hit> hits, double[] caps)
+    private static void Spread(Panel mesh, Panel.Snapshot original, Point3[] p, Point3 direction,
+        List<Hit> hits, double[] caps, double[] amount)
     {
         double radius = 3 * original.Median;
-        var amount = new double[p.Length];
         var weights = new double[p.Length];
         // Stable order for tied and repeated witnesses.
         foreach (var hit in ProjectedContacts.Ordered(mesh, hits.Where(h => h.Depth > ProjectedContacts.DepthTolerance)))
@@ -98,7 +98,6 @@ internal static class PanelCorrection
             Distribute(hit, face, rest, weights, caps, amount);
         }
         PreserveFolds(mesh, original, p, direction, amount, caps);
-        return amount;
     }
 
     // Each pass either meets the gap or saturates at least one of the three
@@ -119,18 +118,33 @@ internal static class PanelCorrection
         }
     }
 
-    public static Correction Solve(Panel mesh, Point3[] p, Point3 normal, List<Hit> hits, double[] caps, double[]? previous)
+    public static Correction Solve(Panel mesh, Point3[] p, Point3 normal, List<Hit> hits, double[] caps,
+        double[]? previous, bool rebound)
     {
         int sign = hits.Find(h => h.Depth > ProjectedContacts.DepthTolerance).Sign;
-        if (sign == 0) return new(p, new double[p.Length], 1);
+        bool release = rebound && previous != null && previous.Any(d => d != 0);
+        if (sign == 0 && !release) return new(p, new double[p.Length], 1);
 
         var original = new Panel.Snapshot(mesh, p);
+        var current = sign == 0 ? new Correction(p, new double[p.Length], 1) :
+            Contact(mesh, original, p, normal, hits, caps, previous, sign, rebound);
+        if (!release) return current;
+
+        var target = PanelRebound.Target(mesh, hits, caps, current.Offsets, previous!);
+        return target == null ? current : Limit(original, p, normal, target, current);
+    }
+
+    private static Correction Contact(Panel mesh, Panel.Snapshot original, Point3[] p, Point3 normal,
+        List<Hit> hits, double[] caps, double[]? previous, int sign, bool rebound)
+    {
         double[] offsets;
         if (hits.Any(h => h.Sign != sign && h.Depth > ProjectedContacts.DepthTolerance))
-            offsets = OpposingContacts.Resolve(mesh, hits, caps, previous);
+            offsets = OpposingContacts.Resolve(mesh, hits, caps, previous, rebound);
         else
         {
-            offsets = Spread(mesh, original, p, sign * normal, hits, caps);
+            offsets = new double[p.Length];
+            if (rebound) ProjectedContacts.SeedSupports(mesh, p, hits, caps, sign, offsets);
+            Spread(mesh, original, p, sign * normal, hits, caps, offsets);
             // At tangency capture the shared bound before a pinch begins. Otherwise
             // the next step would inherit different offsets on the same contact face.
             bool ReachesOpposite(Hit hit)
@@ -140,24 +154,43 @@ internal static class PanelCorrection
                 return movement > 0 && hit.Depth + movement >= -ProjectedContacts.DepthTolerance;
             }
             if (hits.Any(ReachesOpposite))
-                offsets = OpposingContacts.Resolve(mesh, hits, caps, previous);
+                offsets = OpposingContacts.Resolve(mesh, hits, caps, previous, rebound);
             else if (sign < 0)
                 for (int i = 0; i < offsets.Length; i++) offsets[i] = -offsets[i];
         }
 
         if (offsets.Any(d => !double.IsFinite(d))) throw new InvalidDataException("Invalid offset.");
-        var full = Shift(p, normal, offsets, 1);
-        if (original.Allows(full)) return new(full, offsets, 1);
+        return Limit(original, p, normal, offsets);
+    }
 
-        // Always shrink toward this pose. Previous offsets may belong to a different pose.
+    // Contact shrinks toward the current pose. Only the excess over this step's
+    // accepted contact may shrink during release. Scale describes contact alone.
+    private static Correction Limit(Panel.Snapshot original, Point3[] p, Point3 normal,
+        double[] target, Correction? contact = null)
+    {
+        var full = Shift(p, normal, target);
+        if (original.Allows(full)) return new(full, target, contact?.Scale ?? 1);
+
+        var trial = new double[target.Length];
+        void Interpolate(double scale)
+        {
+            for (int i = 0; i < trial.Length; i++)
+            {
+                double start = contact?.Offsets[i] ?? 0;
+                trial[i] = start + scale * (target[i] - start);
+            }
+        }
+
         double lo = 0, hi = 1;
         while (hi - lo > ScaleResolution)
         {
             double mid = (lo + hi) / 2;
-            if (original.Allows(Shift(p, normal, offsets, mid))) lo = mid;
+            Interpolate(mid);
+            if (original.Allows(Shift(p, normal, trial))) lo = mid;
             else hi = mid;
         }
-        for (int i = 0; i < offsets.Length; i++) offsets[i] *= lo;
-        return new(Shift(p, normal, offsets, 1), offsets, lo);
+        if (lo == 0 && contact != null) return contact;
+        Interpolate(lo);
+        return new(Shift(p, normal, trial), trial, contact?.Scale ?? lo);
     }
 }

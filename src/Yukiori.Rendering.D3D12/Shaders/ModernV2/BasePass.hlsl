@@ -441,7 +441,8 @@ MdaV2SurfaceOutput EvaluateBuiltInModernV2Surface(MdaV2SurfaceInput sIn)
         surface.NativeScale = 0.0;
     MdaV2NativeFeedback lights;
     MdaV2NativeReceiver receiver = MdaV2NativeReceiverAt(sIn.WorldPosition);
-    if (!facial && !neutral && (g_FrameFeatureFlags.x & MDA_FRAME_FLAG_HAS_PHYSICAL_STAGE) != 0u)
+    if (!facial && !neutral
+        && (g_FrameFeatureFlags.x & (MDA_FRAME_FLAG_HAS_PHYSICAL_STAGE | MDA_FRAME_FLAG_HAS_INDOOR_STAGE)) != 0u)
     {
         receiver.Dx = worldDx;
         receiver.Dy = worldDy;

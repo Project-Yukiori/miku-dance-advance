@@ -244,6 +244,7 @@ public sealed class ModernV2ShaderContractStaticTests
             [nameof(ModernV2FrameFeatureFlags.AllowCharacterSky)] = "MDA_FRAME_FLAG_ALLOW_CHAR_SKY",
             [nameof(ModernV2FrameFeatureFlags.HasEnvFill)] = "MDA_FRAME_FLAG_HAS_ENV_FILL",
             [nameof(ModernV2FrameFeatureFlags.HasPhysicalStage)] = "MDA_FRAME_FLAG_HAS_PHYSICAL_STAGE",
+            [nameof(ModernV2FrameFeatureFlags.HasIndoorStage)] = "MDA_FRAME_FLAG_HAS_INDOOR_STAGE",
             [nameof(ModernV2FrameFeatureFlags.GiEnabled)] = "MDA_GI_FLAG_ENABLED",
             [nameof(ModernV2FrameFeatureFlags.GiAdditive)] = "MDA_GI_FLAG_ADDITIVE",
             [nameof(ModernV2FrameFeatureFlags.GiPreserveBands)] = "MDA_GI_FLAG_PRESERVE_BANDS",

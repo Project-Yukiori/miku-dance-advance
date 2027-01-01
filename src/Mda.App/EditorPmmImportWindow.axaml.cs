@@ -13,13 +13,14 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Yukiori.Application;
 using Yukiori.Formats;
 using static Mda.App.EditorLocalization;
 
 namespace Mda.App;
 
-/// <summary>Explicit per-instance role confirmation over a detached PMM plan. No filename heuristics or implicit defaults.</summary>
+/// <summary>Explicit per-instance role confirmation over a detached PMM plan with geometry/skeleton auto-classification pre-fill. No filename heuristics.</summary>
 public partial class EditorPmmImportWindow : Window
 {
     private static string[] RoleLabels => [Text("角色"), Text("Mda.Text.Context.Room.IndoorChoice"),
@@ -28,19 +29,25 @@ public partial class EditorPmmImportWindow : Window
         new(ModelRole.Environment, false), new(ModelRole.Prop), new(ModelRole.Unspecified)];
     private readonly Dictionary<int, ComboBox> roleBoxes = [];
     private readonly HashSet<int> editedPurposeRows = [];
+    private readonly HashSet<int> manuallyLockedRows = [];
+    private readonly Dictionary<int, PmxModelClassification> rowClassifications = [];
+    private readonly Dictionary<int, TextBlock> rowAutoHintLabels = [];
     private readonly List<Action> rowLocalizations = [];
     private readonly Dictionary<int, string> displayNameOverrides = [];
     private readonly CancellationTokenSource lifetime = new();
+    private CancellationTokenSource? classificationCts;
+    private Task autoClassificationTask = Task.CompletedTask;
     private readonly bool classic;
     private readonly EditorRecentProjectsStore? recentStore;
     private string? lastRelinkDirectory;
-    private bool busy, closed, refreshingLocalization;
+    private bool busy, closed, refreshingLocalization, applyingAutoSuggestion;
     private Func<string>? operationError;
     private string importStatusSource = "确认并准备成功后替换当前工程。取消保留原工程。";
     private PmmProjectImportPlan plan;
     public PmmProjectImportPlan Plan => plan;
     public PmmImportOptions ImportOptions { get; private set; }
     public IReadOnlyDictionary<int, string> DisplayNameOverrides => new Dictionary<int, string>(displayNameOverrides);
+    internal Task AutoClassificationTask => autoClassificationTask;
 
     public EditorPmmImportWindow()
     {
@@ -58,6 +65,11 @@ public partial class EditorPmmImportWindow : Window
         this.recentStore = recentStore;
         lastRelinkDirectory = recentStore?.Load().LastRelinkDirectory;
         this.plan = plan ?? throw new ArgumentNullException(nameof(plan));
+        foreach (var row in this.plan.ModelRoleSelections)
+        {
+            if (row.Purpose is not null)
+                manuallyLockedRows.Add(row.ModelIndex);
+        }
         ImportOptions = options ?? new();
         PmmProjectName.Text = Path.GetFileName(plan.ProjectPath);
         ToolTip.SetTip(PmmProjectName, plan.ProjectPath);
@@ -74,7 +86,7 @@ public partial class EditorPmmImportWindow : Window
                 Resources["OutputFont"] = owner.FontFamily;
             }
         };
-        Closed += (_, _) => { closed = true; lifetime.Cancel(); lifetime.Dispose(); };
+        Closed += (_, _) => { closed = true; CancelRowClassification(); lifetime.Cancel(); lifetime.Dispose(); };
         KeyDown += (_, args) =>
         {
             if (args.Key != Key.Escape) return;
@@ -84,9 +96,12 @@ public partial class EditorPmmImportWindow : Window
 
     private void RenderRows()
     {
-        roleBoxes.Clear(); editedPurposeRows.Clear(); rowLocalizations.Clear(); PmmModelRows.Children.Clear();
+        CancelRowClassification();
+        roleBoxes.Clear(); editedPurposeRows.Clear(); rowLocalizations.Clear();
+        rowClassifications.Clear(); rowAutoHintLabels.Clear(); PmmModelRows.Children.Clear();
         foreach (var row in plan.ModelRoleSelections)
         {
+            int capturedModelIndex = row.ModelIndex;
             var role = new ComboBox
             {
                 Name = "PmmRole_" + row.ModelIndex, ItemsSource = RoleLabels,
@@ -97,8 +112,13 @@ public partial class EditorPmmImportWindow : Window
             AutomationProperties.SetName(role, Format("模型 #{0} 用途", row.ModelIndex));
             role.SelectionChanged += (_, _) =>
             {
-                if (!refreshingLocalization) editedPurposeRows.Add(row.ModelIndex);
-                UpdateReadiness();
+                if (!refreshingLocalization && !applyingAutoSuggestion)
+                {
+                    editedPurposeRows.Add(capturedModelIndex);
+                    manuallyLockedRows.Add(capturedModelIndex);
+                }
+                if (!applyingAutoSuggestion)
+                    UpdateReadiness();
             };
             roleBoxes.Add(row.ModelIndex, role);
             var repair = new Button
@@ -157,6 +177,17 @@ public partial class EditorPmmImportWindow : Window
             details.Children.Add(referenceLabel);
             var fileLabel = PathText(Format("文件：{0}", row.ResolvedPath ?? Text("未找到模型，请重新定位")));
             details.Children.Add(fileLabel);
+            var autoHintLabel = new TextBlock
+            {
+                Name = "PmmAutoHint_" + row.ModelIndex,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap,
+                IsVisible = false
+            };
+            autoHintLabel.Classes.Add("caption");
+            rowAutoHintLabels[row.ModelIndex] = autoHintLabel;
+            details.Children.Add(autoHintLabel);
+            rowLocalizations.Add(() => UpdateRowAutoHint(capturedModelIndex));
             if (prepared is not null)
             {
                 var binding = PmmMotionAdapter.InspectBinding(prepared.Source, prepared.Model);
@@ -224,6 +255,124 @@ public partial class EditorPmmImportWindow : Window
             PmmModelRows.Children.Add(border);
         }
         UpdateReadiness();
+        StartRowClassification(plan);
+    }
+
+    private void CancelRowClassification()
+    {
+        if (classificationCts is not { } cts) return;
+        classificationCts = null;
+        try { cts.Cancel(); }
+        catch (ObjectDisposedException) { }
+        finally { cts.Dispose(); }
+    }
+
+    private void StartRowClassification(PmmProjectImportPlan targetPlan)
+    {
+        if (closed)
+        {
+            autoClassificationTask = Task.CompletedTask;
+            return;
+        }
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        classificationCts = cts;
+        autoClassificationTask = ClassifyRowsAsync(targetPlan, cts.Token);
+    }
+
+    private async Task ClassifyRowsAsync(PmmProjectImportPlan targetPlan, CancellationToken token)
+    {
+        var workItems = new List<(int ModelIndex, PmxModel? Model, string? ResolvedPath)>(targetPlan.ModelRoleSelections.Count);
+        foreach (var row in targetPlan.ModelRoleSelections)
+        {
+            var prepared = targetPlan.Models.FirstOrDefault(model => model.Source.Index == row.ModelIndex);
+            if (prepared is not null)
+                workItems.Add((row.ModelIndex, prepared.Model, null));
+            else if (!string.IsNullOrWhiteSpace(row.ResolvedPath))
+                workItems.Add((row.ModelIndex, null, row.ResolvedPath));
+        }
+
+        if (workItems.Count == 0) return;
+
+        try
+        {
+            var results = await Task.Run(() =>
+            {
+                var computed = new List<(int ModelIndex, PmxModelClassification Classification)>(workItems.Count);
+                foreach (var item in workItems)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (item.Model is not null)
+                    {
+                        try
+                        {
+                            computed.Add((item.ModelIndex, PmxModelClassifier.Classify(item.Model)));
+                        }
+                        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+                        {
+                        }
+                    }
+                    else if (!string.IsNullOrWhiteSpace(item.ResolvedPath)
+                        && PmxModelClassifier.TryClassifyFile(item.ResolvedPath, out var fileResult))
+                    {
+                        computed.Add((item.ModelIndex, fileResult));
+                    }
+                }
+                return computed;
+            }, token).ConfigureAwait(false);
+
+            if (token.IsCancellationRequested || results.Count == 0) return;
+
+            await Dispatcher.UIThread.InvokeAsync(
+                () => ApplyAutoClassifications(targetPlan, results, token),
+                DispatcherPriority.Background,
+                token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void ApplyAutoClassifications(
+        PmmProjectImportPlan targetPlan,
+        IReadOnlyList<(int ModelIndex, PmxModelClassification Classification)> results,
+        CancellationToken token)
+    {
+        if (closed || token.IsCancellationRequested || !ReferenceEquals(plan, targetPlan)) return;
+        bool selectionChanged = false;
+        foreach (var (modelIndex, detected) in results)
+        {
+            rowClassifications[modelIndex] = detected;
+            UpdateRowAutoHint(modelIndex);
+            var row = targetPlan.ModelRoleSelections.FirstOrDefault(item => item.ModelIndex == modelIndex);
+            if (row is null || row.Purpose is not null || manuallyLockedRows.Contains(modelIndex)
+                || !roleBoxes.TryGetValue(modelIndex, out var box))
+                continue;
+            int suggestedIndex = PurposeIndex(detected.SuggestedPurpose);
+            if (suggestedIndex < 0 || suggestedIndex >= Purposes.Length || box.SelectedIndex == suggestedIndex)
+                continue;
+            applyingAutoSuggestion = true;
+            try { box.SelectedIndex = suggestedIndex; }
+            finally { applyingAutoSuggestion = false; }
+            selectionChanged = true;
+        }
+        if (selectionChanged) UpdateReadiness();
+    }
+
+    private void UpdateRowAutoHint(int modelIndex)
+    {
+        if (!rowAutoHintLabels.TryGetValue(modelIndex, out var label)) return;
+        if (rowClassifications.TryGetValue(modelIndex, out var detected))
+        {
+            label.Text = EditorModelClassificationPresenter.FormatPmmRowHint(detected);
+            ToolTip.SetTip(label, EditorModelClassificationPresenter.FormatPmmRowTooltip(detected));
+            label.IsVisible = true;
+        }
+        else
+        {
+            label.Text = "";
+            ToolTip.SetTip(label, null);
+            label.IsVisible = false;
+        }
     }
 
     private static TextBlock PathText(string text)
@@ -291,6 +440,7 @@ public partial class EditorPmmImportWindow : Window
             // Setting an already-selected value raises no SelectionChanged event, but
             // the explicit batch command still confirms the chosen lighting mode.
             editedPurposeRows.Add(pair.Key);
+            manuallyLockedRows.Add(pair.Key);
             pair.Value.SelectedIndex = PmmBatchRoleBox.SelectedIndex;
         }
         UpdateReadiness();
@@ -363,10 +513,13 @@ public partial class EditorPmmImportWindow : Window
             lastRelinkDirectory = EditorFilePickerHelpers.GetParentDirectory(path) ?? lastRelinkDirectory;
             recentStore?.RecordRelinkDirectory(path);
             var overrides = new Dictionary<int, string>(ImportOptions.ModelPathOverrides) { [modelIndex] = path };
+            var purposesForRelink = CurrentPurposes();
+            if (!manuallyLockedRows.Contains(modelIndex))
+                purposesForRelink.Remove(modelIndex);
             var nextOptions = new PmmImportOptions
             {
                 MmdDirectory = ImportOptions.MmdDirectory, SearchRoots = ImportOptions.SearchRoots,
-                ModelPathOverrides = overrides, ModelPurposes = CurrentPurposes()
+                ModelPathOverrides = overrides, ModelPurposes = purposesForRelink
             };
             importStatusSource = "正在检查模型资源…"; PmmImportStatus.Text = Text(importStatusSource);
             var token = lifetime.Token;

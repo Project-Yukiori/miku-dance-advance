@@ -405,7 +405,8 @@ internal sealed class ModernV2FrameConstantsBuilder
                 (prepared.SkyIrradianceCubeSrv != uint.MaxValue ? ModernV2FrameFeatureFlags.HasSkyEnv : 0u)
                 | (prepared.AllowCharacterSkyDiffuseAmbient ? ModernV2FrameFeatureFlags.AllowCharacterSky : 0u)
                 | (prepared.HasExplicitSkyOrEnvFill ? ModernV2FrameFeatureFlags.HasEnvFill : 0u)
-                | (prepared.HasPhysicalStage ? ModernV2FrameFeatureFlags.HasPhysicalStage : 0u),
+                | (prepared.HasPhysicalStage ? ModernV2FrameFeatureFlags.HasPhysicalStage : 0u)
+                | (prepared.HasIndoorStage ? ModernV2FrameFeatureFlags.HasIndoorStage : 0u),
                 (rayGiSrv != uint.MaxValue ? ModernV2FrameFeatureFlags.GiEnabled : 0u)
                 | (rayGiComposition == RayGiComposition.Additive ? ModernV2FrameFeatureFlags.GiAdditive : 0u)
                 | (rayGiComposition == RayGiComposition.ToonPalette && rayGiToonResponse == RayGiToonResponse.PreservePaletteBands

@@ -44,6 +44,7 @@ public sealed record OutputSettingsDraft(ViewOutputPresetDefinition Preset, Expo
     internal Yukiori.ViewOutput.Images.PngFrameReceipt? PreviewReceipt { get; init; }
     internal bool? PreviewPhysicsEnabled { get; init; }
     internal bool AllowPngOverwrite { get; init; } = true;
+    public bool IncludeAudio { get; init; } = true;
 
     public void Validate()
     {
@@ -136,7 +137,7 @@ public sealed class OutputFrameProcessorChoice(
 }
 
 /// <summary>Editable presentation copy, validated by the existing ViewOutput and FFmpeg contracts.</summary>
-public sealed class OutputSettingsViewModel : INotifyPropertyChanged
+public sealed partial class OutputSettingsViewModel : INotifyPropertyChanged
 {
     private readonly EditorPluginService? _pluginService;
     private readonly EditorExportPluginOptions? _preservedPluginOptions;
@@ -147,39 +148,44 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
     private readonly FfmpegOutputOptions _sourceEncoding;
     private readonly Vector4 _sourceBackground;
     private readonly decimal _initialFramesPerSecond;
+    private readonly uint _currentFrame;
+    private readonly uint _lastKeyframe;
     private readonly bool _hasPaletteReceiver;
     private readonly bool _supportsCaptureMemory;
     private readonly bool _hasPhysicalStageMaterial;
     private readonly FrameAntialiasing? _inheritedAntialiasing;
     private readonly int? _inheritedSpatialSamples;
-    private readonly FrameAntialiasing? _preservedAntialiasing;
     private readonly FrameAntialiasing? _automaticAntialiasing;
-    private bool IsAutomaticAa => _automaticAntialiasing.HasValue && AntialiasingIndex == AntialiasingModes.Count - 1;
-    private int _captureMemoryIndex;
+    private readonly EditorSceneAudioSummary _audioSummary;
+    private readonly EditorPreviewRuntimeInfo? _runtimeInfo;
+    private readonly Func<ViewQualityOptions?>? _getPreviewQuality;
+    private readonly string? _customPresetsPath;
+
+    private bool _refreshingLocalization;
+    private bool _syncingDimensions;
+    private bool _syncingFrameRate;
+    private bool _includeAudio = true;
     private int _mediaKindIndex = 2, _encoderIndex = 2, _rateControlIndex, _speedIndex = 1, _profileIndex, _levelIndex;
-    private int _antialiasingIndex, _smaaIndex, _spatialIndex, _surfaceOrderIndex;
-    private int _giIndex, _giCompositionIndex, _giDenoiserIndex;
-    private decimal? _giStrength, _giSamples;
-    private EditorPreviewCapabilities _giCapabilities = new();
-    private bool _giCapabilitiesReady;
     private decimal? _width = 1920, _height = 1080, _framesPerSecond = 30;
     private decimal? _startFrame, _endFrame, _preRoll, _quality = 23, _threads = 2, _timeoutSeconds = 120;
     private bool _endFrameFollowsAnimation;
     private decimal? _targetBitrate = 12_000_000, _maximumBitrate = 20_000_000, _bufferSize = 40_000_000, _keyframeInterval = 60;
-    private decimal? _diffusionStrength = .7m, _diffusionExtent = .002m;
-    private decimal? _bloomThreshold = 1.05m, _bloomIntensity = 0.25m, _bloomScatter = 0.65m;
-    private decimal? _autoEmissiveIntensity = 1.5m, _autoEmissiveThreshold = 0.65m;
-    private bool _transparentBackground, _limitBitrate, _customKeyframeInterval, _diffusionEnabled;
-    private bool _bloomEnabled, _autoEmissiveEnabled, _hasExplicitBloom, _hasExplicitAutoEmissive;
+    private bool _transparentBackground, _limitBitrate, _customKeyframeInterval;
     private string _destination = Path.Combine(EditorUserDataPaths.DefaultOutputDirectory, "MDA-output.mp4");
     private string _validationMessage = string.Empty;
     private Exception? _validationError;
 
-    private static readonly VideoEncoder[] EncoderValues = [VideoEncoder.RawVideo, VideoEncoder.H264Software,
-        VideoEncoder.HevcSoftware, VideoEncoder.Av1AomSoftware, VideoEncoder.Av1SvtSoftware,
-        VideoEncoder.H264Nvenc, VideoEncoder.HevcNvenc, VideoEncoder.Av1Nvenc];
-    private static readonly int[] SpatialValues = [1, 2, 4, 8, 16, 32];
-    private static readonly LightingMode[] GiValues = [LightingMode.Legacy, LightingMode.SoftwareRayTracing, LightingMode.HardwareRayTracing];
+    private static readonly VideoEncoder[] EncoderValues =
+    [
+        VideoEncoder.RawVideo,
+        VideoEncoder.H264Software,
+        VideoEncoder.HevcSoftware,
+        VideoEncoder.Av1AomSoftware,
+        VideoEncoder.Av1SvtSoftware,
+        VideoEncoder.H264Nvenc,
+        VideoEncoder.HevcNvenc,
+        VideoEncoder.Av1Nvenc
+    ];
 
     public OutputSettingsViewModel(OutputSettingsDraft? current = null, uint currentFrame = 0, uint lastKeyframe = 0,
         bool hasPaletteReceiver = false, ViewQualityOptions? defaultQuality = null, bool supportsCaptureMemory = true)
@@ -193,15 +199,27 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
         bool hasPhysicalStageMaterial = false,
         FrameAntialiasing? inheritedAntialiasing = null,
         int? inheritedSpatialSamples = null,
-        FrameAntialiasing? automaticAntialiasing = null)
+        FrameAntialiasing? automaticAntialiasing = null,
+        EditorSceneAudioSummary? audioSummary = null,
+        EditorPreviewRuntimeInfo? runtimeInfo = null,
+        Func<ViewQualityOptions?>? getPreviewQuality = null,
+        string? customPresetsPath = null)
     {
         _pluginService = pluginService;
         _preservedPluginOptions = current?.PluginOptions;
+        _currentFrame = currentFrame;
+        _lastKeyframe = lastKeyframe;
         _hasPaletteReceiver = hasPaletteReceiver;
         _supportsCaptureMemory = supportsCaptureMemory;
         _hasPhysicalStageMaterial = hasPhysicalStageMaterial;
         _inheritedAntialiasing = inheritedAntialiasing;
         _inheritedSpatialSamples = inheritedSpatialSamples;
+        _audioSummary = audioSummary ?? EditorSceneAudioSummary.None;
+        _runtimeInfo = runtimeInfo;
+        _getPreviewQuality = getPreviewQuality;
+        _customPresetsPath = customPresetsPath;
+        _includeAudio = current?.IncludeAudio ?? true;
+
         _sourcePreset = current?.Preset ?? new("local.editor-output", Text("编辑器输出"), new(1280, 720),
             new(1920, 1080, new(30), defaultQuality ?? new(Antialiasing: FrameAntialiasing.Off, SpatialSamples: 1)));
         _sourceQuality = _sourcePreset.Export.Quality ?? new();
@@ -210,27 +228,36 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
             ? FfmpegEncodingPreset.ToOptions(encoding, EncodingValidationPath(encoding),
                 _sourcePreset.Export.CreateRequest(0, 0).Plan)
             : new("MDA-output.mp4") { BackgroundRed = 255, BackgroundGreen = 255, BackgroundBlue = 255 });
+
         var export = _sourcePreset.Export;
         _captureMemoryIndex = supportsCaptureMemory ? (int)(current?.Request.CaptureMemory ?? export.CaptureMemory) : 0;
-        _width = export.Width; _height = export.Height;
+        _width = export.Width;
+        _height = export.Height;
         decimal sourceFps = (decimal)export.FrameRate.Numerator / export.FrameRate.Denominator;
         _initialFramesPerSecond = decimal.Round(sourceFps, sourceFps < .001m ? 6 : 3);
         _framesPerSecond = _initialFramesPerSecond;
+
         // A new animation export covers its authored range, independently of the editor cursor.
         _startFrame = current?.Request.Plan.StartFrame ?? 0u;
         _endFrameFollowsAnimation = current?.EndFrameFollowsAnimation ?? true;
         _endFrame = _endFrameFollowsAnimation ? lastKeyframe : current!.Request.Plan.EndFrame;
         _preRoll = current?.Request.Plan.PhysicsPreRollFrames ?? 0;
+
         if (current is not null)
         {
             current.Validate();
-            _mediaKindIndex = (int)current.MediaKind; _destination = current.Destination;
+            _mediaKindIndex = (int)current.MediaKind;
+            _destination = current.Destination;
             _transparentBackground = current.TransparentBackground;
         }
+
         _encoderIndex = Array.IndexOf(EncoderValues, _sourceEncoding.Encoder);
-        _rateControlIndex = (int)_sourceEncoding.RateControl; _speedIndex = (int)_sourceEncoding.Speed;
-        _profileIndex = (int)_sourceEncoding.Profile; _levelIndex = (int)_sourceEncoding.Level;
-        _quality = _sourceEncoding.Quality; _threads = _sourceEncoding.Threads;
+        _rateControlIndex = (int)_sourceEncoding.RateControl;
+        _speedIndex = (int)_sourceEncoding.Speed;
+        _profileIndex = (int)_sourceEncoding.Profile;
+        _levelIndex = (int)_sourceEncoding.Level;
+        _quality = _sourceEncoding.Quality;
+        _threads = _sourceEncoding.Threads;
         _timeoutSeconds = (decimal)_sourceEncoding.Timeout.TotalSeconds;
         _targetBitrate = _sourceEncoding.TargetBitrate ?? 12_000_000;
         _maximumBitrate = _sourceEncoding.MaximumBitrate ?? 20_000_000;
@@ -239,54 +266,27 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
         _customKeyframeInterval = _sourceEncoding.KeyframeInterval.HasValue;
         _keyframeInterval = _sourceEncoding.KeyframeInterval ?? 60;
         if (current is null && _encoderIndex == 0) _destination = Path.ChangeExtension(_destination, ".avi");
+
         bool useAutomatic = automaticAntialiasing.HasValue && current is not { AutomaticAntialiasing: false };
-        _preservedAntialiasing = !useAutomatic && _sourceQuality.Antialiasing is { } sourceAa
-            && sourceAa is not (FrameAntialiasing.Off or FrameAntialiasing.Smaa1X)
-            ? sourceAa
-            : null;
-        var aaModes = new List<OutputSettingsChoice>
-        {
-            new(() => Text("沿用场景")),
-            new(() => Text("Mda.Text.Context.OptionOff")),
-            new(() => "SMAA"),
-        };
-        if (_preservedAntialiasing is { } preservedAa)
-            aaModes.Add(new(() => PreservedAntialiasingLabel(preservedAa)));
         if (automaticAntialiasing is { } preferred)
-        {
             _automaticAntialiasing = hasPhysicalStageMaterial ? FrameAntialiasing.Off : preferred;
-            aaModes.Add(new(() => Text("自动")));
-        }
-        AntialiasingModes = aaModes.AsReadOnly();
-        _antialiasingIndex = useAutomatic ? aaModes.Count - 1 : _sourceQuality.Antialiasing switch
-        {
-            null => 0,
-            FrameAntialiasing.Off => 1,
-            FrameAntialiasing.Smaa1X => 2,
-            _ => 3
-        };
-        _smaaIndex = _sourceQuality.SmaaQuality is { } smaa ? (int)smaa + 1 : 0;
-        _surfaceOrderIndex = _sourceQuality.SurfaceOrder == SurfaceDrawOrder.OpaqueFirst ? 0 : 1;
-        _spatialIndex = _sourceQuality.SpatialSamples is { } samples ? Array.IndexOf(SpatialValues, samples) + 1 : 0;
-        _diffusionEnabled = _sourceQuality.EffectiveDiffusion.Enabled;
-        _diffusionStrength = (decimal)_sourceQuality.EffectiveDiffusion.Strength;
-        _diffusionExtent = (decimal)_sourceQuality.EffectiveDiffusion.Extent;
-        _hasExplicitBloom = _sourceQuality.Bloom is not null;
-        var bloom = _sourceQuality.EffectiveBloom;
-        _bloomEnabled = bloom.Enabled;
-        _bloomThreshold = (decimal)bloom.Threshold;
-        _bloomIntensity = (decimal)bloom.Intensity;
-        _bloomScatter = (decimal)bloom.Scatter;
-        _hasExplicitAutoEmissive = _sourceQuality.AutoEmissive is not null;
-        var autoEmissive = _sourceQuality.EffectiveAutoEmissive;
-        _autoEmissiveEnabled = autoEmissive.Enabled;
-        _autoEmissiveIntensity = (decimal)autoEmissive.Intensity;
-        _autoEmissiveThreshold = (decimal)autoEmissive.Threshold;
-        var gi = _sourceQuality.EffectiveGi;
-        _giIndex = Array.IndexOf(GiValues, gi.Mode);
-        _giStrength = (decimal)gi.Strength; _giSamples = gi.SamplesPerPixel;
-        _giCompositionIndex = (int)gi.Composition; _giDenoiserIndex = (int)gi.Denoiser;
+
+        AntialiasingModes = BuildAntialiasingChoices();
         GiModes = GiValues.Select(mode => new OutputSettingsChoice(() => GiModeChoiceLabel(mode))).ToArray();
+        UpscalingModes =
+        [
+            new(() => Text("Mda.Text.Context.OptionOff")),
+            new(() => UpscalingChoiceLabel(ViewUpscalingMode.Fsr1))
+        ];
+        TemporalModes =
+        [
+            new(() => Text("Mda.Text.Context.OptionOff")),
+            new(() => TemporalModeChoiceLabel(ViewTemporalUpscalingMode.Fsr)),
+            new(() => TemporalModeChoiceLabel(ViewTemporalUpscalingMode.XeSs))
+        ];
+
+        LoadQualityFromOptions(_sourceQuality, disableAutomaticAa: !useAutomatic, resetCustomPresetSelection: true);
+        InitializePresetsState();
 
         var sinks = new List<OutputPluginSinkChoice>
         {
@@ -369,40 +369,7 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
     public IReadOnlyList<OutputSettingsChoice> Speeds { get; } = [new(() => Text("快速")), new(() => Text("均衡")), new(() => Text("慢速"))];
     public IReadOnlyList<OutputSettingsChoice> Profiles { get; } = [new(() => Text("自动")), new(() => "H.264 Main"), new(() => "H.264 High"), new(() => "HEVC Main"), new(() => "AV1 Main")];
     public IReadOnlyList<OutputSettingsChoice> Levels { get; } = [new(() => Text("自动")), new(() => "H.264 · 4.1")];
-    public IReadOnlyList<OutputSettingsChoice> AntialiasingModes { get; }
-    public IReadOnlyList<OutputSettingsChoice> SmaaQualities { get; } = [new(() => Text("沿用场景")), new(() => Text("低")), new(() => Text("中")), new(() => Text("高")), new(() => Text("超高"))];
-    public string SurfaceOrderLabel => Text("Mda.Text.SurfaceOrder.Label");
-    public bool SupportsCaptureMemory => _supportsCaptureMemory;
-    public string CaptureMemoryLabel => Text("Mda.Text.CaptureMemory.Label");
-    public IReadOnlyList<EditorCaptureMemoryChoice> CaptureMemoryChoices { get; } = EditorCaptureMemoryChoice.Create();
-    public string CaptureMemoryHint => Text(!SupportsCaptureMemory ? "Mda.Text.CaptureMemory.ModernOnly" : CaptureMemoryIndex switch
-    {
-        1 => "Mda.Text.CaptureMemory.SpeedHint",
-        2 => "Mda.Text.CaptureMemory.LowMemoryHint",
-        _ => "Mda.Text.CaptureMemory.AutoHint"
-    });
-    public IReadOnlyList<EditorSurfaceOrderChoice> SurfaceOrders { get; } = EditorSurfaceOrderChoice.Create();
-    public IReadOnlyList<OutputSettingsChoice> SpatialSamples { get; } = [new(() => Text("沿用场景")), new(() => Text("1× · 关闭")), new(() => "2×"), new(() => "4×"), new(() => "8×"), new(() => "16×"), new(() => "32×")];
-    public string GiLabel => Text("一次间接光照（GI）");
-    public string GiModeLabel => Text("模式");
-    public string GiStrengthLabel => Text("强度");
-    public string GiSamplesLabel => Text("Mda.Text.OutputGi.SamplesPerPixel");
-    public string GiCompositionLabel => Text("受光方式");
-    public string GiDenoiserLabel => Text("GI 降噪");
-    public string GiHint => Text("Mda.Text.OutputGi.Independent");
-    public string GiPaletteNotice => Text("Mda.Text.OutputGi.PaletteNotice");
-    public string GiCompositionScope => Text("Mda.Text.OutputGi.CompositionScope");
-    public bool ShowGiPaletteNotice => _hasPaletteReceiver && IsGiEnabled && GiStrength is > 0
-        && GiCompositionIndex == (int)RayGiComposition.Additive;
-    public string GiCapabilityStatus => !_giCapabilitiesReady ? Text("Mda.Text.OutputGi.Checking")
-        : (_giCapabilities.DeviceUnavailableReason ?? _giCapabilities.GiUnavailableReason) is { } reason ? Text(reason)
-        : _giCapabilities.Gi?.HardwareAvailable == true ? Text("Mda.Text.OutputGi.Ready")
-        : Text(_giCapabilities.Gi?.SoftwareAvailable == true
-            ? "硬件 GI：当前设备未通过 DXR 检查，可使用软件 GI。" : "GI：设备查询未完成，当前未开放。");
-    public bool GiCapabilitiesReady => _giCapabilitiesReady;
-    public IReadOnlyList<OutputSettingsChoice> GiModes { get; }
-    public IReadOnlyList<OutputSettingsChoice> GiCompositions { get; } = [new(() => Text("原色叠加")), new(() => Text("卡通色阶"))];
-    public IReadOnlyList<OutputSettingsChoice> GiDenoisers { get; } = [new(() => Text("Mda.Text.Context.OptionOff")), new(() => Text("空间降噪")), new(() => Text("时空降噪"))];
+
     public IReadOnlyList<OutputPluginSinkChoice> ExportSinks { get; }
     public ObservableCollection<OutputFrameProcessorChoice> FrameProcessors { get; } = [];
     public bool HasCustomPluginSinks => ExportSinks.Count > 1;
@@ -411,29 +378,31 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
     public OutputPluginSinkChoice? SelectedPluginSink => _selectedSinkIndex > 0 && _selectedSinkIndex < ExportSinks.Count ? ExportSinks[_selectedSinkIndex] : null;
     public bool IsCustomPluginSink => SelectedPluginSink is not null;
     public bool IsBuiltInSink => !IsCustomPluginSink;
+
     public int SelectedSinkIndex
     {
         get => _selectedSinkIndex;
         set
         {
-            if (value < 0 || value >= ExportSinks.Count) return;
+            if (_refreshingLocalization || value < 0 || value >= ExportSinks.Count) return;
             if (!Set(ref _selectedSinkIndex, value)) return;
             _sinkOptionsData = null;
             if (IsCustomPluginSink) TransparentBackground = false;
             UpdateDestinationExtension();
-            PropertyChanged?.Invoke(this, new(nameof(SelectedPluginSink)));
-            PropertyChanged?.Invoke(this, new(nameof(IsCustomPluginSink)));
-            PropertyChanged?.Invoke(this, new(nameof(IsBuiltInSink)));
-            PropertyChanged?.Invoke(this, new(nameof(SinkOptionsData)));
+            Changed(nameof(SelectedPluginSink));
+            Changed(nameof(IsCustomPluginSink));
+            Changed(nameof(IsBuiltInSink));
+            Changed(nameof(SinkOptionsData));
         }
     }
+
     public StyleMaterialBindingData? SinkOptionsData
     {
         get => _sinkOptionsData;
         set
         {
             _sinkOptionsData = value;
-            PropertyChanged?.Invoke(this, new(nameof(SinkOptionsData)));
+            Changed(nameof(SinkOptionsData));
         }
     }
 
@@ -452,44 +421,6 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
         return trimmed.StartsWith('.') ? trimmed : "." + trimmed;
     }
 
-    private static string PreservedAntialiasingLabel(FrameAntialiasing aa) => aa switch
-    {
-        FrameAntialiasing.Fxaa => Text("Mda.Text.Preview.AaFxaa"),
-        FrameAntialiasing.Taa => Text("Mda.Text.Preview.AaTaa"),
-        FrameAntialiasing.Msaa2X => Text("Mda.Text.Preview.AaMsaa2x"),
-        FrameAntialiasing.Msaa4X => Text("Mda.Text.Preview.AaMsaa4x"),
-        FrameAntialiasing.Msaa8X => Text("Mda.Text.Preview.AaMsaa8x"),
-        _ => aa.ToString()
-    };
-
-    private string GiModeChoiceLabel(LightingMode mode)
-    {
-        string label = mode switch { LightingMode.Legacy => Text("Mda.Text.Context.OptionOff"),
-            LightingMode.SoftwareRayTracing => Text("软件一次 GI"), _ => Text("硬件一次 GI") };
-        return mode == LightingMode.Legacy || !_giCapabilitiesReady || GiAvailable(mode)
-            ? label : Format("{0}（不可用）", label);
-    }
-
-    public void ApplyGiCapabilities(EditorPreviewCapabilities capabilities)
-    {
-        ArgumentNullException.ThrowIfNull(capabilities);
-        _giCapabilities = capabilities; _giCapabilitiesReady = true;
-        // Availability updates only the labels; the user's pending choice still goes through validation.
-        foreach (var choice in GiModes) choice.RefreshLabel();
-        PropertyChanged?.Invoke(this, new(nameof(GiCapabilityStatus)));
-        PropertyChanged?.Invoke(this, new(nameof(GiCapabilitiesReady)));
-        PropertyChanged?.Invoke(this, new(nameof(HasPhysicalStageConflict)));
-        PropertyChanged?.Invoke(this, new(nameof(PhysicalStageConflictMessage)));
-        PropertyChanged?.Invoke(this, new(nameof(CanResolvePhysicalStageConflict)));
-    }
-
-    private bool GiAvailable(LightingMode mode) => mode switch
-    {
-        LightingMode.Legacy => true,
-        LightingMode.SoftwareRayTracing => _giCapabilities.PathTracingSoftwareAvailability == EditorCapabilityAvailability.Available,
-        _ => _giCapabilities.DeviceUnavailableReason is null && _giCapabilities.Gi?.HardwareAvailable == true
-    };
-
     public int MediaKindIndex
     {
         get => _mediaKindIndex;
@@ -505,26 +436,76 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
     public int SpeedIndex { get => _speedIndex; set => Set(ref _speedIndex, value); }
     public int ProfileIndex { get => _profileIndex; set => Set(ref _profileIndex, value); }
     public int LevelIndex { get => _levelIndex; set => Set(ref _levelIndex, value); }
-    public int AntialiasingIndex { get => _antialiasingIndex; set => Set(ref _antialiasingIndex, value); }
-    public int SmaaIndex { get => _smaaIndex; set => Set(ref _smaaIndex, value); }
-    public int SurfaceOrderIndex { get => _surfaceOrderIndex; set => Set(ref _surfaceOrderIndex, value); }
-    public int CaptureMemoryIndex { get => _captureMemoryIndex; set => Set(ref _captureMemoryIndex, value); }
-    public int SpatialIndex { get => _spatialIndex; set => Set(ref _spatialIndex, value); }
-    public int GiIndex { get => _giIndex; set => Set(ref _giIndex, value); }
-    public decimal? GiStrength { get => _giStrength; set => Set(ref _giStrength, value); }
-    public decimal? GiSamples { get => _giSamples; set => Set(ref _giSamples, value); }
-    public int GiCompositionIndex { get => _giCompositionIndex; set => Set(ref _giCompositionIndex, value); }
-    public int GiDenoiserIndex { get => _giDenoiserIndex; set => Set(ref _giDenoiserIndex, value); }
-    public bool IsGiEnabled => _giIndex > 0 && _giIndex < GiValues.Length;
-    public bool IsGiDenoiserEnabled => IsGiEnabled && GiCompositionIndex == (int)RayGiComposition.ToonPalette;
-    public decimal? Width { get => _width; set => Set(ref _width, value); }
-    public decimal? Height { get => _height; set => Set(ref _height, value); }
-    public decimal? FramesPerSecond { get => _framesPerSecond; set => Set(ref _framesPerSecond, value); }
+
+    public decimal? Width
+    {
+        get => _width;
+        set
+        {
+            if (_refreshingLocalization || _width == value) return;
+            _width = value;
+            bool presetChanged = TrySyncResolutionPresetFromDimensions();
+            Changed(nameof(Width));
+            if (presetChanged)
+            {
+                _syncingDimensions = true;
+                try { Changed(nameof(ResolutionPresetIndex)); }
+                finally { _syncingDimensions = false; }
+            }
+            NotifyDerived();
+        }
+    }
+
+    public decimal? Height
+    {
+        get => _height;
+        set
+        {
+            if (_refreshingLocalization || _height == value) return;
+            _height = value;
+            bool presetChanged = TrySyncResolutionPresetFromDimensions();
+            Changed(nameof(Height));
+            if (presetChanged)
+            {
+                _syncingDimensions = true;
+                try { Changed(nameof(ResolutionPresetIndex)); }
+                finally { _syncingDimensions = false; }
+            }
+            NotifyDerived();
+        }
+    }
+
+    public decimal? FramesPerSecond
+    {
+        get => _framesPerSecond;
+        set
+        {
+            if (_refreshingLocalization || _framesPerSecond == value) return;
+            _framesPerSecond = value;
+            bool presetChanged = TrySyncFrameRatePresetFromValue();
+            Changed(nameof(FramesPerSecond));
+            if (presetChanged)
+            {
+                _syncingFrameRate = true;
+                try { Changed(nameof(FrameRatePresetIndex)); }
+                finally { _syncingFrameRate = false; }
+            }
+            NotifyDerived();
+        }
+    }
+
     public decimal? StartFrame { get => _startFrame; set => Set(ref _startFrame, value); }
     public decimal? EndFrame
     {
         get => _endFrame;
-        set { if (Set(ref _endFrame, value)) _endFrameFollowsAnimation = false; }
+        set
+        {
+            if (_refreshingLocalization || _endFrame == value) return;
+            _endFrame = value;
+            _endFrameFollowsAnimation = false;
+            Changed(nameof(EndFrame));
+            NotifyDerived();
+        }
     }
     public decimal? PreRoll { get => _preRoll; set => Set(ref _preRoll, value); }
     public decimal? Quality { get => _quality; set => Set(ref _quality, value); }
@@ -536,31 +517,51 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
     public string MaximumBitrateHint => FormatBitrateHint(MaximumBitrate);
     public string BufferSizeHint => FormatBufferSizeHint(BufferSize);
     public decimal? KeyframeInterval { get => _keyframeInterval; set => Set(ref _keyframeInterval, value); }
-    public decimal? DiffusionStrength { get => _diffusionStrength; set => Set(ref _diffusionStrength, value); }
-    public decimal? DiffusionExtent { get => _diffusionExtent; set => Set(ref _diffusionExtent, value); }
-    public bool BloomEnabled { get => _bloomEnabled; set { if (Set(ref _bloomEnabled, value)) _hasExplicitBloom = true; } }
-    public decimal? BloomThreshold { get => _bloomThreshold; set { if (Set(ref _bloomThreshold, value)) _hasExplicitBloom = true; } }
-    public decimal? BloomIntensity { get => _bloomIntensity; set { if (Set(ref _bloomIntensity, value)) _hasExplicitBloom = true; } }
-    public decimal? BloomScatter { get => _bloomScatter; set { if (Set(ref _bloomScatter, value)) _hasExplicitBloom = true; } }
-    public bool AutoEmissiveEnabled { get => _autoEmissiveEnabled; set { if (Set(ref _autoEmissiveEnabled, value)) _hasExplicitAutoEmissive = true; } }
-    public decimal? AutoEmissiveIntensity { get => _autoEmissiveIntensity; set { if (Set(ref _autoEmissiveIntensity, value)) _hasExplicitAutoEmissive = true; } }
-    public decimal? AutoEmissiveThreshold { get => _autoEmissiveThreshold; set { if (Set(ref _autoEmissiveThreshold, value)) _hasExplicitAutoEmissive = true; } }
     public bool TransparentBackground { get => _transparentBackground; set => Set(ref _transparentBackground, value); }
     public bool LimitBitrate { get => _limitBitrate; set => Set(ref _limitBitrate, value); }
     public bool CustomKeyframeInterval { get => _customKeyframeInterval; set => Set(ref _customKeyframeInterval, value); }
-    public bool DiffusionEnabled { get => _diffusionEnabled; set => Set(ref _diffusionEnabled, value); }
     public string Destination { get => _destination; set => Set(ref _destination, value); }
+
+    // Audio export toggle & scene audio track status
+    public bool IncludeAudio { get => _includeAudio; set => Set(ref _includeAudio, value); }
+    public bool IsAudioToggleEnabled => IsVideo;
+    public bool HasEnabledAudioTrack => _audioSummary.HasEnabledTrack;
+    public bool HasAudioTrackWarning => IsVideo && IncludeAudio && _audioSummary.HasMultipleEnabledTracks;
+    public bool HasEffectiveVideoAudio => IsVideo && IncludeAudio && _audioSummary.HasEnabledTrack;
+    public string IncludeAudioLabel => Text("Mda.Text.Output.IncludeAudioLabel");
+    public string AudioTrackStatus
+    {
+        get
+        {
+            if (_audioSummary.HasMultipleEnabledTracks)
+                return Format("Mda.Text.Output.AudioTrackMultipleWarning", _audioSummary.EnabledCount);
+            if (_audioSummary.HasEnabledTrack)
+            {
+                string trackLabel = string.IsNullOrWhiteSpace(_audioSummary.TrackName) ? "PCM WAV" : _audioSummary.TrackName;
+                return IncludeAudio
+                    ? Format("Mda.Text.Output.AudioTrackActive", trackLabel)
+                    : Format("Mda.Text.Output.AudioTrackDisabledByOption", trackLabel);
+            }
+            return Text("Mda.Text.Output.AudioTrackNone");
+        }
+    }
+
     public string ValidationMessage
     {
         get => Text(_validationError is { } error ? FriendlyError(error) : _validationMessage);
         private set
         {
-            bool hadError = _validationError is not null; _validationError = null;
+            bool hadError = _validationError is not null;
+            _validationError = null;
             if (!Set(ref _validationMessage, value) && hadError)
-            { PropertyChanged?.Invoke(this, new(nameof(ValidationMessage))); PropertyChanged?.Invoke(this, new(nameof(HasValidationMessage))); }
+            {
+                Changed(nameof(ValidationMessage));
+                Changed(nameof(HasValidationMessage));
+            }
         }
     }
     public bool HasValidationMessage => !string.IsNullOrEmpty(ValidationMessage);
+
     public bool IsVideo => !IsCustomPluginSink && MediaKindIndex == 2;
     public bool IsImage => !IsCustomPluginSink && !IsVideo;
     public bool IsSequence => !IsCustomPluginSink && MediaKindIndex == 1;
@@ -570,7 +571,7 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
     public bool IsTargetBitrate => IsCompressed && RateControlIndex == 1;
     public bool IsLimitedBitrate => IsCompressed && LimitBitrate;
     public bool IsCustomKeyframeInterval => IsCompressed && CustomKeyframeInterval;
-    public bool IsSmaa => AntialiasingIndex == 2;
+
     public string RequiredExtension => SelectedPluginSink is { Metadata: { } meta }
         ? NormalizeSinkExtension(meta.FileExtension)
         : IsVideo ? EncoderIndex == 0 ? ".avi" : ".mp4" : ".png";
@@ -579,8 +580,11 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
         ? Format("Mda.Text.Output.Sink.DestinationHint", RequiredExtension,
             Text(meta.SupportsAudio ? "Mda.Text.Output.Sink.AudioSupported" : "Mda.Text.Output.Sink.AudioNone"))
         : IsSequence ? Text("每帧一个 PNG；使用新文件夹。")
-        : IsVideo ? Format("{0} · 无音轨", RequiredExtension) : "PNG · sRGB";
+        : IsVideo
+            ? (HasEffectiveVideoAudio ? Format("Mda.Text.Output.DestinationHintWithAudio", RequiredExtension) : Format("{0} · 无音轨", RequiredExtension))
+            : "PNG · sRGB";
     public string QualityHint => Text(EncoderIndex is 3 or 4 or 7 ? "0–63，数值越小画质越高。" : EncoderIndex is >= 5 ? "1–51，数值越小画质越高。" : "0–51，数值越小画质越高。");
+
     public string Summary
     {
         get
@@ -594,79 +598,6 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
             catch (Exception error) when (error is ArgumentException or OverflowException) { return Text("调整尺寸、帧率与帧区间后查看输出摘要。"); }
         }
     }
-    public string InheritedQualityStatus => Text(_sourceQuality.EffectiveTemporalUpscaling.Mode != ViewTemporalUpscalingMode.Off
-        ? "已保留原配置的时域重建；本页暂不切换设备相关选项。"
-        : _sourceQuality.EffectiveUpscaling.Mode != ViewUpscalingMode.Off
-            ? "已保留原配置的空间超分；本页暂不切换设备相关选项。"
-            : "超分与时域重建暂不可用。");
-    public bool HasPhysicalStageConflict => EvaluateCurrentPhysicalStageConflict().HasConflict;
-    public string PhysicalStageConflictMessage
-    {
-        get
-        {
-            var eval = EvaluateCurrentPhysicalStageConflict();
-            return eval.HasConflict ? Text(eval.LocalizationKey ?? eval.DefaultMessage ?? "") : "";
-        }
-    }
-    public bool CanResolvePhysicalStageConflict => EvaluateCurrentPhysicalStageConflict().CanAutoResolveByDisablingIncompatibleFeatures;
-    public string PhysicalStageConflictFixLabel => Text("Mda.Text.Preview.PhysicalStageConflict.FixAction");
-
-    public void ResolvePhysicalStageConflict()
-    {
-        var eval = EvaluateCurrentPhysicalStageConflict();
-        if (!eval.HasConflict || !eval.CanAutoResolveByDisablingIncompatibleFeatures)
-            return;
-        var resolved = eval.CreateResolvedQuality(BuildConflictProbeQuality());
-        _sourceQuality = resolved;
-        if (resolved.Antialiasing == FrameAntialiasing.Off && !IsAutomaticAa)
-            _antialiasingIndex = 1;
-        if (resolved.SpatialSamples == 1)
-            _spatialIndex = 1;
-        PropertyChanged?.Invoke(this, new(nameof(AntialiasingIndex)));
-        PropertyChanged?.Invoke(this, new(nameof(SpatialIndex)));
-        PropertyChanged?.Invoke(this, new(nameof(InheritedQualityStatus)));
-        foreach (string derived in DerivedProperties)
-            PropertyChanged?.Invoke(this, new(derived));
-    }
-
-    private FrameAntialiasing? SelectedAntialiasing => AntialiasingIndex switch
-    {
-        0 => null,
-        1 => FrameAntialiasing.Off,
-        2 => FrameAntialiasing.Smaa1X,
-        3 when _preservedAntialiasing is { } preserved => preserved,
-        _ when IsAutomaticAa => _automaticAntialiasing,
-        _ => throw Error("请选择抗锯齿模式。")
-    };
-
-    private ViewQualityOptions BuildConflictProbeQuality()
-    {
-        var aa = AntialiasingIndex >= 0 && AntialiasingIndex < AntialiasingModes.Count
-            ? SelectedAntialiasing : _sourceQuality.Antialiasing;
-        int? spatialSamples = SpatialIndex == 0 ? null : SpatialIndex > 0 && SpatialIndex <= SpatialValues.Length
-            ? SpatialValues[SpatialIndex - 1]
-            : _sourceQuality.SpatialSamples;
-        var giMode = _giIndex >= 0 && _giIndex < GiValues.Length ? GiValues[_giIndex] : _sourceQuality.EffectiveGi.Mode;
-        return _sourceQuality with
-        {
-            Antialiasing = aa,
-            SpatialSamples = spatialSamples,
-            Gi = _sourceQuality.EffectiveGi with { Mode = giMode },
-        };
-    }
-
-    private PhysicalStageConflictEvaluation EvaluateCurrentPhysicalStageConflict()
-    {
-        if (!_supportsCaptureMemory || !_hasPhysicalStageMaterial)
-            return new(false, false, PhysicalStageConflictReasonKind.None, false);
-        bool ptAvailable = _giCapabilities.PathTracingSoftwareAvailability != EditorCapabilityAvailability.Unavailable;
-        return ViewQualityCompatibility.EvaluatePhysicalStageConflict(
-            BuildConflictProbeQuality(),
-            hasPhysicalStageMaterial: true,
-            ptAvailable,
-            _inheritedAntialiasing,
-            _inheritedSpatialSamples);
-    }
 
     public void ClearValidation() => ValidationMessage = string.Empty;
     public void SetValidationMessage(string message) => ValidationMessage = message;
@@ -679,66 +610,26 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
             var kind = (OutputMediaKind)MediaKindIndex;
             var plan = CreatePlan();
             if (TransparentBackground && IsVideo) throw Error("视频不保留透明度，请选择 PNG 图片或序列。");
-            if (_giIndex < 0 || _giIndex >= GiValues.Length || !GiAvailable(GiValues[_giIndex]))
-                throw Error("请选择当前设备可用的 GI 模式。");
-            var gi = _sourceQuality.EffectiveGi with { Mode = GiValues[_giIndex] };
-            if (IsGiEnabled)
-            {
-                var composition = Choice<RayGiComposition>(GiCompositionIndex, "受光方式");
-                gi = gi with
-                {
-                    Strength = FloatNumber(GiStrength, 0, 100, "GI 强度", gi.Strength),
-                    SamplesPerPixel = (int)Whole(GiSamples, 1, 1024, "每像素采样"),
-                    Composition = composition,
-                    Denoiser = composition == RayGiComposition.ToonPalette ? Choice<RayGiDenoiser>(GiDenoiserIndex, "GI 降噪") : RayGiDenoiser.Off,
-                    ToonResponse = composition == RayGiComposition.ToonPalette ? gi.ToonResponse : RayGiToonResponse.Continuous
-                };
-            }
-            var bloom = new BloomOptions(BloomEnabled,
-                (float)(BloomEnabled ? Number(BloomThreshold, 0.01m, 20m, "Mda.Text.Preview.BloomThresholdLabel")
-                    : RetainedNumber(BloomThreshold, 0.01m, 20m, (decimal)_sourceQuality.EffectiveBloom.Threshold)),
-                (float)(BloomEnabled ? Number(BloomIntensity, 0m, 4m, "Mda.Text.Preview.BloomIntensityLabel")
-                    : RetainedNumber(BloomIntensity, 0m, 4m, (decimal)_sourceQuality.EffectiveBloom.Intensity)),
-                (float)(BloomEnabled ? Number(BloomScatter, 0m, 1m, "Mda.Text.Preview.BloomScatterLabel")
-                    : RetainedNumber(BloomScatter, 0m, 1m, (decimal)_sourceQuality.EffectiveBloom.Scatter)));
-            var autoEmissive = new AutoEmissiveOptions(AutoEmissiveEnabled,
-                (float)(AutoEmissiveEnabled ? Number(AutoEmissiveIntensity, 0m, 20m, "Mda.Text.Preview.AutoEmissiveIntensityLabel")
-                    : RetainedNumber(AutoEmissiveIntensity, 0m, 20m, (decimal)_sourceQuality.EffectiveAutoEmissive.Intensity)),
-                (float)(AutoEmissiveEnabled ? Number(AutoEmissiveThreshold, 0.05m, 1m, "Mda.Text.Preview.AutoEmissiveThresholdLabel")
-                    : RetainedNumber(AutoEmissiveThreshold, 0.05m, 1m, (decimal)_sourceQuality.EffectiveAutoEmissive.Threshold)));
-            var quality = _sourceQuality with
-            {
-                Gi = gi == _sourceQuality.EffectiveGi ? _sourceQuality.Gi : gi,
-                Antialiasing = SelectedAntialiasing,
-                SmaaQuality = SmaaIndex == 0 ? null : Choice<SmaaQuality>(SmaaIndex - 1, "SMAA 质量"),
-                SpatialSamples = SpatialIndex == 0 ? null : SpatialIndex > 0 && SpatialIndex <= SpatialValues.Length
-                    ? SpatialValues[SpatialIndex - 1] : throw Error("请选择 SSAA 采样数。"),
-                SurfaceOrder = SurfaceOrderIndex switch { 0 => SurfaceDrawOrder.OpaqueFirst, 1 => SurfaceDrawOrder.Original, _ => throw Error("Mda.Text.SurfaceOrder.Invalid") },
-                Diffusion = new(DiffusionEnabled,
-                    (float)(DiffusionEnabled ? Number(DiffusionStrength, 0, 1, "柔光强度")
-                        : RetainedNumber(DiffusionStrength, 0, 1, (decimal)_sourceQuality.EffectiveDiffusion.Strength)),
-                    (float)(DiffusionEnabled ? Number(DiffusionExtent, 0, .01m, "柔光范围")
-                        : RetainedNumber(DiffusionExtent, 0, .01m, (decimal)_sourceQuality.EffectiveDiffusion.Extent))),
-                Bloom = (_hasExplicitBloom || bloom != _sourceQuality.EffectiveBloom) ? bloom : _sourceQuality.Bloom,
-                AutoEmissive = (_hasExplicitAutoEmissive || autoEmissive != _sourceQuality.EffectiveAutoEmissive) ? autoEmissive : _sourceQuality.AutoEmissive
-            };
+
             var captureMemory = Choice<ViewCaptureMemoryMode>(CaptureMemoryIndex, "Mda.Text.CaptureMemory.Label");
-            if (IsAutomaticAa && _automaticAntialiasing is { } preferred)
-                quality = EditorRenderEngineOptions.WithAutomaticExportAa(quality, preferred,
-                    captureMemory, _inheritedSpatialSamples);
-            quality.Validate();
             if (!SupportsCaptureMemory && captureMemory != ViewCaptureMemoryMode.Auto)
                 throw Error("Mda.Text.CaptureMemory.ModernOnly");
-            var request = new ExportRequest(plan, quality, captureMemory); request.Validate();
+
+            var quality = BuildValidatedQuality(captureMemory);
+            var request = new ExportRequest(plan, quality, captureMemory);
+            request.Validate();
+
             var destination = Destination.Trim();
             if (string.IsNullOrWhiteSpace(destination)) throw Error("请选择输出文件或新序列文件夹。");
+
             FfmpegOutputOptions? video = null;
             if (IsVideo)
             {
                 if (EncoderIndex < 0 || EncoderIndex >= EncoderValues.Length) throw Error("请选择编码器。");
                 video = _sourceEncoding with
                 {
-                    OutputPath = destination, Encoder = EncoderValues[EncoderIndex],
+                    OutputPath = destination,
+                    Encoder = EncoderValues[EncoderIndex],
                     RateControl = EncoderIndex == 0 ? VideoRateControl.ConstantQuality : Choice<VideoRateControl>(RateControlIndex, "码率模式"),
                     Speed = IsCompressed ? Choice<VideoSpeed>(SpeedIndex, "编码速度") : _sourceEncoding.Speed,
                     Quality = EncoderIndex == 0 ? 23 : IsConstantQuality
@@ -754,10 +645,13 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
                 };
                 video.Validate(plan);
             }
-            var export = new ViewExportPreset(plan.Width, plan.Height, plan.FrameRate, quality, captureMemory); export.Validate();
+
+            var export = new ViewExportPreset(plan.Width, plan.Height, plan.FrameRate, quality, captureMemory);
+            export.Validate();
             // Preview is kept exactly as supplied; the preset constructor also detaches mutable runtime history markers.
             var preset = new ViewOutputPresetDefinition(_sourcePreset.StableId, _sourcePreset.Name, _sourcePreset.Preview,
                 export, video is null ? _sourcePreset.Encoding : FfmpegEncodingPreset.FromOptions(video));
+
             EditorExportPluginOptions pluginOptions;
             if (_pluginService is not null)
             {
@@ -797,14 +691,21 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
             // A hidden background must round-trip exactly, without quantizing the source RGB to codec bytes.
             var draft = new OutputSettingsDraft(preset, request, kind, destination, TransparentBackground,
                 new(_sourceBackground.X, _sourceBackground.Y, _sourceBackground.Z, TransparentBackground ? 0 : 1), video,
-                _endFrameFollowsAnimation, pluginOptions) { AutomaticAntialiasing = IsAutomaticAa };
-            draft.Validate(); result = draft; ValidationMessage = string.Empty; return true;
+                _endFrameFollowsAnimation, pluginOptions)
+            {
+                AutomaticAntialiasing = IsAutomaticAa,
+                IncludeAudio = IncludeAudio
+            };
+            draft.Validate();
+            result = draft;
+            ValidationMessage = string.Empty;
+            return true;
         }
-        catch (Exception error) when (error is ArgumentException or NotSupportedException or OverflowException)
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or OverflowException or PathTooLongException)
         {
             _validationError = error;
-            PropertyChanged?.Invoke(this, new(nameof(ValidationMessage)));
-            PropertyChanged?.Invoke(this, new(nameof(HasValidationMessage)));
+            Changed(nameof(ValidationMessage));
+            Changed(nameof(HasValidationMessage));
             return false;
         }
     }
@@ -846,25 +747,36 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
         }
         catch (ArgumentException) { /* Keep incomplete user input editable; Apply reports the invalid path. */ }
     }
+
     private static long Whole(decimal? value, long minimum, long maximum, string label)
     {
         decimal number = Number(value, minimum, maximum, label);
         if (decimal.Truncate(number) != number) throw Error("{0}需要整数。", Label(label));
         return (long)number;
     }
+
     private static decimal Number(decimal? value, decimal minimum, decimal maximum, string label)
     {
         if (value is null || value < minimum || value > maximum) throw Error("{0}应为 {1}–{2}。", Label(label), minimum, maximum);
         return value.Value;
     }
+
     private static float FloatNumber(decimal? value, decimal minimum, decimal maximum, string label, float original)
     {
         decimal number = Number(value, minimum, maximum, label);
         return number == (decimal)original ? original : (float)number;
     }
+
     // Disabled fields retain valid typed values or their original settings; incomplete edits are not applied.
     private static decimal RetainedNumber(decimal? value, decimal minimum, decimal maximum, decimal original)
         => value is { } number && number >= minimum && number <= maximum ? number : original;
+
+    private static float RetainedFloat(decimal? value, decimal minimum, decimal maximum, float original)
+    {
+        decimal retained = RetainedNumber(value, minimum, maximum, (decimal)original);
+        return retained == (decimal)original ? original : (float)retained;
+    }
+
     private static T Choice<T>(int index, string label) where T : struct, Enum => Enum.IsDefined(typeof(T), index)
         ? (T)Enum.ToObject(typeof(T), index) : throw Error("请选择{0}。", Label(label));
 
@@ -889,16 +801,126 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
 
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value; PropertyChanged?.Invoke(this, new(name));
-        foreach (string derived in DerivedProperties) PropertyChanged?.Invoke(this, new(derived));
+        if (_refreshingLocalization || EqualityComparer<T>.Default.Equals(field, value)) return false;
+        field = value;
+        Changed(name);
+        NotifyDerived();
         return true;
     }
-    private static readonly string[] DerivedProperties = [nameof(IsVideo), nameof(IsImage), nameof(IsSequence), nameof(IsInterval),
+
+    private bool SetExplicit<T>(ref T field, T value, ref bool explicitFlag, [CallerMemberName] string? name = null)
+    {
+        if (_refreshingLocalization || EqualityComparer<T>.Default.Equals(field, value)) return false;
+        field = value;
+        explicitFlag = true;
+        Changed(name);
+        NotifyDerived();
+        return true;
+    }
+
+    private void Changed(string? name) => PropertyChanged?.Invoke(this, new(name));
+
+    private void NotifyDerived()
+    {
+        SyncSelectedCustomPresetAfterEdit();
+        foreach (string derived in DerivedProperties) Changed(derived);
+    }
+
+    private void NotifyAllQualityChanged()
+    {
+        bool pulseTemporalQuality = _temporalQualitiesReplaced;
+        _temporalQualitiesReplaced = false;
+        bool prev = _refreshingLocalization;
+        _refreshingLocalization = true;
+        try
+        {
+            Changed(null);
+            if (pulseTemporalQuality)
+            {
+                int targetTemporalQualityIndex = _temporalQualityIndex;
+                _temporalQualityIndex = -1;
+                Changed(nameof(TemporalQualityIndex));
+                _temporalQualityIndex = targetTemporalQualityIndex;
+            }
+        }
+        finally { _refreshingLocalization = prev; }
+        foreach (string name in IndexProperties) Changed(name);
+    }
+
+    private static readonly string[] IndexProperties =
+    [
+        nameof(SelectedSinkIndex),
+        nameof(MediaKindIndex),
+        nameof(EncoderIndex),
+        nameof(RateControlIndex),
+        nameof(SpeedIndex),
+        nameof(ProfileIndex),
+        nameof(LevelIndex),
+        nameof(ResolutionPresetIndex),
+        nameof(FrameRatePresetIndex),
+        nameof(SelectedQualityCategoryIndex),
+        nameof(SelectedCustomPresetIndex),
+        nameof(CaptureMemoryIndex),
+        nameof(AntialiasingIndex),
+        nameof(SmaaIndex),
+        nameof(SurfaceOrderIndex),
+        nameof(SpatialIndex),
+        nameof(UpscalingIndex),
+        nameof(Fsr1QualityIndex),
+        nameof(TemporalIndex),
+        nameof(TemporalQualityIndex),
+        nameof(ShadowResolutionIndex),
+        nameof(ShadowFilterIndex),
+        nameof(AnisotropicFilteringIndex),
+        nameof(SsaoSampleCountIndex),
+        nameof(PipelineModeIndex),
+        nameof(V2ToneMappingIndex),
+        nameof(PtShadingModeIndex),
+        nameof(PtDenoiserIndex),
+        nameof(GiIndex),
+        nameof(GiCompositionIndex),
+        nameof(GiDenoiserIndex),
+        nameof(GiToonResponseIndex)
+    ];
+
+    private static readonly string[] DerivedProperties =
+    [
+        nameof(IsVideo), nameof(IsImage), nameof(IsSequence), nameof(IsInterval),
         nameof(IsCompressed), nameof(IsConstantQuality), nameof(IsTargetBitrate), nameof(IsLimitedBitrate), nameof(IsCustomKeyframeInterval),
-        nameof(IsSmaa), nameof(IsGiEnabled), nameof(IsGiDenoiserEnabled), nameof(ShowGiPaletteNotice), nameof(RequiredExtension), nameof(DestinationLabel), nameof(DestinationHint),
+        nameof(IsAudioToggleEnabled), nameof(HasAudioTrackWarning), nameof(HasEffectiveVideoAudio), nameof(AudioTrackStatus),
+        nameof(RequiredExtension), nameof(DestinationLabel), nameof(DestinationHint),
         nameof(QualityHint), nameof(MaximumBitrateHint), nameof(BufferSizeHint), nameof(CaptureMemoryHint), nameof(Summary), nameof(HasValidationMessage),
-        nameof(HasPhysicalStageConflict), nameof(PhysicalStageConflictMessage), nameof(CanResolvePhysicalStageConflict)];
+        nameof(IsModernV2), nameof(IsModernV2Editable), nameof(IsPathTracing), nameof(IsPathTracingEditable),
+        nameof(IsV2HairOnFaceEditable), nameof(IsV2EyeOverHairEditable), nameof(IsV2ContactShadowEditable),
+        nameof(IsGiSectionEnabled), nameof(IsGiModeEditable), nameof(IsGiEnabled), nameof(IsGiToonPaletteEnabled), nameof(IsGiDenoiserEnabled),
+        nameof(IsGiOcclusionStrengthEditable), nameof(IsGiOcclusionRadiusEditable), nameof(IsRayGiOcclusionActive), nameof(ShowGiPaletteNotice),
+        nameof(IsTemporal), nameof(IsTemporalModeEditable), nameof(IsTemporalQualityEditable),
+        nameof(IsSpatialAaEnabled), nameof(IsSpatialSamplesEditable), nameof(IsSmaa), nameof(IsTaa), nameof(IsMsaa),
+        nameof(IsFsr1ModeEditable), nameof(IsFsr1), nameof(IsFsr1RcasEditable),
+        nameof(IsStandaloneRcasEditable), nameof(IsStandaloneRcasSharpnessEditable), nameof(HasDoubleSharpeningConflict),
+        nameof(HasUpscalingOrSsaa), nameof(IsRenderScaleEditable),
+        nameof(IsShadowResolutionEditable), nameof(IsShadowEnabled), nameof(IsShadowSoftnessEditable),
+        nameof(IsSsaoToggleEnabled), nameof(IsSsaoEditable),
+        nameof(IsOutlineWidthScaleEditable), nameof(ShowPtHardwareFallbackHint),
+        nameof(IsDiffusionEditable), nameof(IsBloomEditable), nameof(IsAutoEmissiveEditable),
+        nameof(NeedsCapabilitiesForApply), nameof(InheritedQualityStatus),
+        nameof(HasTransparentTaaConflict), nameof(HasTransparentUpscalingConflict),
+        nameof(HasAntialiasingConflictHint), nameof(AntialiasingConflictHint),
+        nameof(HasUpscalingConflictHint), nameof(UpscalingConflictHint),
+        nameof(HasRenderScaleConflictHint), nameof(RenderScaleConflictHint),
+        nameof(HasSharpeningConflictHint), nameof(SharpeningConflictHint),
+        nameof(HasShadowConflictHint), nameof(ShadowConflictHint),
+        nameof(HasSsaoConflictHint), nameof(SsaoConflictHint),
+        nameof(HasGiConflictHint), nameof(GiConflictHint),
+        nameof(HasPhysicalStageConflict), nameof(PhysicalStageConflictMessage), nameof(CanResolvePhysicalStageConflict),
+        nameof(ActivePresetLabel), nameof(IsPerformancePresetActive), nameof(IsBalancedPresetActive),
+        nameof(IsHighPresetActive), nameof(IsUltraRayTracedPresetActive), nameof(QualityOverviewSummary),
+        nameof(ResourceEstimate), nameof(EstimateAdapterText), nameof(EstimateExportResolutionText),
+        nameof(EstimateInternalResolutionText), nameof(EstimateVramText), nameof(EstimateVramProgressPercent),
+        nameof(EstimateIsOverBudget), nameof(EstimateHasBudget), nameof(EstimateLoadTier), nameof(EstimateLoadTierText),
+        nameof(IsLoadLight), nameof(IsLoadModerate), nameof(IsLoadHigh), nameof(IsLoadHeavy)
+    ];
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private static string FormatBitrateHint(decimal? bitsPerSecond)
@@ -926,10 +948,25 @@ public sealed class OutputSettingsViewModel : INotifyPropertyChanged
         foreach (var choice in CaptureMemoryChoices) choice.RefreshLocalization();
         foreach (var sink in ExportSinks) sink.RefreshLabel();
         foreach (var proc in FrameProcessors) proc.RefreshLabel();
-        foreach (var choices in new[] { MediaKinds, Encoders, RateControls, Speeds, Profiles, Levels,
-            AntialiasingModes, SmaaQualities, SpatialSamples, GiModes, GiCompositions, GiDenoisers })
-            foreach (var choice in choices) choice.RefreshLabel();
-        // Every ItemsSource and row keeps its identity; refreshing translated text does not edit a draft.
-        PropertyChanged?.Invoke(this, new(null));
+
+        IReadOnlyList<OutputSettingsChoice>[] choiceLists =
+        [
+            MediaKinds, Encoders, RateControls, Speeds, Profiles, Levels,
+            AntialiasingModes, SmaaQualities, SpatialSamples,
+            UpscalingModes, Fsr1Qualities, TemporalModes, _temporalQualities,
+            ShadowResolutions, ShadowFilters, AnisotropicFilterings, SsaoSampleCounts,
+            PipelineModes, V2ToneMappingModes, PtShadingModes, PtDenoisers,
+            GiModes, GiCompositions, GiDenoisers, GiToonResponses,
+            ResolutionPresets, FrameRatePresets, QualityCategories
+        ];
+        foreach (var choices in choiceLists)
+            foreach (var choice in choices)
+                choice.RefreshLabel();
+
+        bool prev = _refreshingLocalization;
+        _refreshingLocalization = true;
+        try { Changed(null); }
+        finally { _refreshingLocalization = prev; }
+        foreach (string name in IndexProperties) Changed(name);
     }
 }

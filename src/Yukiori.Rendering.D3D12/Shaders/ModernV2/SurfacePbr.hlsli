@@ -420,10 +420,12 @@ MdaV2PbrSurface MdaV2PreparePbrSurface(DrawConstantsData mat, float3 baseAlbedo,
     surface.Anisotropy = clamp(mat.SurfacePbrParams0.w, -0.95, 0.95);
     surface.Sheen = max(mat.SurfacePbrParams1.x, 0.0);
     surface.ClearCoat = saturate(mat.SurfacePbrParams1.y);
+    float stageNativeScale = lerp(1.80, 0.15, smoothstep(0.48, 0.86, surface.Roughness));
     surface.NativeScale = surfaceClass == MDA_SURFACE_CLASS_METAL ? 1.35
         : surfaceClass == MDA_SURFACE_CLASS_SILK_SATIN ? 0.48
         : surfaceClass == MDA_SURFACE_CLASS_LEATHER ? 0.42
         : surfaceClass == MDA_SURFACE_CLASS_GEM_GLASS ? 0.70
+        : surfaceClass == MDA_SURFACE_CLASS_STAGE ? stageNativeScale
         : (surfaceClass == MDA_SURFACE_CLASS_CLOTH || surfaceClass == MDA_SURFACE_CLASS_DEFAULT) ? 0.14 : 0.0;
     return surface;
 }

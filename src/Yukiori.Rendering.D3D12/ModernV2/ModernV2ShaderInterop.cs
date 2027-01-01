@@ -134,6 +134,7 @@ internal static class ModernV2FrameFeatureFlags
     public const uint AllowCharacterSky = 1u << 1;
     public const uint HasEnvFill       = 1u << 2;
     public const uint HasPhysicalStage = 1u << 3;
+    public const uint HasIndoorStage   = 1u << 4;
 
     // FrameFeatureFlags.Y
     public const uint GiEnabled       = 1u << 0;

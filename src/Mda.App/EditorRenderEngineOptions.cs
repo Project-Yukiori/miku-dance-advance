@@ -73,4 +73,22 @@ internal static class EditorRenderEngineOptions
                 ModernV2 = ViewModernV2Options.Default
             }
             : ClassicQuality;
+
+    internal static ViewQualityOptions StripPreviewOnlyForExport(ViewQualityOptions quality)
+    {
+        ArgumentNullException.ThrowIfNull(quality);
+        return quality with
+        {
+            Gi = quality.Gi is { } gi
+                ? gi with
+                {
+                    PreviewAcceleration = false,
+                    TemporalHistoryGeneration = 0,
+                    TemporalCameraCutKey = 0,
+                    ResetTemporalHistory = false
+                }
+                : null,
+            PathTracing = quality.PathTracing?.StripRuntimeState()
+        };
+    }
 }

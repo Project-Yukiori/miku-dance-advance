@@ -514,9 +514,12 @@ float3 MdaV2EvaluateAdditionalNativeLights(
     float bands = max(g_LightingFeedback2.y, 1.0);
     bool useBanding = bands >= 1.5 && !isStage && !isFaceOrSdf && !useSceneLighting;
 
-    // In raster-only physical rooms estimate subtle low-frequency indirect light from local lamps.
+    // In raster-only indoor and physical rooms estimate subtle low-frequency indirect light from local lamps.
     // Keep falloff localized so distant lights never flood dark tunnels with uniform gray fog.
-    float roomResponse = (g_FrameFeatureFlags.x & MDA_FRAME_FLAG_HAS_PHYSICAL_STAGE) != 0u && (!isStage || isPhysicalStage)
+    bool hasPhysicalStage = (g_FrameFeatureFlags.x & MDA_FRAME_FLAG_HAS_PHYSICAL_STAGE) != 0u;
+    bool hasIndoorStage = (g_FrameFeatureFlags.x & MDA_FRAME_FLAG_HAS_INDOOR_STAGE) != 0u;
+    bool isIndoorStage = isStage && (isPhysicalStage || useSceneLighting);
+    float roomResponse = (hasPhysicalStage || hasIndoorStage) && (!isStage || isIndoorStage)
         && !MdaV2ReceivesSky(MdaV2SkyCharacter(mflags)) && (g_FrameFeatureFlags.y & MDA_GI_FLAG_ENABLED) == 0u ? g_PbrIblParams.w : 0.0;
     bool roomBounce = roomResponse > 0.0;
     MdaV2NativeLightSum linked = (MdaV2NativeLightSum)0;
@@ -571,7 +574,7 @@ float3 MdaV2EvaluateAdditionalNativeLights(
             ndotl = saturate(dot(worldNormal, L) * 0.5 + 0.5);
             atten *= 0.45;
         }
-        else if (!isPhysicalStage && (useSceneLighting || !hasPmxToon))
+        else if (!isStage && !isPhysicalStage && (useSceneLighting || !hasPmxToon))
         {
             float cosine = saturate(dot(worldNormal, L));
             ndotl = lerp(saturate(cosine * 3.0), cosine, roomLamp ? roomResponse : 0.0);
@@ -625,8 +628,11 @@ float3 MdaV2EvaluateAdditionalNativeLights(
             linked.Nearby + automatic.Nearby * scale);
         if (isStage)
         {
-            // Keep floor contrast clean without blowing out while letting opposite walls receive subtle local lamp bounce.
-            float hemi = lerp(0.55, 0.12, saturate(worldNormal.y * 0.5 + 0.5));
+            // Keep floor contrast clean without blowing out while letting ceilings and shadowed walls receive local lamp bounce.
+            float up = saturate(worldNormal.y * 0.5 + 0.5);
+            float hemi = isPhysicalStage
+                ? lerp(0.55, 0.12, up)
+                : (0.32 * pow(1.0 - up, 3.0) + 0.012);
             result += baseAlbedo * feedback.Bounce * (hemi * roomResponse);
         }
     }
@@ -639,7 +645,7 @@ float3 MdaV2EvaluateAdditionalNativeLights(
     if (any(linked.Diffuse > 0.0))
     {
         float3 explicitContrib = baseAlbedo * linked.Diffuse;
-        if (isStage && isPhysicalStage)
+        if (isIndoorStage)
         {
             explicitContrib *= 0.42;
             float stagePeak = max(explicitContrib.r, max(explicitContrib.g, explicitContrib.b));

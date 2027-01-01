@@ -282,13 +282,24 @@ public partial class EditorWindow : Window
         _outputSettingsOpen = true;
         try
         {
-            var settings = shell.CreateOutputSettingsViewModel();
+            var viewport = this.FindControl<EditorViewportHost>("SceneViewport");
+            var runtime = CapturePreviewRuntimeInfo();
+            var settings = shell.CreateOutputSettingsViewModel(
+                runtimeInfo: runtime,
+                getPreviewQuality: viewport is not null ? () => viewport.Quality : null);
             if (sender is MenuItem { Tag: OutputMediaKind kind }) settings.MediaKindIndex = (int)kind;
-            if (EditorRenderEngineOptions.UsesModernQualityPreferences(shell.Workspace.RenderEngine) &&
-                ObservedPreviewCapabilities(this.FindControl<EditorViewportHost>("SceneViewport")?.AdapterName) is
-                    { PathTracingSoftwareAvailability: not EditorCapabilityAvailability.Unknown } observed)
-                settings.ApplyGiCapabilities(observed);
-            var dialog = new OutputSettingsWindow(settings, shell.HasProject);
+            if (settings.IsModernEngine)
+            {
+                int exportWidth = ClampExportProbeDimension(settings.Width, runtime.Width);
+                int exportHeight = ClampExportProbeDimension(settings.Height, runtime.Height);
+                var exportRuntime = runtime with { Width = exportWidth, Height = exportHeight };
+                if (ObservedPreviewCapabilities(exportRuntime) is { } observed)
+                    settings.ApplyCapabilities(observed);
+            }
+            var dialog = new OutputSettingsWindow(
+                settings,
+                shell.HasProject,
+                queryCapabilities: (forceRefresh, token) => QueryOutputCapabilitiesAsync(runtime, settings, forceRefresh, token));
             var result = await dialog.ShowDialog<OutputSettingsDraft?>(this);
             if (result is not null && ReferenceEquals(shell, _shell))
             {

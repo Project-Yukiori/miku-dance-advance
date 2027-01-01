@@ -69,6 +69,7 @@ static const uint MDA_FRAME_FLAG_HAS_SKY_ENV        = 1u << 0;
 static const uint MDA_FRAME_FLAG_ALLOW_CHAR_SKY     = 1u << 1;
 static const uint MDA_FRAME_FLAG_HAS_ENV_FILL       = 1u << 2;
 static const uint MDA_FRAME_FLAG_HAS_PHYSICAL_STAGE = 1u << 3;
+static const uint MDA_FRAME_FLAG_HAS_INDOOR_STAGE   = 1u << 4;
 
 static const uint MDA_GI_FLAG_ENABLED        = 1u << 0;
 static const uint MDA_GI_FLAG_ADDITIVE       = 1u << 1;

@@ -10,12 +10,42 @@ using Yukiori.ViewOutput;
 
 namespace Mda.App;
 
+/// <summary>Non-throwing summary of enabled scene audio tracks for UI presentation.</summary>
+public sealed record EditorSceneAudioSummary(int EnabledCount, string? TrackName = null)
+{
+    public static readonly EditorSceneAudioSummary None = new(0, null);
+    public bool HasEnabledTrack => EnabledCount > 0;
+    public bool HasMultipleEnabledTracks => EnabledCount > 1;
+}
+
 /// <summary>The editor consumes one explicitly enabled frozen PCM track. Disabled resources remain
 /// authored project data; selecting an output never drops or rewrites them.</summary>
 internal static class EditorSceneAudioInputs
 {
     private sealed class ValidatedPcm { }
     private static readonly ConditionalWeakTable<SceneMediaAsset, ValidatedPcm> validated = new();
+
+    internal static EditorSceneAudioSummary Summarize(IReadOnlyList<SceneMediaTrack>? media)
+    {
+        if (media is null || media.Count == 0)
+            return EditorSceneAudioSummary.None;
+        int enabledCount = 0;
+        string? firstTrackName = null;
+        foreach (var track in media)
+        {
+            if (track is null || track.Kind != SceneMediaKind.Audio || !track.Enabled)
+                continue;
+            enabledCount++;
+            if (enabledCount == 1)
+            {
+                string? name = track.Asset?.Name?.Trim();
+                firstTrackName = string.IsNullOrEmpty(name) ? null : name;
+            }
+        }
+        return enabledCount == 0
+            ? EditorSceneAudioSummary.None
+            : new EditorSceneAudioSummary(enabledCount, firstTrackName);
+    }
 
     internal static SceneMediaTrack? CaptureEnabled(IReadOnlyList<SceneMediaTrack> media)
     {

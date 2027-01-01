@@ -170,6 +170,95 @@ public sealed class PmxCharacterRigAdapterTests
         Assert.Throws<ArgumentException>(() => PmxCharacterRigAdapter.Convert(nanSdefModel, Rest(nanSdefModel)));
     }
 
+    [Fact]
+    public void IgnoresSelfReferentialAndUnassignedAppendGrantsWithoutMutatingRawModel()
+    {
+        var template = EditedMotionProjectTests.Model();
+        var model = ModelWithBones(template,
+        [
+            new() { Name = "root", EnglishName = "", Position = Vector3.Zero, ParentIndex = -1, DeformDepth = 0, Flags = PmxBoneFlags.None },
+            // Self-referential append grant (e.g. Sandrone / KeyB02_M real-world PMX export artifact)
+            new() { Name = "selfGrant", EnglishName = "", Position = Vector3.UnitX, ParentIndex = 0, DeformDepth = 0,
+                Flags = PmxBoneFlags.AppendRotate | PmxBoneFlags.AppendTranslate, AppendBoneIndex = 1, AppendWeight = 0.5f },
+            // Unassigned (-1) append grant left enabled in PMXEditor
+            new() { Name = "unassignedGrant", EnglishName = "", Position = Vector3.UnitY, ParentIndex = 0, DeformDepth = 0,
+                Flags = PmxBoneFlags.AppendRotate, AppendBoneIndex = -1, AppendWeight = 1f },
+            // Valid append grant must still be preserved
+            new() { Name = "validGrant", EnglishName = "", Position = Vector3.UnitZ, ParentIndex = 0, DeformDepth = 0,
+                Flags = PmxBoneFlags.AppendRotate | PmxBoneFlags.AppendLocal, AppendBoneIndex = 0, AppendWeight = 0.75f },
+        ]);
+
+        var rig = PmxCharacterRigAdapter.Convert(model, Rest(model));
+
+        // Raw PMX bone metadata remains untouched.
+        Assert.Equal(1, model.Bones[1].AppendBoneIndex);
+        Assert.Equal(-1, model.Bones[2].AppendBoneIndex);
+
+        Assert.Null(rig.Bones[1].Append);
+        Assert.Null(rig.Bones[2].Append);
+        var valid = Assert.IsType<AppendTransform>(rig.Bones[3].Append);
+        Assert.Equal(0, valid.SourceBoneIndex);
+        Assert.Equal(0.75f, valid.Weight);
+        Assert.True(valid.Local);
+        Assert.True(valid.Rotate);
+        Assert.False(valid.Translate);
+
+        var animator = new CharacterAnimator(rig, new([]));
+        var pose = animator.Sample(0);
+        Assert.Equal(model.Vertices.Count, pose.Vertices.Length);
+    }
+
+    [Fact]
+    public void MalformedAppendGrantsAreStillRejected()
+    {
+        var template = EditedMotionProjectTests.Model();
+
+        // Self-referential bone with NaN weight must still fail validation.
+        var nanSelf = ModelWithBones(template,
+        [
+            new() { Name = "root", EnglishName = "", Position = Vector3.Zero, ParentIndex = -1, DeformDepth = 0, Flags = PmxBoneFlags.None },
+            new() { Name = "badWeight", EnglishName = "", Position = Vector3.UnitX, ParentIndex = 0, DeformDepth = 0,
+                Flags = PmxBoneFlags.AppendRotate, AppendBoneIndex = 1, AppendWeight = float.NaN },
+        ]);
+        Assert.Throws<ArgumentException>(() => PmxCharacterRigAdapter.Convert(nanSelf, Rest(nanSelf)));
+
+        // Out-of-range positive append bone index.
+        var oobAppend = ModelWithBones(template,
+        [
+            new() { Name = "root", EnglishName = "", Position = Vector3.Zero, ParentIndex = -1, DeformDepth = 0, Flags = PmxBoneFlags.None },
+            new() { Name = "oob", EnglishName = "", Position = Vector3.UnitX, ParentIndex = 0, DeformDepth = 0,
+                Flags = PmxBoneFlags.AppendRotate, AppendBoneIndex = 99, AppendWeight = 0.5f },
+        ]);
+        Assert.Throws<ArgumentException>(() => PmxCharacterRigAdapter.Convert(oobAppend, Rest(oobAppend)));
+
+        // Invalid negative append bone index (< -1).
+        var negAppend = ModelWithBones(template,
+        [
+            new() { Name = "root", EnglishName = "", Position = Vector3.Zero, ParentIndex = -1, DeformDepth = 0, Flags = PmxBoneFlags.None },
+            new() { Name = "neg", EnglishName = "", Position = Vector3.UnitX, ParentIndex = 0, DeformDepth = 0,
+                Flags = PmxBoneFlags.AppendRotate, AppendBoneIndex = -2, AppendWeight = 0.5f },
+        ]);
+        Assert.Throws<ArgumentException>(() => PmxCharacterRigAdapter.Convert(negAppend, Rest(negAppend)));
+
+        // Multi-bone append cycle (1 <-> 2) must still be rejected.
+        var cycleAppend = ModelWithBones(template,
+        [
+            new() { Name = "root", EnglishName = "", Position = Vector3.Zero, ParentIndex = -1, DeformDepth = 0, Flags = PmxBoneFlags.None },
+            new() { Name = "a", EnglishName = "", Position = Vector3.UnitX, ParentIndex = 0, DeformDepth = 0,
+                Flags = PmxBoneFlags.AppendRotate, AppendBoneIndex = 2, AppendWeight = 0.5f },
+            new() { Name = "b", EnglishName = "", Position = Vector3.UnitY, ParentIndex = 0, DeformDepth = 0,
+                Flags = PmxBoneFlags.AppendRotate, AppendBoneIndex = 1, AppendWeight = 0.5f },
+        ]);
+        Assert.Throws<ArgumentException>(() => PmxCharacterRigAdapter.Convert(cycleAppend, Rest(cycleAppend)));
+    }
+
+    private static PmxModel ModelWithBones(PmxModel template, PmxBone[] bones) => new()
+    {
+        Header = template.Header, Name = template.Name, EnglishName = "", Comment = "", EnglishComment = "",
+        Vertices = template.Vertices, Faces = template.Faces, Textures = template.Textures, Materials = template.Materials,
+        Bones = bones, Morphs = [], DisplayFrames = [], RigidBodies = [], Joints = [], SoftBodies = []
+    };
+
     private static PmxVertex Vertex(
         PmxVertexWeightType type,
         int[] bones,

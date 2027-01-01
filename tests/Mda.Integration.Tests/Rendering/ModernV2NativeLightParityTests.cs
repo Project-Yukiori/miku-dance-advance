@@ -382,4 +382,118 @@ public sealed class ModernV2NativeLightParityTests
         Assert.Equal(NativeLightShadowAtlasLayout.TileSize, shadowFaces[1].Size);
         Assert.Equal(NativeLightShadowAtlasLayout.TileSize / 2, shadowFaces[7].Size);
     }
+
+    [Fact]
+    [Trait("Category", "Gpu")]
+    public void ModernV2IndoorStageUsesSmoothLambertCeilingBounceAndPbrSpecular()
+    {
+        using var renderer = new D3D12FrameRenderer();
+        var cam = new SceneCamera(new(0f, 1.5f, -7.5f), new(0f, 0f, 0f), Vector3.UnitY, 6f, 0.1f, 50f,
+            VerticalFovDegrees: 42f, LeftHanded: true);
+
+        // 4 side-by-side indoor stage quads (UseSceneLighting=true, PhysicalStage=false) at identical distance from
+        // an overhead downward Area lamp directly above their centers:
+        // 0: Directly facing lamp (N = +Y toward light, glossy floor Shininess=80)
+        // 1: Oblique 65° surface (N·L ~ 0.42; must stay visibly dimmer than face-on instead of 3x-clamped flat!)
+        // 2: Ceiling surface (N = -Y facing away from downward lamp; receives soft indirect bounce instead of pitch black)
+        // 3: Matte comparison surface at the exact specular reflection angle of Quad 0 (Shininess=1 vs Shininess=80)
+        // Mirror-symmetric reflection-aligned normals for glossy (-2.5,0,0) and matte (+2.5,0,0) quads so both share
+        // identical N·L, N·V, distance, and N·H ≈ 1.0 against cam (0, 1.5, -7.5) and overhead lamp (0, 5.0, 2.0).
+        var nGlossy = Vector3.Normalize(new Vector3(0.52f, 0.74f, -0.42f));
+        var nMatte = Vector3.Normalize(new Vector3(-0.52f, 0.74f, -0.42f));
+        // Tilted away from the overhead lamp so N·L ~ 0.30 (under the old 3x clamp it would saturate to ~0.90!).
+        var nOblique = Vector3.Normalize(new Vector3(-0.88f, 0.475f, 0f));
+        var nCeiling = -Vector3.UnitY;
+
+        static SceneVertex[] MakeQuad(float x0, float x1, float y0, float y1, Vector3 normal) =>
+        [
+            new(new(x0, y0, 0f), normal, new(0, 1)),
+            new(new(x1, y0, 0f), normal, new(1, 1)),
+            new(new(x1, y1, 0f), normal, new(1, 0)),
+            new(new(x0, y1, 0f), normal, new(0, 0)),
+        ];
+
+        var verts = new List<SceneVertex>();
+        var idx = new List<uint>();
+        void AddQuad(float x0, float x1, Vector3 n)
+        {
+            uint b = (uint)verts.Count;
+            verts.AddRange(MakeQuad(x0, x1, -1.2f, 1.2f, n));
+            idx.AddRange([b, b + 2, b + 1, b, b + 3, b + 2]);
+        }
+        AddQuad(-3.2f, -1.8f, nGlossy);  // 0: Glossy face-on (Shininess=80), center x=-2.5
+        AddQuad(-1.5f, -0.2f, nOblique); // 1: Oblique ~65 deg (Shininess=1), center x=-0.85
+        AddQuad( 0.2f,  1.5f, nCeiling); // 2: Downward-facing ceiling (Shininess=1), center x=+0.85
+        AddQuad( 1.8f,  3.2f, nMatte);   // 3: Matte face-on (Shininess=1), center x=+2.5 (mirror-symmetric to 0)
+
+        var stageId = Guid.NewGuid();
+        var mats = new[]
+        {
+            new SceneMaterial("Stage_Glossy", 0, 6, new(0.55f, 0.55f, 0.55f, 1f), new(0.5f), Vector3.Zero, 80f),
+            new SceneMaterial("Stage_Oblique", 6, 6, new(0.55f, 0.55f, 0.55f, 1f), Vector3.Zero, Vector3.Zero, 1f),
+            new SceneMaterial("Stage_Ceiling", 12, 6, new(0.75f, 0.75f, 0.75f, 1f), Vector3.Zero, Vector3.Zero, 1f),
+            new SceneMaterial("Stage_Matte", 18, 6, new(0.55f, 0.55f, 0.55f, 1f), Vector3.Zero, Vector3.Zero, 1f),
+        };
+        var bindings = Enumerable.Repeat(new OriginalStyleMaterialBinding(Vector3.One, DoubleSided: true), mats.Length).ToArray();
+        var flags = Enumerable.Range(0, mats.Length).Select(_ => new OriginalFrameMaterialFlags(false, false, false)
+        {
+            SemanticRole = MaterialSemanticRole.Stage,
+            UseSceneLighting = true,
+            PhysicalStage = false,
+            LightReceiverObjectId = stageId,
+        }).ToArray();
+
+        var darkBackLight = Vector3.Normalize(new Vector3(0f, -1f, 0f));
+        var snap = new SceneSnapshot(verts.ToArray(), idx.ToArray(), mats, [], Matrix4x4.Identity, cam, darkBackLight);
+        var darkProfile = new OriginalStyleProfile(Vector3.Zero, Vector3.Zero, Matrix4x4.Identity);
+        var v2Opts = new ModernV2Options(
+            ModernV2ToneMappingMode.GtUchimura,
+            Shadow: new ModernV2ShadowOptions(EnablePerCharacterShadow: false, EnableSceneCsm: false, EnableContactShadow: false),
+            LightingFeedback: new ModernV2LightingFeedbackOptions(DarkSceneAmbientFloor: 0f, EnableToonMultiLightBanding: false),
+            Features: new ModernV2FeatureOptions(EnableSemanticMaskedSsao: false, EnableSemanticMaskedDepthRim: false));
+        var frameOpts = new OriginalFrameOptions(OriginalAlphaBlendMode.Normal, true, false, PipelineMode: RenderPipelineMode.ModernV2)
+        {
+            ModernV2 = v2Opts,
+        };
+
+        var downward = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f);
+        var areaLamp = new NativeSceneLight(
+            Guid.NewGuid(), "IndoorOverhead", SceneLightKind.Area, new(0f, 5.0f, 2.0f),
+            downward, new(1.0f, 0.94f, 0.85f), Intensity: 3.2f, Range: 32f,
+            CastShadows: false,
+            Receivers: new SceneLightReceivers(SceneLightReceiverMode.StageAndCharacters, [stageId]),
+            AreaSize: new Vector2(3.5f, 3.5f), AimDistance: 8f);
+
+        const int W = 320, H = 160;
+        var img = renderer.Render(
+            new OriginalFrameScene(new OriginalStyleScene(snap, bindings, darkProfile), null, null, frameOpts, flags,
+                new SceneLightingSnapshot([areaLamp], settings: new SceneLightingSettings(EnvironmentStrength: 0f))),
+            W, H);
+        Assert.Empty(renderer.LastDebugMessages);
+
+        double SampleLumaAtWorld(Vector3 worldPos)
+        {
+            var clip = Vector4.Transform(new Vector4(worldPos, 1f), cam.ViewProjection(W, H));
+            int x = Math.Clamp((int)((0.5f + 0.5f * clip.X / clip.W) * W), 1, W - 2);
+            int y = Math.Clamp((int)((0.5f - 0.5f * clip.Y / clip.W) * H), 1, H - 2);
+            int off = (y * W + x) * 4;
+            return 0.2126 * img.Rgba[off] + 0.7152 * img.Rgba[off + 1] + 0.0722 * img.Rgba[off + 2];
+        }
+
+        double glossyLuma = SampleLumaAtWorld(new(-2.5f, 0f, 0f));
+        double obliqueLuma = SampleLumaAtWorld(new(-0.85f, 0f, 0f));
+        double ceilingLuma = SampleLumaAtWorld(new(0.85f, 0f, 0f));
+        double matteLuma = SampleLumaAtWorld(new(2.5f, 0f, 0f));
+
+        // 1. Smooth Lambertian shading: oblique ~65° surface must be clearly dimmer than face-on (not 3x-clamped flat!).
+        Assert.True(matteLuma > obliqueLuma + 20.0,
+            $"Indoor stage oblique surface must show smooth Lambert falloff rather than 3x clamping (matteFace={matteLuma:F1}, oblique={obliqueLuma:F1}).");
+        // 2. Highlight calibration: face-on stage under 3.2f area softbox must stay well-exposed without clipping to 255 white.
+        Assert.InRange(matteLuma, 80.0, 240.0);
+        // 3. Ceiling indirect room bounce: downward-facing ceiling receives gentle bounce instead of dead pitch black.
+        Assert.InRange(ceilingLuma, 12.0, matteLuma * 0.85);
+        // 4. Stage PBR specular under native lights: glossy stage surface catches extra specular sheen over matte surface.
+        Assert.True(glossyLuma > matteLuma + 2.5,
+            $"Glossy stage surface (Shininess=80) must exhibit native-light PBR specular above matte stage (glossy={glossyLuma:F1}, matte={matteLuma:F1}).");
+    }
 }

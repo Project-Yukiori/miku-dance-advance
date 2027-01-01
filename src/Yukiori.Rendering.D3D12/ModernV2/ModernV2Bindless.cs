@@ -377,7 +377,12 @@ internal sealed class ModernV2Bindless : IDisposable
         commands.SetComputeRootDescriptorTable(RootParamBindlessSrvs, ring.Heap.GetGPUDescriptorHandleForHeapStart());
     }
 
-    internal uint AllocateTex2DSrv(ID3D12Resource resource, Format format, int mostDetailedMip = 0, int mipLevels = -1)
+    private static readonly int OpaqueRgbMapping = ShaderComponentMapping.Encode(
+        ShaderComponentMappingSource.FromMemoryComponent0, ShaderComponentMappingSource.FromMemoryComponent1,
+        ShaderComponentMappingSource.FromMemoryComponent2, ShaderComponentMappingSource.ForceValue1);
+
+    internal uint AllocateTex2DSrv(ID3D12Resource resource, Format format, int mostDetailedMip = 0,
+        int mipLevels = -1, bool opaqueAlpha = false)
     {
         var ring = srvSlots[runtime.SlotIndex];
         int index = NextSrvSlot(ring);
@@ -387,7 +392,7 @@ internal sealed class ModernV2Bindless : IDisposable
         {
             Format = format,
             ViewDimension = Vortice.Direct3D12.ShaderResourceViewDimension.Texture2D,
-            Shader4ComponentMapping = ShaderComponentMapping.Default,
+            Shader4ComponentMapping = opaqueAlpha ? OpaqueRgbMapping : ShaderComponentMapping.Default,
             Texture2D = new Texture2DShaderResourceView
             {
                 MostDetailedMip = mostDetailedMip,

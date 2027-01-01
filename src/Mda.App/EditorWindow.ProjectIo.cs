@@ -47,16 +47,23 @@ public partial class EditorWindow
         {
             if (!ReferenceEquals(shell, _shell) || shell.Workspace.DocumentId != document) return committed;
             SceneAnimationModelAsset? prepared = null;
+            PmxModelClassification? classification = null;
             await ExecuteAsync(EditorLocalization.Text("正在载入模型…"), async token =>
-                prepared = await Task.Run(() =>
+            {
+                var loaded = await Task.Run(() =>
                 {
                     libraryModel?.Verify(token);
-                    return EditorProjectWorkspace.LoadModelAssetWithLimits(path, _preferences, token);
-                }, token));
+                    var asset = EditorProjectWorkspace.LoadModelAssetWithLimits(path, _preferences, token);
+                    token.ThrowIfCancellationRequested();
+                    return (asset, classification: ClassifyModelForImport(asset.Model));
+                }, token);
+                prepared = loaded.asset;
+                classification = loaded.classification;
+            });
             if (!ReferenceEquals(shell, _shell) || shell.Workspace.DocumentId != document) return committed;
             if (prepared is not { } model) continue;
             var options = await EditorDialogs.ChooseModelImportAsync(this, path, shell.Workspace.Session?.Lighting ?? SceneLightingSnapshot.Empty,
-                EditorRenderEngineOptions.UsesModernQualityPreferences(shell.Workspace.RenderEngine));
+                EditorRenderEngineOptions.UsesModernQualityPreferences(shell.Workspace.RenderEngine), classification);
             if (!ReferenceEquals(shell, _shell) || shell.Workspace.DocumentId != document) return committed;
             if (options is null)
             {
@@ -94,6 +101,10 @@ public partial class EditorWindow
                             : shell.Workspace.Session!.Lighting.Lights.Last().Enabled
                                 ? "Mda.Text.Context.Room.CharacterImportedWithFill" : "Mda.Text.Context.Room.CharacterImportedWithDisabledFill"),
                     { PhysicalStage: true } => EditorLocalization.Format("Mda.Text.Context.Room.ImportedPhysicalStage", addedLights),
+                    { EnvironmentIndoor: true } when options.AddStageOverheadLights =>
+                        addedLights > 0
+                            ? EditorLocalization.Format("Mda.Text.Context.Room.ImportedIndoorWithOverheadLights", addedLights)
+                            : EditorLocalization.Text("Mda.Text.Context.Room.ImportedUsingLights"),
                     { EnvironmentIndoor: true } => EditorLocalization.Text(addedLights > 0
                         ? "Mda.Text.Context.Room.ImportedWithBasicLight" : "Mda.Text.Context.Room.ImportedUsingLights"),
                     _ => EditorLocalization.Text("模型已载入。选择骨骼或表情后开始编辑。")
@@ -105,6 +116,23 @@ public partial class EditorWindow
                 await ReviewOrphanRestorationAsync(importedId);
         }
         return committed;
+    }
+
+    private static PmxModelClassification? ClassifyModelForImport(PmxModel? model)
+    {
+        if (model is null) return null;
+        try
+        {
+            return PmxModelClassifier.Classify(model);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     internal virtual Task<SceneMotionAsset> DecodeMotionAsync(string path, Yukiori.Formats.PmxModel? targetModel, int codePage, CancellationToken token)

@@ -71,6 +71,11 @@ internal static class ProjectedContacts
         return hits;
     }
 
+    public static IOrderedEnumerable<Hit> Ordered(Panel mesh, IEnumerable<Hit> hits) =>
+        hits.OrderByDescending(h => h.Depth)
+            .ThenBy(h => mesh.Faces[h.Face].A).ThenBy(h => mesh.Faces[h.Face].B).ThenBy(h => mesh.Faces[h.Face].C)
+            .ThenByDescending(h => h.Weights.X).ThenByDescending(h => h.Weights.Y).ThenByDescending(h => h.Weights.Z).ThenBy(h => h.Sign);
+
     private static Point3 Affine(double a, double b, double c) => new(b - a, c - a, a);
 
     // In panel barycentrics the gap is affine. Its extrema lie at intersections of

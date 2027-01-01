@@ -64,9 +64,7 @@ internal static class PanelCorrection
         var amount = new double[p.Length];
         var weights = new double[p.Length];
         // Stable order for tied and repeated witnesses.
-        foreach (var hit in hits.Where(h => h.Depth > ProjectedContacts.DepthTolerance).OrderByDescending(h => h.Depth)
-            .ThenBy(h => mesh.Faces[h.Face].A).ThenBy(h => mesh.Faces[h.Face].B).ThenBy(h => mesh.Faces[h.Face].C)
-            .ThenByDescending(h => h.Weights.X).ThenByDescending(h => h.Weights.Y).ThenByDescending(h => h.Weights.Z))
+        foreach (var hit in ProjectedContacts.Ordered(mesh, hits.Where(h => h.Depth > ProjectedContacts.DepthTolerance)))
         {
             var face = mesh.Faces[hit.Face];
             double rest = hit.Depth - hit.Weights.Dot(face.Sample(amount));
@@ -110,57 +108,6 @@ internal static class PanelCorrection
         }
     }
 
-    // Merge constraints before choosing a direction. Each nonzero contributor
-    // inherits the same bound so shared edges use a single signed displacement.
-    private static double[] ResolvePinch(Panel mesh, List<Hit> hits, double[] caps, double[]? previous)
-    {
-        var lower = Enumerable.Repeat(double.NegativeInfinity, mesh.Count).ToArray();
-        var upper = Enumerable.Repeat(double.PositiveInfinity, mesh.Count).ToArray();
-        foreach (var hit in hits)
-        {
-            var face = mesh.Faces[hit.Face];
-            void Include(int i, double weight)
-            {
-                if (weight <= ProjectedContacts.ClipSlack) return;
-                if (hit.Sign > 0) lower[i] = Math.Max(lower[i], hit.Depth);
-                else upper[i] = Math.Min(upper[i], -hit.Depth);
-            }
-            Include(face.A, hit.Weights.X);
-            Include(face.B, hit.Weights.Y);
-            Include(face.C, hit.Weights.Z);
-        }
-
-        // Limit the allowance for incompatible bounds to incident triangles.
-        // Propagating it further would suppress independent nearby contacts.
-        var overlap = new double[mesh.Count];
-        for (int i = 0; i < mesh.Count; i++)
-            overlap[i] = Math.Max(0, lower[i] - upper[i]);
-        var budget = overlap.ToArray();
-        foreach (var (i, j) in mesh.Edges)
-        {
-            budget[i] = Math.Max(budget[i], overlap[j]);
-            budget[j] = Math.Max(budget[j], overlap[i]);
-        }
-
-        var offsets = new double[mesh.Count];
-        for (int i = 0; i < offsets.Length; i++)
-        {
-            if (caps[i] == 0) continue;
-            double lo = lower[i], hi = upper[i];
-            double target = 0;
-            if (budget[i] > 0 && double.IsFinite(lo) && double.IsFinite(hi))
-            {
-                target = previous?[i] ?? 0;
-                lo -= budget[i];
-                hi += budget[i];
-            }
-            double goal = Math.Clamp(target, lo, hi);
-            if (Math.Abs(goal) > ProjectedContacts.DepthTolerance)
-                offsets[i] = Math.Clamp(goal, -caps[i], caps[i]);
-        }
-        return offsets;
-    }
-
     public static Correction Solve(Panel mesh, Point3[] p, Point3 normal, List<Hit> hits, double[] caps, double[]? previous)
     {
         int sign = hits.Find(h => h.Depth > ProjectedContacts.DepthTolerance).Sign;
@@ -169,7 +116,7 @@ internal static class PanelCorrection
         var original = new Panel.Snapshot(mesh, p);
         double[] offsets;
         if (hits.Any(h => h.Sign != sign && h.Depth > ProjectedContacts.DepthTolerance))
-            offsets = ResolvePinch(mesh, hits, caps, previous);
+            offsets = OpposingContacts.Resolve(mesh, hits, caps, previous);
         else
         {
             offsets = Spread(mesh, original, p, sign * normal, hits, caps);
@@ -182,7 +129,7 @@ internal static class PanelCorrection
                 return movement > 0 && hit.Depth + movement >= -ProjectedContacts.DepthTolerance;
             }
             if (hits.Any(ReachesOpposite))
-                offsets = ResolvePinch(mesh, hits, caps, previous);
+                offsets = OpposingContacts.Resolve(mesh, hits, caps, previous);
             else if (sign < 0)
                 for (int i = 0; i < offsets.Length; i++) offsets[i] = -offsets[i];
         }

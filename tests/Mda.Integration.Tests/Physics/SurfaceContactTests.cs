@@ -168,6 +168,33 @@ public sealed class SurfaceContactTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OppositePatchesOnOneFaceCanBothClearEvenWithAnUnrelatedPinch(bool pinch)
+    {
+        // z = .015 - .04x is one feasible plane over both small triangles.
+        Point3[] pose = [default, X, Y, new(2, 0, 0), new(3, 0, 0), new(2, 1, 0),
+            new(.1, .1, .01), new(.11, .1, .01), new(.1, .11, .01),
+            new(.7, .1, -.01), new(.71, .1, -.01), new(.7, .11, -.01),
+            new(2, 0, .01), new(3, 0, .01), new(2, 1, .01),
+            new(2, 0, -.01), new(3, 0, -.01), new(2, 1, -.01)];
+        Face[] inner = [new(6, 7, 8), new(12, 13, 14)];
+        Face[] outer = [new(9, 11, 10), new(15, 17, 16)];
+        var inside = new Surface(Side.Inside, pinch ? inner : inner[..1]);
+        var outside = new Surface(Side.Outside, pinch ? outer : outer[..1]);
+        var solver = new SurfaceContactSolver([new(0, 1, 2), new(3, 4, 5)], [.1, .1, .1, .1, .1, .1]);
+        var result = solver.Solve(pose, X, Y, [inside, outside]);
+        Assert.Equal(result.Offsets, solver.Solve(pose, X, Y, [outside, inside]).Offsets);
+        var q = result.Positions;
+        foreach (var point in pose[6..12])
+        {
+            double height = (1 - point.X - point.Y) * q[0].Z + point.X * q[1].Z + point.Y * q[2].Z;
+            Assert.True(Math.Sign(point.Z) * (point.Z - height) <= 1e-7);
+        }
+        Assert.Equal(pose[3..6], q[3..6]);
+    }
+
     [Fact]
     public void InitiallyClearOppositeSurfaceCanBlockTheProposedMove()
     {

@@ -1,0 +1,215 @@
+// Copyright (c) 2026 luochen Yukitsune.
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+using Xunit;
+using Yukiori.Physics.SurfaceContact;
+
+namespace Mda.Integration.Tests;
+
+public sealed class SurfaceContactTests
+{
+    private static readonly Point3 X = new(1, 0, 0), Y = new(0, 1, 0);
+    private static readonly Face[] Triangle = [new(0, 1, 2)];
+    private static readonly Surface Inside = new(Side.Inside, [new(3, 4, 5)]);
+    private static readonly Surface Outside = new(Side.Outside, [new(3, 5, 4)]);
+
+    private static Point3[] Pose(double z, double height = 0) =>
+    [
+        new(0, 0, height), new(1, 0, height), new(0, 1, height),
+        new(0, 0, z), new(1, 0, z), new(0, 1, z)
+    ];
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void OnlyResidualDepthMovesAlongTheLocalOutwardAxis(int sign)
+    {
+        var solver = new SurfaceContactSolver(Triangle, [1, 1, 1]);
+        var surface = sign == 1 ? Inside : Outside;
+        // Rotate the entire fixture: outward is now +X. Only half the original gap remains.
+        static Point3 Rotate(Point3 p) => new(p.Z + 4, p.X - 1, p.Y + 2);
+        var pose = Array.ConvertAll(Pose(sign * .125, sign * .0625), Rotate);
+        var original = pose.ToArray();
+        var result = solver.Solve(pose, Y, new(0, 0, 1), [surface]);
+        Assert.Equal(original, pose);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(sign * .0625, result.Offsets[i], 12);
+            Assert.Equal(pose[i + 3], result.Positions[i]);
+        }
+        foreach (double height in new[] { .125, .25 })
+        {
+            var clear = Pose(sign * .125, sign * height);
+            Assert.Equal(clear[..3], solver.Solve(clear, X, Y, [surface]).Positions);
+        }
+    }
+
+    [Fact]
+    public void BackFacesThresholdAndFiniteSegmentDoNotCreateContacts()
+    {
+        var solver = new SurfaceContactSolver(Triangle, [1, 1, 1]);
+        var p = Pose(.125);
+        var reversed = Inside with { Faces = Outside.Faces };
+        Assert.Equal(p[..3], solver.Solve(p, X, Y, [reversed]).Positions);
+        Assert.Equal(p[..3], solver.Solve(Pose(1e-7), X, Y, [Inside]).Positions);
+        Assert.All(solver.Solve(Pose(Math.BitIncrement(1e-7)), X, Y, [Inside]).Offsets, d => Assert.True(d > 0));
+        var clipped = Inside with { Axis = new Segment(new(0, 0, 1), new(0, 0, 2)) };
+        Assert.Equal(p[..3], solver.Solve(p, X, Y, [clipped]).Positions);
+        var included = Inside with { Axis = new Segment(default, new(0, 0, .125)) };
+        Assert.Equal(p[3..], solver.Solve(p, X, Y, [included]).Positions);
+    }
+
+    [Theory]
+    [InlineData(.5, 0)]
+    [InlineData(1.0 / 3, 1.0 / 3)]
+    [InlineData(.21, .13)]
+    public void FindsSmallOverlapWithoutAnyCoveredPanelVertex(double u, double v)
+    {
+        // Apex lies on an edge, at the centroid, or away from every standard sample.
+        Point3[] pose = [default, X, Y, new(u, v, .05), new(u + .02, v, 0), new(u, v + .02, 0)];
+        var result = new SurfaceContactSolver(Triangle, [1, 1, 1]).Solve(pose, X, Y, [Inside]);
+        var q = result.Positions;
+        Assert.Equal(.05, (1 - u - v) * q[0].Z + u * q[1].Z + v * q[2].Z, 12);
+    }
+
+    [Fact]
+    public void EdgeCrossingsConstrainEvenWhenNeitherTriangleContainsAVertexOfTheOther()
+    {
+        // Horizontal strip across the panel. Its sloping top edge intersects x=0 at y=.25.
+        Point3[] pose = [default, X, Y, new(-1, .125, 0), new(2, .125, 0), new(-1, .3125, .075)];
+        var result = new SurfaceContactSolver(Triangle, [1, 1, 1]).Solve(pose, X, Y, [Inside]);
+        Assert.Equal(.05, .75 * result.Positions[0].Z + .25 * result.Positions[2].Z, 12);
+    }
+
+    [Fact]
+    public void MidpointContactRedistributesTheGapAfterOneVertexHitsItsLimit()
+    {
+        Point3[] p = [default, X, Y, new(.5, 0, .05), new(.51, 0, 0), new(.5, .01, 0)];
+        var solver = new SurfaceContactSolver(Triangle, [.02, .1, 0]);
+        var q = solver.Solve(p, X, Y, [Inside]).Positions;
+        Assert.Equal(.02, q[0].Z, 12);
+        Assert.Equal(.08, q[1].Z, 12);
+        Assert.Equal(Y, q[2]);
+    }
+
+    [Fact]
+    public void WaistAndTransitionFollowCurrentPoseAndExcessStretchScalesBack()
+    {
+        var p = Pose(3, 2);
+        var limited = new SurfaceContactSolver(Triangle, [.1, .05, 0]).Solve(p, X, Y, [Inside]);
+        Assert.Equal(new double[] { .1, .05, 0 }, limited.Offsets);
+        Assert.Equal(p[2], limited.Positions[2]);
+
+        var constrained = new SurfaceContactSolver(Triangle, [1, 0, 0]).Solve(p, X, Y, [Inside]);
+        Assert.InRange(constrained.Scale, .56, .57);
+        double z = constrained.Positions[0].Z - 2;
+        Assert.InRange(Math.Sqrt(1 + z * z), 1.15 - 1e-8, 1.15);
+    }
+
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(20, 5)]
+    public void BendAndCreaseLimitsAreRelativeToThisPose(double degrees, double maxChange)
+    {
+        double radians = degrees * Math.PI / 180;
+        Point3[] p = [default, X, Y, new(0, -Math.Cos(radians), Math.Sin(radians)),
+            new(0, -1, -1), new(-.1, -.9, -1), new(.1, -.9, -1)];
+        var solver = new SurfaceContactSolver([new(0, 1, 2), new(1, 0, 3)], [0, 0, 0, 2]);
+        var q = solver.Solve(p, X, Y, [new(Side.Outside, [new(4, 5, 6)])]).Positions;
+        double angle = Math.Atan2(q[3].Z, -q[3].Y) * 180 / Math.PI;
+        Assert.InRange(degrees - angle, maxChange - .00001, maxChange);
+    }
+
+    [Theory]
+    [InlineData(.016)]
+    [InlineData(-.016)]
+    [InlineData(0)]
+    public void IncompatibleBoundsKeepTheArrivalSideRegardlessOfOrder(double previous)
+    {
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        var top = new Surface(Side.Outside, [new(6, 8, 7)]);
+        var history = new[] { previous, previous, previous };
+        for (int i = 0; i < 8; i++)
+        {
+            var lower = i % 2 == 0 ? .016 : .020;
+            Point3[] pose = [.. Pose(lower), .. Pose(lower - .036)[3..]];
+            var first = solver.Solve(pose, X, Y, [Inside, top], history);
+            var second = solver.Solve(pose, X, Y, [top, Inside], history);
+            Assert.Equal(first.Positions, second.Positions);
+            Assert.Equal(first.Offsets, second.Offsets);
+            Assert.All(first.Offsets, d => Assert.Equal(previous, d, 12));
+            history = first.Offsets;
+        }
+        Assert.Equal(Pose(0)[..3], solver.Solve(Pose(0), X, Y, [], history).Positions);
+    }
+
+    [Theory]
+    [InlineData(.016)]
+    [InlineData(-.016)]
+    public void InteriorPinchCarriesTheJustClosedGapThroughAlternatingPressure(double entry)
+    {
+        var solver = new SurfaceContactSolver(Triangle, [.08, .08, .08]);
+        var outside = new Surface(Side.Outside, [new(6, 8, 7)]);
+        static Point3[] Tip(double z) => [new(.25, .125, z), new(.5, .125, z), new(.25, .375, z)];
+        Point3[] closed = [default, X, Y, .. Tip(entry), .. Tip(entry)];
+        var history = solver.Solve(closed, X, Y, [Inside, outside]).Offsets;
+        for (int step = 0; step < 4; step++)
+        {
+            double lower = step % 2 == 0 ? .016 : .020;
+            Point3[] pose = [default, X, Y, .. Tip(lower), .. Tip(lower - .036)];
+            var result = solver.Solve(pose, X, Y, [outside, Inside], history);
+            var reverse = solver.Solve(pose, X, Y, [Inside, outside], history);
+            Assert.Equal(result.Positions, reverse.Positions);
+            Assert.All(result.Offsets, d => Assert.Equal(entry, d, 12));
+            history = result.Offsets;
+        }
+    }
+
+    [Fact]
+    public void InitiallyClearOppositeSurfaceCanBlockTheProposedMove()
+    {
+        var solver = new SurfaceContactSolver(Triangle, [1, 1, 1]);
+        Point3[] pose = [.. Pose(.1), .. Pose(.04)[3..]];
+        var result = solver.Solve(pose, X, Y, [Inside, new(Side.Outside, [new(6, 8, 7)])]);
+        Assert.All(result.Offsets, d => Assert.Equal(.04, d, 12));
+    }
+
+    [Fact]
+    public void PinchAllowanceStopsAtTheFirstRingOfNeighbors()
+    {
+        // Vertex 0 is squeezed. Its neighbor 1 is tangent on both sides, while
+        // vertex 3 across the diagonal has an independent feasible contact.
+        Face[] faces = [new(0, 1, 2), new(2, 1, 3)];
+        var solver = new SurfaceContactSolver(faces, [.08, .08, .08, .08]);
+        var lower = new Surface(Side.Inside, [new(4, 5, 6), new(6, 5, 7)]);
+        var upper = new Surface(Side.Outside, [new(8, 10, 9), new(10, 11, 9)]);
+        foreach (double side in new[] { -.002, .002 })
+        {
+            Point3[] p = [default, X, Y, X + Y,
+                new(0, 0, .02), new(1, 0, side), new(0, 1, 0), new(1, 1, .01),
+                new(0, 0, -.02), new(1, 0, side), new(0, 1, 0), new(1, 1, .04)];
+            var q = solver.Solve(p, X, Y, [lower, upper], [.016, 0, 0, 0]);
+            Assert.Equal(.016, q.Offsets[0], 12);
+            Assert.Equal(0, q.Offsets[1]);
+            Assert.Equal(.01, q.Offsets[3], 12);
+        }
+    }
+
+    [Fact]
+    public void InvalidGeometryAndOffsetsAreRejectedEvenOnClearSteps()
+    {
+        Assert.Throws<ArgumentException>(() => new SurfaceContactSolver(Triangle, [0, double.NaN, 0]));
+        Assert.Throws<InvalidDataException>(() => new SurfaceContactSolver([new(0, 1, 2), new(0, 1, 3)], [1, 1, 1, 1]));
+        var solver = new SurfaceContactSolver(Triangle, [0, 1, 1]);
+        var pose = Pose(0);
+        Assert.Throws<ArgumentException>(() => solver.Solve(pose, X, Y, [], [.5, 0, 0]));
+        Assert.Throws<ArgumentException>(() => solver.Solve(Pose(double.NaN), X, Y, []));
+        Assert.Throws<InvalidDataException>(() => solver.Solve(pose, X, X, []));
+        Assert.Throws<InvalidDataException>(() => solver.Solve(pose, Y, X, []));
+        Assert.Throws<InvalidDataException>(() => solver.Solve(pose, X, Y, [Inside with { Side = 0 }]));
+        Assert.Throws<InvalidDataException>(() => solver.Solve(pose, X, Y, [Inside with { Axis = new Segment() }]));
+    }
+}

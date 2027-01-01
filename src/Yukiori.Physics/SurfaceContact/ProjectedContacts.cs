@@ -1,0 +1,120 @@
+// Copyright (c) 2026 luochen Yukitsune.
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+namespace Yukiori.Physics.SurfaceContact;
+
+internal enum Side { Inside = 1, Outside = -1 }
+internal readonly record struct Segment(Point3 Start, Point3 End);
+internal readonly record struct Surface(Side Side, Face[] Faces, Segment? Axis = null);
+internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double Depth);
+
+internal static class ProjectedContacts
+{
+    public const double DepthTolerance = 1e-7;
+    private const double MinArea = 1e-14;
+    public const double ClipSlack = 1e-11;
+
+    private static double Orient(Point3 a, Point3 b, Point3 p) => (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
+
+    private readonly record struct Triangle(Point3 A, Point3 B, Point3 C)
+    {
+        public Triangle(Point3[] p, Face f) : this(p[f.A], p[f.B], p[f.C]) { }
+        public double Det => Orient(A, B, C);
+        public Point3 Heights => new(A.Z, B.Z, C.Z);
+        public Point3 Weights(Point3 p, double det) => new(Orient(B, C, p) / det, Orient(C, A, p) / det, Orient(A, B, p) / det);
+        public Box Bounds => new(new(A.X, B.X, C.X), new(A.Y, B.Y, C.Y));
+    }
+    private readonly record struct Box(Point3 X, Point3 Y)
+    {
+        public bool Overlaps(Box cloth) =>
+            cloth.X.Min <= X.Max && cloth.X.Max >= X.Min && cloth.Y.Min <= Y.Max && cloth.Y.Max >= Y.Min;
+    }
+
+    public static List<Hit> Collect(Panel mesh, Point3[] points, Surface[] surfaces)
+    {
+        var panel = new (Triangle Triangle, Box Bounds)[mesh.Faces.Length];
+        for (int i = 0; i < panel.Length; i++)
+        {
+            var triangle = new Triangle(points, mesh.Faces[i]);
+            if (triangle.Det <= MinArea) throw new InvalidDataException("Panel must face outward.");
+            panel[i] = (triangle, triangle.Bounds);
+        }
+
+        // Retain clearance as well as penetration. A correction toward the opposite
+        // surface must respect that surface even if it started clear.
+        List<Hit> hits = [];
+        foreach (var surface in surfaces)
+        {
+            if (surface.Side is not (Side.Inside or Side.Outside))
+                throw new InvalidDataException("Unknown contact side.");
+            int sign = (int)surface.Side;
+            if (surface.Axis is Segment s && (!s.Start.IsFinite || !s.End.IsFinite ||
+                (s.End - s.Start).Length() <= DepthTolerance))
+                throw new InvalidDataException("Invalid clipping segment.");
+            if (surface.Faces == null) throw new InvalidDataException("Missing surface faces.");
+            foreach (var face in surface.Faces)
+            {
+                if ((uint)face.A >= points.Length || (uint)face.B >= points.Length || (uint)face.C >= points.Length)
+                    throw new InvalidDataException("Invalid surface index.");
+                var body = new Triangle(points, face);
+                double det = body.Det;
+                if (sign * det <= MinArea) continue;
+                var bounds = body.Bounds;
+                for (int i = 0; i < panel.Length; i++)
+                    if (bounds.Overlaps(panel[i].Bounds))
+                        Intersect(i, panel[i].Triangle, body, det, sign, surface.Axis, hits);
+            }
+        }
+        return hits;
+    }
+
+    private static Point3 Affine(double a, double b, double c) => new(b - a, c - a, a);
+
+    // In panel barycentrics the gap is affine. Its extrema lie at intersections of
+    // two boundaries, including edge crossings missed by vertex and centroid tests.
+    private static void Intersect(int face, Triangle cloth, Triangle body, double det, int sign, Segment? axis, List<Hit> hits)
+    {
+        var a = body.Weights(cloth.A, det);
+        var b = body.Weights(cloth.B, det);
+        var c = body.Weights(cloth.C, det);
+        Point3 z = body.Heights, heights = new(a.Dot(z), b.Dot(z), c.Dot(z));
+        Point3 gaps = sign * (heights - cloth.Heights);
+        // Half-planes in the panel triangle's barycentric coordinates.
+        Span<Point3> lines = stackalloc Point3[8];
+        lines[0] = new(-1, -1, 1);
+        lines[1] = new(1, 0, 0);
+        lines[2] = new(0, 1, 0);
+        lines[3] = Affine(a.X, b.X, c.X);
+        lines[4] = Affine(a.Y, b.Y, c.Y);
+        lines[5] = Affine(a.Z, b.Z, c.Z);
+        if (axis is Segment s)
+        {
+            Point3 d = s.End - s.Start;
+            double sq = d.Dot(d);
+            double Station(Point3 p, double h) => d.Dot(new Point3(p.X, p.Y, h) - s.Start) / sq;
+            double x = Station(cloth.A, heights.X), y = Station(cloth.B, heights.Y), w = Station(cloth.C, heights.Z);
+            lines[6] = Affine(x, y, w);
+            lines[7] = Affine(1 - x, 1 - y, 1 - w);
+        }
+        else lines = lines[..6];
+        for (int i = 0; i < lines.Length; i++)
+            for (int j = i + 1; j < lines.Length; j++)
+            {
+                Point3 l = lines[i], r = lines[j];
+                double determinant = l.X * r.Y - l.Y * r.X;
+                if (determinant == 0) continue;
+                double u = (l.Y * r.Z - l.Z * r.Y) / determinant, v = (r.X * l.Z - l.X * r.Z) / determinant;
+                bool valid = true;
+                foreach (var line in lines)
+                    if (line.X * u + line.Y * v + line.Z < -ClipSlack) { valid = false; break; }
+                if (!valid) continue;
+                Point3 weights = new(1 - u - v, u, v);
+                double depth = gaps.Dot(weights);
+                if (!double.IsFinite(depth)) throw new InvalidDataException("Nonfinite contact depth.");
+                hits.Add(new(face, weights, sign, depth));
+            }
+    }
+}

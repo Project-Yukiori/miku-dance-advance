@@ -1,0 +1,103 @@
+// Copyright (c) 2026 luochen Yukitsune.
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+namespace Yukiori.Physics.SurfaceContact;
+
+internal readonly record struct Face(int A, int B, int C)
+{
+    public int[] Ids => [A, B, C];
+    public Point3 Sample(double[] values) => new(values[A], values[B], values[C]);
+    public Point3 Normal(Point3[] p) => (p[B] - p[A]).Cross(p[C] - p[A]).Unit();
+    public Point3 Blend(Point3[] p, Point3 w) => w.X * p[A] + w.Y * p[B] + w.Z * p[C];
+}
+
+internal sealed class Panel
+{
+    public const double Crease = 15, Retain = .75;
+    private const double MinLengthRatio = .85, MaxLengthRatio = 1.15, Turn = 10;
+
+    public readonly Face[] Faces;
+    public readonly (int I, int J)[] Edges;
+    public readonly Hinge[] Hinges;
+    public readonly int Count;
+
+    public sealed record Hinge(int I, int J, Face Front, Face Back)
+    {
+        public int[] Vertices { get; } = Front.Ids.Concat(Back.Ids).Distinct().Order().ToArray();
+        public double Angle(Point3[] points)
+        {
+            Point3 a = Front.Normal(points), b = Back.Normal(points);
+            return Math.Atan2((points[J] - points[I]).Unit().Dot(a.Cross(b)), a.Dot(b)) * (180 / Math.PI);
+        }
+    }
+    public Panel(Face[] faces)
+    {
+        if (faces.Length == 0) throw new ArgumentException("Empty panel.", nameof(faces));
+        Faces = faces.ToArray();
+        var graph = new Dictionary<(int, int), List<(Face Face, bool Forward)>>();
+        foreach (var f in Faces)
+        {
+            int[] ids = f.Ids;
+            if (f.A == f.B || f.B == f.C || f.C == f.A) throw new InvalidDataException("Repeated vertex.");
+            for (int i = 0; i < 3; i++)
+            {
+                int a = ids[i], b = ids[(i + 2) % 3];
+                var edge = a < b ? (a, b) : (b, a);
+                if (!graph.TryGetValue(edge, out var links)) graph[edge] = links = [];
+                links.Add((f, b < a));
+            }
+        }
+        Edges = graph.Keys.Order().ToArray();
+        var vertices = Faces.SelectMany(f => f.Ids).Distinct().Order().ToArray();
+        Count = vertices.Length;
+        if (!vertices.SequenceEqual(Enumerable.Range(0, Count))) throw new InvalidDataException("Panel indices must be dense and start at zero.");
+        List<Hinge> hinges = [];
+        foreach (var e in Edges)
+        {
+            var links = graph[e];
+            if (links.Count == 1) continue;
+            if (links.Count != 2 || links[0].Forward == links[1].Forward) throw new InvalidDataException("Non-manifold or inconsistently wound edge.");
+            hinges.Add(new(e.I, e.J, links.First(x => x.Forward).Face, links.First(x => !x.Forward).Face));
+        }
+        Hinges = hinges.ToArray();
+    }
+
+    public sealed class Snapshot
+    {
+        private readonly Panel mesh;
+        private readonly double[] lengths;
+        private readonly Point3[] normals;
+        public readonly double[] Angles;
+        public readonly double Median;
+        public Snapshot(Panel mesh, Point3[] p)
+        {
+            this.mesh = mesh;
+            lengths = mesh.Edges.Select(e => (p[e.I] - p[e.J]).Length()).ToArray();
+            normals = mesh.Faces.Select(f => f.Normal(p)).ToArray();
+            Angles = mesh.Hinges.Select(h => h.Angle(p)).ToArray();
+            var sorted = lengths.Order().ToArray();
+            Median = (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2;
+        }
+        public bool Allows(Point3[] q)
+        {
+            for (int k = 0; k < lengths.Length; k++)
+            {
+                var (i, j) = mesh.Edges[k];
+                double ratio = (q[i] - q[j]).Length() / lengths[k];
+                if (ratio < MinLengthRatio || ratio > MaxLengthRatio) return false;
+            }
+            for (int k = 0; k < normals.Length; k++)
+                if (normals[k].Dot(mesh.Faces[k].Normal(q)) <= 0) return false;
+            for (int k = 0; k < Angles.Length; k++)
+            {
+                double angle = mesh.Hinges[k].Angle(q), before = Angles[k];
+                if (Math.Abs(Math.IEEERemainder(angle - before, 360)) > Turn ||
+                    (Math.Abs(before) >= Crease && angle / before < Retain)) return false;
+            }
+            return true;
+        }
+    }
+}

@@ -67,28 +67,50 @@ internal sealed class PanelTopology
         Point3 Cell(int i) => new(Math.Floor(rest[i].X / distance),
             Math.Floor(rest[i].Y / distance), Math.Floor(rest[i].Z / distance));
         var grid = edges.ToLookup(e => Cell(e.I));
-        bool Near(int i, int j)
+        double SquaredDistance(int i, int j)
         {
             var d = rest[i] - rest[j];
-            return d.Dot(d) <= distance * distance;
+            return d.Dot(d);
+        }
+        double radiusSquared = distance * distance;
+        bool Near(int i, int j) => SquaredDistance(i, j) <= radiusSquared;
+        // Opposite sides of a tiny quad can fit inside the search radius. Do not
+        // pair an endpoint with a different vertex across a closer third corner.
+        bool Correspond(int i, int j, int oppositeI, int oppositeJ)
+        {
+            double gap = SquaredDistance(i, j);
+            return gap <= radiusSquared && gap < SquaredDistance(i, oppositeJ)
+                && gap < SquaredDistance(j, oppositeI);
         }
         Edge? Match(Edge e)
         {
-            Edge? match = null;
+            Edge? exact = null, near = null;
+            bool ambiguous = false;
             var cell = Cell(e.J);
             for (int dx = -1; dx <= 1; dx++)
             for (int dy = -1; dy <= 1; dy++)
             for (int dz = -1; dz <= 1; dz++)
                 foreach (var other in grid[cell + new Point3(dx, dy, dz)])
-                    if (other.Face != e.Face && Near(e.J, other.I) && Near(e.I, other.J))
+                    if (other.Face != e.Face && Correspond(e.J, other.I, e.Opposite, other.Opposite)
+                        && Correspond(e.I, other.J, e.Opposite, other.Opposite))
                     {
                         // On a short edge both endpoint orders can be within the search radius.
                         // Require strictly opposite directions before counting a possible mate.
                         if ((rest[e.J] - rest[e.I]).Dot(rest[other.J] - rest[other.I]) >= 0) continue;
-                        if (match != null) return null;
-                        match = other;
+                        // A unique exact edge takes precedence over nearby short edges.
+                        // Never choose by iteration order or rank multiple approximate mates.
+                        if (rest[e.J] == rest[other.I] && rest[e.I] == rest[other.J])
+                        {
+                            if (exact != null) return null;
+                            exact = other;
+                        }
+                        else
+                        {
+                            ambiguous |= near != null;
+                            near = other;
+                        }
                     }
-            return match;
+            return exact ?? (ambiguous ? null : near);
         }
         Point3 Area(Face f) => (rest[f.B] - rest[f.A]).Cross(rest[f.C] - rest[f.A]);
         void Connect(int i, int j)

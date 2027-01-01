@@ -130,6 +130,60 @@ public sealed class PmxPanelMapTests
         Assert.NotEqual(slit.SourceToNode[0], slit.SourceToNode[6]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExactSeamsSurviveCrowdedSearchCells(bool fan)
+    {
+        var x = X / 16384;
+        var y = Y / 16384;
+        Vector3[] points = fan
+            ? [default, x, Y, default, Y, -x, default, -x, -Y]
+            : [default, x, y, x, x + y, y, x, 2 * x, x + y];
+        var model = Mesh(points, [new(0, 1, 2), new(3, 4, 5), new(6, 7, 8)]);
+        var panel = new ContactPanel("strip", [0, 1, 2], Enumerable.Range(0, 9).ToArray());
+        var map = PmxPanelMap.Bind(model, panel, true);
+        int tip = fan ? 0 : 1;
+        var p = Positions(model);
+        var delta = new Vector3[map.Weights.Count];
+        int node = map.SourceToNode[tip];
+        var n = Enumerable.Repeat(Z, 9).ToArray();
+        delta[node] = Z / 8;
+        if (fan)
+        {
+            // Lifting the junction by 2048 radial edges turns the averaged normal
+            // away from one incident face. Reject the entire update, never tear.
+            Assert.False(map.TryApply(p, n, delta));
+            Assert.Equal(points, p);
+            Assert.All(n, normal => Assert.Equal(Z, normal));
+            delta[node] = Z / 131072;
+        }
+        Assert.True(map.TryApply(p, n, delta));
+        Assert.Equal(points[tip] + delta[node], p[tip]);
+        Assert.Equal(p[tip], p[3]);
+        Assert.Equal(p[tip], p[6]);
+        Assert.Equal(5, map.Weights.Count);
+        Assert.Equal(map.SourceToNode[2], map.SourceToNode[fan ? 4 : 5]);
+        Assert.Equal(map.SourceToNode[fan ? 5 : 4], map.SourceToNode[fan ? 7 : 8]);
+    }
+
+    [Fact]
+    public void TinyQuadKeepsItsOuterEdgesSeparate()
+    {
+        var x = X * .00008f;
+        var y = Y * .00008f;
+        var model = Mesh([default, x, y, x, x + y, y], [new(0, 1, 2), new(3, 4, 5)]);
+        var map = PmxPanelMap.Bind(model, Pair, true);
+        Assert.Equal(4, map.Weights.Count);
+        Assert.Equal([1, 3], map.NodeToSource[1]);
+        Assert.Equal([2, 5], map.NodeToSource[2]);
+        var p = Positions(model);
+        Assert.True(map.TryApply(p, Enumerable.Repeat(Z, 6).ToArray(), [default, Z / 8, default, default]));
+        Assert.Equal(x + Z / 8, p[1]);
+        Assert.Equal(p[1], p[3]);
+        Assert.Equal(x + y, p[4]);
+    }
+
     [Fact]
     public void EdgeChainsCannotWeldAcrossMoreThanTheSeamDistance()
     {
@@ -239,7 +293,12 @@ public sealed class PmxPanelMapTests
         Assert.Equal(6, PmxPanelMap.Bind(Sheet([morph]), Pair, true).NodeToSource.Count);
         var three = Mesh([default, X, Y, X, default, -Y, X, default, -2 * Y],
             [new(0, 1, 2), new(3, 4, 5), new(6, 7, 8)]);
-        Assert.Equal(9, PmxPanelMap.Bind(three, Pair with { Faces = [0, 1, 2] }, true).NodeToSource.Count);
+        var all = Pair with { Faces = [0, 1, 2] };
+        Assert.Equal(9, PmxPanelMap.Bind(three, all, true).NodeToSource.Count);
+        var gap = Z / 32768;
+        var nearby = Mesh([default, X, Y, X + gap, gap, -Y, X + 2 * gap, 2 * gap, -2 * Y],
+            [new(0, 1, 2), new(3, 4, 5), new(6, 7, 8)]);
+        Assert.Equal(9, PmxPanelMap.Bind(nearby, all, true).NodeToSource.Count);
     }
 
     [Fact]

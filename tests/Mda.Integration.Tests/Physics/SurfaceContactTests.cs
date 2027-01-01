@@ -23,6 +23,41 @@ public sealed class SurfaceContactTests
     ];
 
     [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(-1, false, false)]
+    [InlineData(1, false, true)]
+    [InlineData(-1, false, true)]
+    [InlineData(1, true, true)]
+    [InlineData(-1, true, true)]
+    public void LocalClearanceBoundsBothContactAndRelease(int sign, bool release, bool history)
+    {
+        var axis = new Segment(new(0, -1, 0), new(0, 2, 0));
+        LocalSurface Surface(int direction, int i) => new((Side)direction,
+            [direction > 0 ? new(i, i + 1, i + 2) : new(i, i + 2, i + 1)], [0], [0, 1, 2]);
+        var panel = new LocalPanel(Triangle, [], .25, [Surface(sign, 3), Surface(-sign, 6)]);
+        System.Numerics.Vector3[] pose =
+        [
+            new(0, 0, 1), new(1, 0, 1), new(0, 1, 1),
+            new(0, 0, 1 + sign * .125f), new(1, 0, 1 - sign * .125f), new(0, 1, 1 - sign * .125f),
+            new(0, 0, 1 + sign), new(1, 0, 1 + sign), new(0, 1, 1 + sign)
+        ];
+        Dictionary<int, System.Numerics.Vector3> updates = [];
+        LocalStep Step() => panel.Step(pose, default, new(0, 0, 1), axis, updates);
+        Assert.True(Step().Witnesses[0] > 0);
+        Assert.True(sign * (updates[0].Z - 1) > .03125f);
+        updates.Clear();
+        if (release) pose[3].Z = pose[4].Z;
+        if (!history) panel.Reset();
+        for (int i = 6; i < 9; i++) pose[i].Z = 1 + sign * .03125f;
+        var step = Step();
+        Assert.False(step.Skipped);
+        Assert.Equal(release, step.Releasing);
+        Assert.Equal(0, step.Witnesses[1]);
+        Assert.All(updates.Values, p => Assert.InRange(sign * (p.Z - 1), 0, .03125f));
+        Assert.Equal(1 + sign * .03125f, updates[0].Z);
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(-1)]
     public void OnlyResidualDepthMovesAlongTheLocalOutwardAxis(int sign)

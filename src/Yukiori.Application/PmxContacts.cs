@@ -10,6 +10,9 @@ using Yukiori.Physics.SurfaceContact;
 
 namespace Yukiori.Application;
 
+/// <summary>Local post-skin correction only. Never changes the underlying body filters.</summary>
+public enum ContactMode { Off, Standard, Enhanced }
+
 /// <summary>One selected panel. Supply original triangle indices and all transition and free
 /// vertices. Fixed vertices must be omitted from ActiveVertices.</summary>
 public sealed record ContactPanel(string Target, IReadOnlyList<int> Faces, IReadOnlyList<int> ActiveVertices);
@@ -37,7 +40,29 @@ public static class PmxContacts
 
     public static AutomaticContacts AnalyzeAutomaticEnhanced(PmxModel model) => AnalyzeAutomatic(model, true);
 
-    private static AutomaticContacts AnalyzeAutomatic(PmxModel model, bool enhanced)
+    /// <summary>Prepare a local pass for one side of a character. Off skips analysis entirely.
+    /// Existing Analyze methods remain inspection APIs and never enable independent contacts.</summary>
+    public static PmxPanelCorrection PrepareAutomatic(PmxModel model, LimbSide side, ContactMode mode = ContactMode.Off)
+        => Prepare(model, side, mode, null);
+
+    /// <summary>Use the model-bound profile, including exclusions by accepted region key.
+    /// Explicit allows cannot relax automatic safety checks or enable masked contacts in Standard.</summary>
+    public static PmxPanelCorrection PrepareAutomatic(PmxModel model, LimbSide side, ContactMode mode,
+        string modelSha256, LimbProfile profile)
+        => Prepare(model, side, mode, PmxLimbShapes.Validate(modelSha256, profile));
+
+    private static PmxPanelCorrection Prepare(PmxModel model, LimbSide side, ContactMode mode, LimbProfile? profile)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        if (!Enum.IsDefined(side)) throw new ArgumentOutOfRangeException(nameof(side));
+        AutomaticContacts mapping = mode == ContactMode.Off ? new(null, [], []) :
+            AnalyzeAutomatic(model, mode == ContactMode.Enhanced, mode, profile);
+        return new(model, side, mode, mapping);
+    }
+
+    private static AutomaticContacts AnalyzeAutomatic(PmxModel model, bool enhanced,
+        ContactMode? mode = null, LimbProfile? profile = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         var skeleton = new PmxLimbSkeleton(model.Bones);
@@ -48,8 +73,8 @@ public static class PmxContacts
         var panels = regions.Where(p => p.Rejection == PanelRejection.None).Select(p =>
             new ContactPanel(p.Faces[0].ToString(CultureInfo.InvariantCulture), p.Faces,
                 p.Transition.Concat(p.Free).ToArray()));
-        var shapes = PmxLimbShapes.Analyze(model, skeleton, surface, null, enhanced);
-        return new(frame == null ? null : (frame.Right, frame.Left), regions, Bind(model, panels, shapes));
+        var shapes = PmxLimbShapes.Analyze(model, skeleton, surface, profile, enhanced);
+        return new(frame == null ? null : (frame.Right, frame.Left), regions, Bind(model, panels, shapes, mode));
     }
 
     public static IReadOnlyList<LimbContacts> Analyze(PmxModel model, IEnumerable<ContactPanel> panels) =>
@@ -69,7 +94,7 @@ public static class PmxContacts
     private sealed record Region(int Face, int[] Active, int[] Soft, int[] Bodies, bool Complete);
 
     private static IReadOnlyList<LimbContacts> Bind(PmxModel model, IEnumerable<ContactPanel> panels,
-        IReadOnlyList<LimbShape> shapes)
+        IReadOnlyList<LimbShape> shapes, ContactMode? mode = null)
     {
         ArgumentNullException.ThrowIfNull(panels);
         var filters = model.RigidBodies.Select(b => b.Group <= 15
@@ -85,19 +110,24 @@ public static class PmxContacts
             foreach (var (key, faces) in regions)
             {
                 bool? choice = shape.Contacts.TryGetValue(key, out bool allow) ? allow : null;
-                contacts.Add(key, faces.Select(face => Resolve(filters, shape, face, choice)).ToArray());
+                contacts.Add(key, faces.Select(face => Resolve(filters, shape, face, choice, mode)).ToArray());
             }
             results.Add(new(shape, contacts));
         }
         return results;
     }
 
-    private static FaceContact Resolve(ContactFilter[] filters, LimbShape shape, Region face, bool? choice)
+    private static FaceContact Resolve(ContactFilter[] filters, LimbShape shape, Region face, bool? choice, ContactMode? mode)
     {
         var (permission, pairs) = ContactFilter.Resolve(filters, shape.RelatedBodies, face.Bodies,
             face.Complete && shape.HasVerifiedChain);
-        bool enabled = shape.Reference.Source != ShapeSource.Skip && permission != ContactPermission.Unresolved
-            && (choice ?? permission is ContactPermission.Mutual or ContactPermission.Auxiliary);
+        bool ordinary = permission is ContactPermission.Mutual or ContactPermission.Auxiliary;
+        bool enabled = shape.Reference.Source != ShapeSource.Skip && permission != ContactPermission.Unresolved;
+        if (mode == null)
+            enabled &= choice ?? ordinary;
+        else
+            enabled &= choice != false && shape.Location.Confidence == LimbConfidence.High &&
+                (ordinary || (mode == ContactMode.Enhanced && permission == ContactPermission.Masked));
         return new(face.Face, permission, pairs, face.Soft, enabled ? face.Active : []);
     }
 

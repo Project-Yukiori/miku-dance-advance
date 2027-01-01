@@ -138,7 +138,7 @@ public sealed class PmxPanelRecognitionTests
     }
 
     // Five rows, four joints per column and an independent thigh triangle.
-    private static PmxModel Grid(string anchors = Full, string kind = "still", float scale = 1,
+    internal static PmxModel Grid(string anchors = Full, string kind = "still", float scale = 1,
         bool anonymous = false, string? seam = null, bool allow = true, bool soft = false)
     {
         var bones = new List<PmxBone>();
@@ -218,8 +218,9 @@ public sealed class PmxPanelRecognitionTests
         if (seam != null && seam != "absent") AddYoke(seam);
         int last = vertices.Count;
         Vertex(new(-.25f, 5.8f, 0), 4);
-        Vertex(new(-.25f, 3.2f, 0), 4);
-        Vertex(new(-.5f, 3.2f, .25f), 4);
+        float y = kind == "limited" ? 5.4f : 3.2f;
+        Vertex(new(-.25f, y, 0), 4);
+        Vertex(new(-.5f, y, .25f), 4);
         faces.Add(new(last, last + 1, last + 2));
         return Assemble(bones, vertices, faces, bodies, soft);
 

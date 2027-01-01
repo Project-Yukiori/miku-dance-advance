@@ -49,7 +49,7 @@ public static class PmxLimbShapes
     public static IReadOnlyList<LimbShape> AnalyzeEnhanced(PmxModel model, string modelSha256, LimbProfile profile)
         => AnalyzeCore(model, Validate(modelSha256, profile), true);
 
-    private static LimbProfile Validate(string modelSha256, LimbProfile profile)
+    internal static LimbProfile Validate(string modelSha256, LimbProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
         if (modelSha256 is not { Length: 64 } || !modelSha256.All(char.IsAsciiHexDigit) ||

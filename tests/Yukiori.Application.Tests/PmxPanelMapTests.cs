@@ -176,6 +176,20 @@ public sealed class PmxPanelMapTests
     }
 
     [Fact]
+    public void SameDirectionShortEdgesCannotCrossPairTheirEndpoints()
+    {
+        var tip = X / 32768;
+        var model = Mesh([default, tip, Y, default, tip, -Y], [new(0, 1, 2), new(3, 4, 5)]);
+        var map = PmxPanelMap.Bind(model, Pair, true);
+        var p = Positions(model);
+        var delta = new Vector3[map.Weights.Count];
+        delta[map.SourceToNode[0]] = Z / 131072;
+        Assert.True(map.TryApply(p, [Z, Z, Z, -Z, -Z, -Z], delta));
+        Assert.Equal([Z / 131072, tip, Y, default, tip, -Y], p);
+        Assert.Equal(6, map.Weights.Count);
+    }
+
+    [Fact]
     public void SeamDiscoveryDoesNotClaimAnUnpairedReverseFace()
     {
         var offset = Z / 32768;

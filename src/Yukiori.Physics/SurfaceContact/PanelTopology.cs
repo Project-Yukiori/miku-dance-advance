@@ -82,6 +82,9 @@ internal sealed class PanelTopology
                 foreach (var other in grid[cell + new Point3(dx, dy, dz)])
                     if (other.Face != e.Face && Near(e.J, other.I) && Near(e.I, other.J))
                     {
+                        // On a short edge both endpoint orders can be within the search radius.
+                        // Require strictly opposite directions before counting a possible mate.
+                        if ((rest[e.J] - rest[e.I]).Dot(rest[other.J] - rest[other.I]) >= 0) continue;
                         if (match != null) return null;
                         match = other;
                     }

@@ -33,7 +33,11 @@ public static class PmxContacts
     /// <summary>Analyze once at import. Assumes a +Y upright bilateral rig and weighted
     /// hanging chains. Narrow, detached or rigid panels can be missed. Coats and segmented
     /// armor with similar joints can also qualify. Only per-face Targets may be moved.</summary>
-    public static AutomaticContacts AnalyzeAutomatic(PmxModel model)
+    public static AutomaticContacts AnalyzeAutomatic(PmxModel model) => AnalyzeAutomatic(model, false);
+
+    public static AutomaticContacts AnalyzeAutomaticEnhanced(PmxModel model) => AnalyzeAutomatic(model, true);
+
+    private static AutomaticContacts AnalyzeAutomatic(PmxModel model, bool enhanced)
     {
         ArgumentNullException.ThrowIfNull(model);
         var skeleton = new PmxLimbSkeleton(model.Bones);
@@ -44,7 +48,7 @@ public static class PmxContacts
         var panels = regions.Where(p => p.Rejection == PanelRejection.None).Select(p =>
             new ContactPanel(p.Faces[0].ToString(CultureInfo.InvariantCulture), p.Faces,
                 p.Transition.Concat(p.Free).ToArray()));
-        var shapes = PmxLimbShapes.Analyze(model, skeleton, surface, null);
+        var shapes = PmxLimbShapes.Analyze(model, skeleton, surface, null, enhanced);
         return new(frame == null ? null : (frame.Right, frame.Left), regions, Bind(model, panels, shapes));
     }
 
@@ -54,6 +58,13 @@ public static class PmxContacts
     public static IReadOnlyList<LimbContacts> Analyze(PmxModel model, IEnumerable<ContactPanel> panels,
         string modelSha256, LimbProfile profile) =>
         Bind(model, panels, PmxLimbShapes.Analyze(model, modelSha256, profile));
+
+    public static IReadOnlyList<LimbContacts> AnalyzeEnhanced(PmxModel model, IEnumerable<ContactPanel> panels) =>
+        Bind(model, panels, PmxLimbShapes.AnalyzeEnhanced(model));
+
+    public static IReadOnlyList<LimbContacts> AnalyzeEnhanced(PmxModel model, IEnumerable<ContactPanel> panels,
+        string modelSha256, LimbProfile profile) =>
+        Bind(model, panels, PmxLimbShapes.AnalyzeEnhanced(model, modelSha256, profile));
 
     private sealed record Region(int Face, int[] Active, int[] Soft, int[] Bodies, bool Complete);
 

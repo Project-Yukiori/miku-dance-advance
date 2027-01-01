@@ -136,10 +136,21 @@ public sealed class PmxPanelMapTests
         var step = Z / 16384;
         var model = Mesh([default, X, Y, step, Y, -X, 2 * step, -X, -Y],
             [new(0, 1, 2), new(3, 4, 5), new(6, 7, 8)]);
-        var map = PmxPanelMap.Bind(model, new("fan", [0, 1, 2], []), true);
+        var map = PmxPanelMap.Bind(model, new("fan", [0, 1, 2], Enumerable.Range(0, 9).ToArray()), true);
         foreach (int i in new[] { 0, 3, 6 }) Assert.Single(map.NodeToSource[map.SourceToNode[i]]);
         Assert.Equal(map.SourceToNode[2], map.SourceToNode[4]);
         Assert.Equal(map.SourceToNode[5], map.SourceToNode[7]);
+
+        var delta = new Vector3[map.Weights.Count];
+        delta[map.SourceToNode[0]] = Z / 8;
+        delta[map.SourceToNode[2]] = Z / 16;
+        var p = Positions(model);
+        Assert.True(map.TryApply(p, Enumerable.Repeat(Z, 9).ToArray(), delta));
+        Assert.Equal(default, p[0]);
+        Assert.Equal(step, p[3]);
+        Assert.Equal(2 * step, p[6]);
+        Assert.Equal(Y + Z / 16, p[2]);
+        Assert.Equal(p[2], p[4]);
     }
 
     [Fact]

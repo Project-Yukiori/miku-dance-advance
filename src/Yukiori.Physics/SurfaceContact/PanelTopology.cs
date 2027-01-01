@@ -15,6 +15,7 @@ internal sealed class PanelTopology
     private readonly HashSet<int> selected;
     private readonly HashSet<int> open;
     private readonly int[] parent;
+    private readonly HashSet<int> conflicted = [];
 
     public PanelTopology(Point3[] rest, Face[] faces, IReadOnlyList<int> panel, IEnumerable<int> openings)
     {
@@ -104,11 +105,14 @@ internal sealed class PanelTopology
             Connect(b, d);
         }
 
-        // Reject a whole junction if pairwise proximity was only transitive.
-        // Picking an arbitrary subset would make the result depend on face order.
+        // A proximity chain is not a weld. Keep separate indices, but treat the
+        // entire junction as an attachment so neither bank can tear away.
         foreach (var group in front.GroupBy(Root))
-            if (group.Count() > 2 && group.Any(i => group.Any(j => !Near(i, j))))
-                foreach (int i in group) parent[i] = i;
+        {
+            if (group.Count() <= 2 || !group.Any(i => group.Any(j => !Near(i, j)))) continue;
+            conflicted.UnionWith(group);
+            foreach (int i in group) parent[i] = i;
+        }
     }
 
     public void AttachBack(IReadOnlyDictionary<int, int> pairs, Func<int, int, bool> compatible)
@@ -147,7 +151,7 @@ internal sealed class PanelTopology
         for (int j = 0; j < groups.Length; ++j)
             foreach (int i in groups[j]) inverse[i] = j;
 
-        var rim = new HashSet<int>();
+        var rim = conflicted.Select(i => inverse[i]).ToHashSet();
         var affected = new List<Face>();
         for (int i = 0; i < faces.Length; i++)
         {

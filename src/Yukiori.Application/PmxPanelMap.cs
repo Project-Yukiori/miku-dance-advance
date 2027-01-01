@@ -19,6 +19,7 @@ public static class PmxPanelMap
     /// <summary>Only enable seam discovery for a confirmed continuous sheet. Mark slit banks
     /// in openVertices even when both banks have identical UVs and normals. Attribute splits
     /// are neither required nor sufficient. backFaces maps confirmed front triangles to their reversed copies.
+    /// A junction exceeding the seam distance is pinned without welding its copies.
     /// The transition width is measured in bind-pose model units from shared attachments.</summary>
     public static PanelMap Bind(PmxModel model, ContactPanel panel, bool continuous = false,
         IReadOnlyCollection<int>? openVertices = null, IReadOnlyDictionary<int, int>? backFaces = null,

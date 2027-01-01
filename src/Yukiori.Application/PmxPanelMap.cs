@@ -19,7 +19,8 @@ public static class PmxPanelMap
     /// <summary>Only enable seam discovery for a confirmed continuous sheet. Mark slit banks
     /// in openVertices even when both banks have identical UVs and normals. Attribute splits
     /// are neither required nor sufficient. backFaces maps confirmed front triangles to their reversed copies.
-    /// Require a unique reciprocal edge, preferring an exact match over nearby candidates.
+    /// Require a unique reciprocal edge. Prefer exact matches, then gaps smaller than
+    /// half the minimum altitude of both triangles. Ties within a class stay separate.
     /// If all three corner pairs are close, only an exact shared edge with distinct
     /// opposite corners qualifies. A junction exceeding the seam distance is pinned
     /// without welding its copies.

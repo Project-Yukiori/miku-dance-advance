@@ -47,6 +47,7 @@ internal sealed class PanelTopology
     }
 
     private readonly record struct Edge(int I, int J, int Opposite, int Face);
+    private enum MatchKind { Nearby, Local, Exact }
 
     private IEnumerable<Edge> Boundary()
     {
@@ -82,37 +83,45 @@ internal sealed class PanelTopology
             return gap <= radiusSquared && gap < SquaredDistance(i, oppositeJ)
                 && gap < SquaredDistance(j, oppositeI);
         }
+        Point3 Area(Face f) => (rest[f.B] - rest[f.A]).Cross(rest[f.C] - rest[f.A]);
+        // Resolve competing short edges only when the endpoint neighborhoods cannot
+        // overlap across either triangle. Its smallest altitude is twice area / longest side.
+        bool Local(Edge e, double gapSquared)
+        {
+            var area = Area(faces[e.Face]);
+            double longestSquared = Math.Max(SquaredDistance(e.I, e.J),
+                Math.Max(SquaredDistance(e.I, e.Opposite), SquaredDistance(e.J, e.Opposite)));
+            return 4 * gapSquared * longestSquared < area.Dot(area);
+        }
+        MatchKind Kind(Edge e, Edge other)
+        {
+            double gapSquared = Math.Max(SquaredDistance(e.I, other.J), SquaredDistance(e.J, other.I));
+            if (gapSquared == 0) return MatchKind.Exact;
+            return Local(e, gapSquared) && Local(other, gapSquared) ? MatchKind.Local : MatchKind.Nearby;
+        }
         Edge? Match(Edge e)
         {
-            Edge? exact = null, near = null;
+            Edge? match = null;
+            var best = MatchKind.Nearby;
             bool ambiguous = false;
             var cell = Cell(e.J);
             for (int dx = -1; dx <= 1; dx++)
             for (int dy = -1; dy <= 1; dy++)
             for (int dz = -1; dz <= 1; dz++)
                 foreach (var other in grid[cell + new Point3(dx, dy, dz)])
-                    if (other.Face != e.Face && Correspond(e.J, other.I, e.Opposite, other.Opposite)
-                        && Correspond(e.I, other.J, e.Opposite, other.Opposite))
-                    {
-                        // On a short edge both endpoint orders can be within the search radius.
-                        // Require strictly opposite directions before counting a possible mate.
-                        if ((rest[e.J] - rest[e.I]).Dot(rest[other.J] - rest[other.I]) >= 0) continue;
-                        // A unique exact edge takes precedence over nearby short edges.
-                        // Never choose by iteration order or rank multiple approximate mates.
-                        if (rest[e.J] == rest[other.I] && rest[e.I] == rest[other.J])
-                        {
-                            if (exact != null) return null;
-                            exact = other;
-                        }
-                        else
-                        {
-                            ambiguous |= near != null;
-                            near = other;
-                        }
-                    }
-            return exact ?? (ambiguous ? null : near);
+                {
+                    if (other.Face == e.Face || !Correspond(e.J, other.I, e.Opposite, other.Opposite)
+                        || !Correspond(e.I, other.J, e.Opposite, other.Opposite)) continue;
+                    // On short edges both endpoint orders can be within the search radius.
+                    if ((rest[e.J] - rest[e.I]).Dot(rest[other.J] - rest[other.I]) >= 0) continue;
+                    var kind = Kind(e, other);
+                    if (kind < best) continue;
+                    ambiguous = match != null && kind == best;
+                    best = kind;
+                    match = other;
+                }
+            return ambiguous ? null : match;
         }
-        Point3 Area(Face f) => (rest[f.B] - rest[f.A]).Cross(rest[f.C] - rest[f.A]);
         void Connect(int i, int j)
         {
             if (i != j && !open.Contains(i) && !open.Contains(j)) Join(i, j);

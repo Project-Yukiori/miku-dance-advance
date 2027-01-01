@@ -167,6 +167,42 @@ public sealed class PmxPanelMapTests
         Assert.Equal(map.SourceToNode[fan ? 5 : 4], map.SourceToNode[fan ? 7 : 8]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CrowdedSeamsWithSmallGapsMoveTogetherWithoutSnapping(bool fan)
+    {
+        var x = X / 16384;
+        var gap = Z * 1e-6f;
+        Vector3[] points = fan
+            ? [default, x, Y, default, Y, -x, default, -x, -Y]
+            : [default, x, Y, x, x + Y, Y, x, 2 * x, x + Y];
+        for (int i = 0; i < points.Length; i++) points[i] += (i / 3) * gap;
+        var model = Mesh(points, [new(0, 1, 2), new(3, 4, 5), new(6, 7, 8)]);
+        int tip = fan ? 0 : 1;
+        foreach (int[] order in new int[][] { [0, 1, 2], [2, 1, 0] })
+        {
+            var map = PmxPanelMap.Bind(model, new("strip", order, Enumerable.Range(0, 9).ToArray()), true);
+            var p = Positions(model);
+            var delta = new Vector3[map.Weights.Count];
+            var n = Enumerable.Repeat(Z, 9).ToArray();
+            int node = map.SourceToNode[tip];
+            if (!fan)
+            {
+                delta[node] = Z / 8;
+                Assert.False(map.TryApply(p, n, delta));
+                Assert.Equal(points, p);
+                Assert.All(n, normal => Assert.Equal(Z, normal));
+            }
+            var lift = Z / 131072;
+            delta[node] = lift;
+            Assert.True(map.TryApply(p, n, delta));
+            for (int i = 0; i < p.Length; i++)
+                Assert.Equal(i == tip || i is 3 or 6 ? points[i] + lift : points[i], p[i]);
+            Assert.Equal(5, map.Weights.Count);
+        }
+    }
+
     [Fact]
     public void TinyQuadKeepsItsOuterEdgesSeparate()
     {

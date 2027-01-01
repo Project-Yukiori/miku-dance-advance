@@ -159,6 +159,79 @@ public sealed class PmxContactTests
     }
 
     [Fact]
+    public void SoftOwnershipDoesNotRequireSimulatableRigidShapes()
+    {
+        var model = Model([Body(Arm, 0, 2, radius: 0), Body(Veil, 1, 1)], soft: true);
+        Assert.Throws<ArgumentException>(() => PmxSoftBodyAdapter.Convert(model));
+        var face = Analyze(model)[0];
+        Assert.Equal([3, 4, 5], face.SoftExcluded);
+        Assert.Empty(face.Targets);
+    }
+
+    [Theory]
+    [InlineData(2, null, true)]
+    [InlineData(0, null, false)]
+    [InlineData(0, true, true)]
+    [InlineData(2, false, false)]
+    public void VerifiedChainRetainsMasksWhenOnlyTheSkinEvidenceIsMissing(int mask, bool? choice, bool enabled)
+    {
+        var model = Model([Body(Twist, 0, mask), Body(Veil, 1, 1)]);
+        var choices = new Dictionary<string, bool>();
+        if (choice.HasValue) choices["cloth"] = choice.Value;
+        var cap = new ReferenceCapsule(Vector3.Zero, Vector3.UnitX, .2);
+        var profile = new LimbProfile(Hash, new Dictionary<LimbKey, LimbOverride>
+        {
+            [Upper] = new(cap, choices),
+            [Upper with { Side = LimbSide.Left }] = new(cap, new Dictionary<string, bool> { ["cloth"] = true })
+        });
+        foreach (var vertex in model.Vertices.Take(3)) ((int[])vertex.BoneIndices)[0] = Veil;
+        Assert.Empty(Analyze(model)[0].Targets);
+        var rows = PmxContacts.Analyze(model, [Panel], Hash, profile);
+        var arm = rows.Single(x => x.Shape.Key == Upper);
+        Assert.Equal(ShapeRejection.InsufficientWeight, arm.Shape.Analysis.Rejection);
+        Assert.Equal(ShapeSource.Manual, arm.Shape.Reference.Source);
+        var face = arm.Panels["cloth"][0];
+        Assert.Equal(mask == 0 ? ContactPermission.Masked : ContactPermission.Mutual, face.Permission);
+        Assert.Equal(enabled ? [3, 4, 5] : Array.Empty<int>(), face.Targets);
+        var missing = rows.Single(x => x.Shape.Key == Upper with { Side = LimbSide.Left });
+        Assert.Empty(missing.Panels["cloth"][0].Targets);
+    }
+
+    [Theory]
+    [InlineData(true, ContactPermission.Mutual)]
+    [InlineData(false, ContactPermission.Unresolved)]
+    public void LimitedScaleDoesNotHideChainVerification(bool connected, ContactPermission expected)
+    {
+        var rig = new Fixture();
+        rig.Bones[2] = Bone("heel", rig.Bones[2].Position);
+        if (!connected) rig.Bones[Elbow] = Bone("右ひじ", rig.Bones[Elbow].Position);
+        rig.Patch(Veil);
+        var model = rig.Model(bodies: [Body(Arm, 0, 2), Body(Veil, 1, 1)]);
+        var cap = new ReferenceCapsule(Vector3.Zero, Vector3.UnitX, .2);
+        var profile = new LimbProfile(Hash, new Dictionary<LimbKey, LimbOverride>
+        {
+            [Upper] = new(cap, new Dictionary<string, bool> { ["cloth"] = true })
+        });
+        var rows = PmxContacts.Analyze(model, [new("cloth", [0], [0, 1, 2])], Hash, profile);
+        var arm = rows.Single(x => x.Shape.Key == Upper);
+        Assert.Equal(ShapeRejection.UnreliableScale, arm.Shape.Analysis.Rejection);
+        Assert.Equal([0], arm.Shape.RelatedBodies);
+        var face = arm.Panels["cloth"][0];
+        Assert.Equal(expected, face.Permission);
+        Assert.Equal(connected ? [0, 1, 2] : Array.Empty<int>(), face.Targets);
+    }
+
+    [Fact]
+    public void ARepeatedCornerCannotGenerateAContact()
+    {
+        var model = Model([Body(Arm, 0, 2), Body(Veil, 1, 1)]);
+        ((PmxTriangle[])model.Faces)[1] = new(3, 3, 4);
+        var panel = Panel with { ActiveVertices = [3, 4, 6, 7] };
+        var faces = PmxContacts.Analyze(model, [panel]).Single(x => x.Shape.Key == Upper).Panels["cloth"];
+        Assert.Empty(faces[0].Targets);
+    }
+
+    [Fact]
     public void RejectStaleMembershipAndInvalidGroups()
     {
         var model = Model([]);
@@ -186,10 +259,10 @@ public sealed class PmxContactTests
         }] : []);
     }
 
-    private static PmxRigidBody Body(int bone, byte group, int mask) => new()
+    private static PmxRigidBody Body(int bone, byte group, int mask, float radius = .25f) => new()
     {
         Name = "", EnglishName = "", BoneIndex = bone, Group = group, CollisionGroup = (ushort)mask,
-        Shape = PmxRigidBodyShape.Capsule, ShapeSize = new(.25f, 1.5f, 0),
+        Shape = PmxRigidBodyShape.Capsule, ShapeSize = new(radius, 1.5f, 0),
         Translation = new(1, 8, 0), Rotation = new(0, 0, MathF.PI / 2), Mass = 1,
         TranslationDamping = 0, RotationDamping = 0, Repulsion = 0, Friction = 0,
         Operation = PmxRigidBodyOperation.Static

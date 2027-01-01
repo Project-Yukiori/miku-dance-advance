@@ -19,10 +19,8 @@ public sealed record PmxSoftBodyAdaptation(IReadOnlyList<SoftBodyDefinition> Def
 /// vertices are not welded. Rope node order is first appearance in the selected material's face stream.</summary>
 public static class PmxSoftBodyAdapter
 {
-    public static PmxSoftBodyAdaptation Convert(PmxModel model)
+    internal static IEnumerable<(PmxSoftBody Soft, int[] Faces, int[] Vertices)> Topology(PmxModel model)
     {
-        ArgumentNullException.ThrowIfNull(model);
-        var result = new List<SoftBodyDefinition>();
         var indices = model.Faces.SelectMany(f => new[] { f.A, f.B, f.C }).ToArray();
         long total = model.Materials.Sum(m => (long)m.FaceVertexCount);
         if (total != indices.Length) throw new ArgumentException("PMX material ranges do not partition its triangle stream.", nameof(model));
@@ -37,6 +35,16 @@ public static class PmxSoftBodyAdapter
             var faces = indices.AsSpan(start, length).ToArray();
             var ids = faces.Distinct().ToArray();
             if (ids.Any(id => id < 0 || id >= model.Vertices.Count)) throw new ArgumentException("Invalid PMX vertex index.", nameof(model));
+            yield return (soft, faces, ids);
+        }
+    }
+
+    public static PmxSoftBodyAdaptation Convert(PmxModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var result = new List<SoftBodyDefinition>();
+        foreach (var (soft, faces, ids) in Topology(model))
+        {
             var map = ids.Select((id, node) => (id, node)).ToDictionary(p => p.id, p => p.node);
             if (soft.Anchors.Any(a => a.RigidBodyIndex < 0 || a.RigidBodyIndex >= model.RigidBodies.Count))
                 throw new ArgumentException("Soft anchor references an unknown rigid body.", nameof(model));

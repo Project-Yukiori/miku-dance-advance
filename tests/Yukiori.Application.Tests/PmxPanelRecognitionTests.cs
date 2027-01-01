@@ -66,13 +66,16 @@ public sealed class PmxPanelRecognitionTests
     [InlineData("missing")]
     [InlineData("invalidTotal")]
     [InlineData("interiorPin")]
+    [InlineData("notch")]
     [InlineData("ambiguous")]
     public void UnsupportedMeshesHaveNoTargets(string kind)
     {
-        var result = PmxContacts.AnalyzeAutomatic(Grid(kind == "interiorPin" ? "1111000" : Full, kind));
+        string anchors = kind switch { "interiorPin" => "1111000", "notch" => "1110000", _ => Full };
+        var result = PmxContacts.AnalyzeAutomatic(Grid(anchors, kind));
         if (kind == "ambiguous") Assert.Null(result.Hips);
         if (kind is "flat" or "winding") Assert.Equal(PanelRejection.InvalidTopology, Assert.Single(result.Regions).Rejection);
-        if (kind == "interiorPin") Assert.Equal(PanelRejection.UncertainUpperBoundary, Assert.Single(result.Regions).Rejection);
+        if (kind is "interiorPin" or "notch")
+            Assert.Equal(PanelRejection.UncertainUpperBoundary, Assert.Single(result.Regions).Rejection);
         Assert.All(result.Regions, r =>
         {
             Assert.NotEqual(PanelRejection.None, r.Rejection);
@@ -159,8 +162,9 @@ public sealed class PmxPanelRecognitionTests
         var faces = new List<PmxTriangle>();
         var bodies = new List<PmxRigidBody> { Body(4, 0, allow ? 2 : 0) };
         float[] drops = [0, .24f, .7f, 1.21f, 2.05f];
+        if (kind == "notch") drops[1] = .45f;
         Vector3 Position(int row, int col) => new((col - 3) * (kind == "ribbon" ? .035f : .3f),
-            7.35f - drops[row], kind == "remote" ? -3 : -.6f);
+            7.35f - drops[row] - (kind == "notch" && row == 0 && col == 3 ? .33f : 0), kind == "remote" ? -3 : -.6f);
         int[,] joints = new int[drops.Length, Columns];
         for (int col = 0; col < Columns; col++)
         {

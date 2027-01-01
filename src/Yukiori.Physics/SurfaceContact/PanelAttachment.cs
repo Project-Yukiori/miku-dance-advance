@@ -75,13 +75,16 @@ internal sealed partial class PanelRecognition
         return sewn;
     }
 
-    private HashSet<int> UpperContour(Patch patch)
+    private HashSet<int> UpperContour(Patch patch, out HashSet<int> upperBoundary)
     {
         var adj = patch.Neighbors;
         double high = adj.Keys.Max(i => points[i].Y);
         bool Above(int i, int j) => points[i].Y - points[j].Y > PanelFrame.Horizontal(points[i] - points[j]);
         var band = adj.Keys.Where(u => high - points[u].Y <= .10 * frame.Height && !adj[u].Any(i => Above(i, u)))
             .ToHashSet();
+        // Preserve isolated and disconnected upper vertices even when they cannot
+        // form a single recoverable path. An empty path does not prove attachment.
+        upperBoundary = patch.Boundary.Select(e => e.A).Where(band.Contains).ToHashSet();
         var links = new Dictionary<int, List<int>>();
         void Connect(int a, int b)
         {

@@ -160,7 +160,7 @@ internal sealed partial class PanelRecognition(PanelFrame frame, Point3[] points
         }
 
         int[] inferred = [];
-        var rim = UpperContour(patch);
+        var rim = UpperContour(patch, out var upperBoundary);
         if (pins.IsProperSubsetOf(rim))
         {
             if (!Recover(patch, rim, out evidence)) return Reject(PanelRejection.UncertainUpperBoundary);
@@ -189,7 +189,7 @@ internal sealed partial class PanelRecognition(PanelFrame frame, Point3[] points
         if (!Bends(moving, span)) return Reject(PanelRejection.WeakChainSupport);
         // Additional fixed points below a partial row cannot justify leaving its
         // remaining upper vertices mobile.
-        if (!rim.IsSubsetOf(pins)) return Reject(PanelRejection.UncertainUpperBoundary);
+        if (!upperBoundary.IsSubsetOf(pins)) return Reject(PanelRejection.UncertainUpperBoundary);
         return new(group, PanelRejection.None, evidence, pins.Order().ToArray(), transition.Order().ToArray(), free, inferred);
     }
 }

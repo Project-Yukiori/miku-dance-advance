@@ -162,6 +162,108 @@ public sealed class ModernV2GpuOitTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [InlineData(10, 96 * 1024)]
+    [InlineData(257, 3 * 1024 * 1024)]
+    public void FirstPreviewRecoversOverflowBeforeReturningGpuOutput(int layers, int budget)
+    {
+        var scene = BuildCrossingLayersScene(layers);
+        using var reference = new D3D12FrameSession();
+        var expected = reference.Capture(scene, 64, 64);
+        try
+        {
+            ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = budget;
+            using var session = new D3D12FrameSession();
+            using var preview = session.Render(scene, 64, 64);
+            Assert.True(preview.Statistics.SubmissionCount > 1);
+            var actual = ChunkedSceneUploadTests.ReadOutput(session.Runtime, preview);
+            Assert.Equal(expected.Rgba, actual);
+            var stats = ReadTelemetry(session);
+            Assert.True(stats.TileCols * stats.TileRows > 1);
+            Assert.Equal(0u, stats.FallbackOverflows);
+        }
+        finally { ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = null; }
+    }
+
+    [Fact]
+    public void StyledPathTracingCaptureRetriesWithoutAccumulatingTwice()
+    {
+        var source = BuildCrossingLayersScene(10);
+        var scene = new OriginalFrameScene(source.Surface, options: source.Options! with
+        {
+            PipelineMode = RenderPipelineMode.PathTracing,
+            PathTracing = new(PathTracingShadingMode.PhysicalWithStyledCharacters, SamplesPerFrame: 1, MaxBounces: 1,
+                ProgressiveAccumulation: true, Denoiser: RayGiDenoiser.Off, UseHardwareRayTracing: false),
+        }, materials: source.Materials);
+        using var reference = new D3D12FrameSession();
+        var expected = reference.Capture(scene, 64, 64);
+        try
+        {
+            ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = 96 * 1024;
+            using var session = new D3D12FrameSession();
+            var actual = session.Capture(scene, 64, 64);
+            Assert.Equal(expected.Rgba, actual.Rgba);
+            Assert.True(ReadTelemetry(session).TileCols > 1);
+            Assert.Equal(1, session.PathTracingStatistics!.AccumulatedFrames);
+        }
+        finally { ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = null; }
+    }
+
+    [Fact]
+    public void OverflowRetryCommitsTemporalGiOncePerLogicalFrame()
+    {
+        var scene = BuildCrossingLayersScene(10);
+        var gi = new RayGiOptions(LightingMode.SoftwareRayTracing, Strength: 1, SamplesPerPixel: 4, Seed: 17,
+            MaxRayDistance: 50, RayEpsilon: .001f, DirectionalIrradiance: new(3),
+            Composition: RayGiComposition.ToonPalette, Denoiser: RayGiDenoiser.TemporalSpatial);
+        try
+        {
+            ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = 96 * 1024;
+            using var session = new D3D12FrameSession();
+            session.Capture(scene, 64, 64, gi);
+            Assert.True(ReadTelemetry(session).TileCols > 1);
+            Assert.Equal(1UL, session.RayGiStatistics!.TemporalHistoryFrames);
+            session.Capture(scene, 64, 64, gi);
+            Assert.Equal(2UL, session.RayGiStatistics!.TemporalHistoryFrames);
+        }
+        finally { ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = null; }
+    }
+
+    [Fact]
+    public void LastRetryStillPublishesACompleteCapture()
+    {
+        var scene = BuildCrossingLayersScene(200);
+        using var reference = new D3D12FrameSession();
+        var expected = reference.Capture(scene, 128, 128);
+        try
+        {
+            ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = 64 * 1024;
+            using var session = new D3D12FrameSession();
+            var actual = session.Capture(scene, 128, 128);
+            Assert.Equal(expected.Rgba, actual.Rgba);
+            Assert.Equal(0u, ReadTelemetry(session).FallbackOverflows);
+        }
+        finally { ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = null; }
+    }
+
+    [Fact]
+    public void ExhaustedOverflowDoesNotPublishPartialCapture()
+    {
+        // Even the last 4x4 tiles need 4096 nodes at the center, beyond 64 KiB.
+        var scene = BuildCrossingLayersScene(256);
+        var destination = new byte[128 * 128 * 4];
+        try
+        {
+            ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = 64 * 1024;
+            using var session = new D3D12FrameSession();
+            var error = Assert.Throws<InvalidOperationException>(() => session.CaptureInto(destination, scene, 128, 128));
+            Assert.Contains("OIT", error.Message);
+            Assert.True(ReadTelemetry(session).FallbackOverflows > 0);
+            Assert.Equal(new byte[destination.Length], destination);
+        }
+        finally { ModernV2GeometryPasses.TestMaxOitBufferBytesOverride = null; }
+    }
+
     [Fact]
     public void DeepLayerStackBeyond64PreservesExactOrderingAndZeroDroppedLayers()
     {

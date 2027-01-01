@@ -31,7 +31,7 @@ void CSOitClear(uint3 dispatchId : SV_DispatchThreadID)
         {
             // Reset per-frame GPU OIT stats: [maxPrimary, primaryOverflows, fallbackOverflows, maxFallback].
             g_RwRawBuf[1].Store4(0u, uint4(0u, 0u, 0u, 0u));
-            g_RwRawBuf[2].Store2(0u, uint2(0u, 0u));
+            // The primary check overwrites the predicate before every predicated draw.
         }
     }
 

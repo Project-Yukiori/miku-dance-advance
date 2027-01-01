@@ -166,25 +166,30 @@ public sealed partial class D3D12FrameRenderer : IDisposable
                 OitOverflowRetryAttempt = retryAttempt,
             };
 
-            ValidateAndResolveRequest(state);
-            PrepareMemoryAndTemporalState(state);
-            BeginFrameRecording(state);
-            RenderedFrame result;
             try
             {
+                ValidateAndResolveRequest(state);
+                PrepareMemoryAndTemporalState(state);
+                BeginFrameRecording(state);
                 AllocateFrameResourcesAndBindInputs(state);
                 RecordSceneAndSamplingPasses(state);
                 RecordPostProcessAndOverlayPasses(state);
-                result = SubmitAndFinalizeFrame(state);
+                var result = SubmitAndFinalizeFrame(state);
+                if (!state.RetryForOitOverflow)
+                    return result;
+                if (retryAttempt >= maxOitOverflowRetries)
+                    throw new InvalidOperationException("OIT capacity exhausted. The incomplete frame was discarded.");
+            }
+            catch
+            {
+                if (state.PathTracing && (retryAttempt > 0 || state.RetryForOitOverflow))
+                    pathTracingRenderer?.InvalidateHistory("OitOverflow");
+                throw;
             }
             finally
             {
-                CleanupAfterFrame(state);
+                if (rendering) CleanupAfterFrame(state);
             }
-
-            if (state.RetryForOitOverflow && retryAttempt < maxOitOverflowRetries)
-                continue;
-            return result;
         }
     }
 

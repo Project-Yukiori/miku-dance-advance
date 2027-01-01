@@ -114,19 +114,47 @@ public sealed class ModernV2AtlasAlphaAndOitOrderTests
     public void SharedAtlasClassifiesNarrowStripsByTriangleCoverage(
         int size, float u, float v, int x, int y, OriginalTextureSampling sampling, bool covered)
     {
+        AssertAtlasCoverage(size, x, y, sampling, Vector2.Zero, new(u, 0), new(0, v), covered,
+            stripWidth: 3, stripHeight: 120);
+    }
+
+    [Theory]
+    [InlineData(OriginalTextureSampling.PointClamp, 1, 6, true)]
+    [InlineData(OriginalTextureSampling.LinearClamp, 1, 6, true)]
+    [InlineData(OriginalTextureSampling.LinearClamp, 1, 9, false)]
+    [InlineData(OriginalTextureSampling.PointClamp, 0, 4, true)]
+    [InlineData(OriginalTextureSampling.PointClamp, 9, 4, true)]
+    public void ClampKeepsCoverageOfTheOriginalTriangle(OriginalTextureSampling sampling, int x, int y, bool covered)
+    {
+        AssertAtlasCoverage(10, x, y, sampling, new(-1, 0), new(2, 0), new(0.5f, 1), covered);
+    }
+
+    [Theory]
+    [InlineData(-1f, -0.5f, 0)]
+    [InlineData(2f, 1.5f, 9)]
+    public void ClampProjectsOutsideTrianglesOntoTheEdgeRow(float baseV, float tipV, int y)
+    {
+        AssertAtlasCoverage(10, 2, y, OriginalTextureSampling.LinearClamp,
+            new(0, baseV), new(1, baseV), new(0.5f, tipV), true);
+    }
+
+    private static void AssertAtlasCoverage(int size, int x, int y,
+        OriginalTextureSampling sampling, Vector2 a, Vector2 b, Vector2 c, bool covered,
+        int stripWidth = 1, int stripHeight = 1)
+    {
         var rgba = new byte[size * size * 4];
         Array.Fill(rgba, (byte)255);
-        for (int row = y; row < y + 120; row++)
-            for (int col = x; col < x + 3; col++)
+        for (int row = y; row < y + stripHeight; row++)
+            for (int col = x; col < x + stripWidth; col++)
                 rgba[(row * size + col) * 4 + 3] = 128;
 
-        // The second material always maps to the strip, even when the first misses it.
+        // The second material always maps to the marked texel, even when the first misses it.
         Vector2 offset = new Vector2(x, y) / size;
         SceneVertex[] vertices =
         [
-            new(Vector3.Zero, -Vector3.UnitZ, Vector2.Zero),
-            new(Vector3.UnitX, -Vector3.UnitZ, new(u, 0)),
-            new(Vector3.UnitY, -Vector3.UnitZ, new(0, v)),
+            new(Vector3.Zero, -Vector3.UnitZ, a),
+            new(Vector3.UnitX, -Vector3.UnitZ, b),
+            new(Vector3.UnitY, -Vector3.UnitZ, c),
             new(Vector3.Zero, -Vector3.UnitZ, offset),
             new(Vector3.UnitX, -Vector3.UnitZ, offset + Vector2.UnitX / size),
             new(Vector3.UnitY, -Vector3.UnitZ, offset + Vector2.UnitY / size),

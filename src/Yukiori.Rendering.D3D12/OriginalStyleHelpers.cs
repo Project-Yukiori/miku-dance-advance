@@ -287,13 +287,7 @@ internal static class OriginalStyleHelpers
             if (!IsFiniteUv(uv0) || !IsFiniteUv(uv1) || !IsFiniteUv(uv2))
                 continue;
 
-            if (!wrap)
-            {
-                uv0 = Vector2.Clamp(uv0, Vector2.Zero, Vector2.One);
-                uv1 = Vector2.Clamp(uv1, Vector2.Zero, Vector2.One);
-                uv2 = Vector2.Clamp(uv2, Vector2.Zero, Vector2.One);
-            }
-            else
+            if (wrap)
             {
                 Vector2 min = Vector2.Min(uv0, Vector2.Min(uv1, uv2));
                 Vector2 origin = new(MathF.Floor(min.X), MathF.Floor(min.Y));
@@ -309,7 +303,7 @@ internal static class OriginalStyleHelpers
             // Beyond this magnitude float UVs no longer resolve half-texel centers.
             // Avoid overflowing raster bounds on malformed or extreme tiling.
             const int MaxCenterCoordinate = 1 << 23;
-            Vector2 max = Vector2.Max(p0, Vector2.Max(p1, p2));
+            Vector2 max = Vector2.Max(Vector2.Abs(p0), Vector2.Max(Vector2.Abs(p1), Vector2.Abs(p2)));
             if (max.X >= MaxCenterCoordinate || max.Y >= MaxCenterCoordinate)
                 return new(whole.HasAnyTransparency, whole.HasPartialAlpha);
 
@@ -332,15 +326,14 @@ internal static class OriginalStyleHelpers
 
             int first = (int)MathF.Ceiling(p0.Y - 0.5f);
             int last = (int)MathF.Floor(p2.Y - 0.5f);
+            if (!wrap)
+            {
+                first = Math.Clamp(first, 0, height - 1);
+                last = Math.Clamp(last, 0, height - 1);
+            }
             for (int y = first; y <= last; y++)
             {
-                double center = y + 0.5;
-                double a = EdgeX(p0, p2, center);
-                double b = center < p1.Y || p1.Y == p2.Y
-                    ? EdgeX(p0, p1, center)
-                    : EdgeX(p1, p2, center);
-                int left = (int)Math.Ceiling(Math.Min(a, b) - 0.5);
-                int right = (int)Math.Floor(Math.Max(a, b) - 0.5);
+                var (left, right) = CoveredColumns(p0, p1, p2, y, width, height, wrap);
                 if (left <= right && RecordRow(rgba, y, left, right))
                     return new(true, true);
             }
@@ -353,6 +346,43 @@ internal static class OriginalStyleHelpers
         if (nearOpaqueCount > 0 && nearOpaqueCount * 10L > totalSamples)
             return new(true, true);
         return new(false, false);
+    }
+
+    private static (int Left, int Right) CoveredColumns(
+        Vector2 p0, Vector2 p1, Vector2 p2, int y, int width, int height, bool wrap)
+    {
+        double center = Math.Clamp(y + 0.5, p0.Y, p2.Y);
+        double a = EdgeX(p0, p2, center);
+        double b = center < p1.Y || p1.Y == p2.Y
+            ? EdgeX(p0, p1, center)
+            : EdgeX(p1, p2, center);
+        double minX = Math.Min(a, b);
+        double maxX = Math.Max(a, b);
+        // Clamp acts on interpolated coordinates. The first and last rows
+        // also receive the projection of the triangle beyond their centers.
+        if (!wrap && (y == 0 || y == height - 1))
+        {
+            IncludeClampedVertex(p0);
+            IncludeClampedVertex(p1);
+            IncludeClampedVertex(p2);
+
+            void IncludeClampedVertex(Vector2 p)
+            {
+                if ((y == 0 && p.Y <= center) || (y == height - 1 && p.Y >= center))
+                {
+                    minX = Math.Min(minX, p.X);
+                    maxX = Math.Max(maxX, p.X);
+                }
+            }
+        }
+        int left = (int)Math.Ceiling(minX - 0.5);
+        int right = (int)Math.Floor(maxX - 0.5);
+        if (!wrap)
+        {
+            left = Math.Clamp(left, 0, width - 1);
+            right = Math.Clamp(right, 0, width - 1);
+        }
+        return (left, right);
     }
 
     private static double EdgeX(Vector2 a, Vector2 b, double y)

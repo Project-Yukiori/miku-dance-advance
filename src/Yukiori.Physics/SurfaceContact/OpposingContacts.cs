@@ -42,6 +42,22 @@ internal static class OpposingContacts
             budget[j] = Math.Max(budget[j], overlap[i]);
         }
 
+        // Vertex intervals can also conflict for disjoint footprints.
+        // Reuse history only around an actual overlap, never merely because
+        // an earlier frame supplied offsets.
+        var held = new double[mesh.Count];
+        if (previous != null)
+        {
+            foreach (var (first, opposite, _) in ProjectedContacts.Envelope(hits))
+            {
+                if (opposite is not Hit other || first.Depth + other.Depth <= ProjectedContacts.DepthTolerance) continue;
+                var face = mesh.Faces[first.Face];
+                held[face.A] = previous[face.A];
+                held[face.B] = previous[face.B];
+                held[face.C] = previous[face.C];
+            }
+        }
+
         var offsets = new double[mesh.Count];
         for (int i = 0; i < offsets.Length; i++)
         {
@@ -50,7 +66,7 @@ internal static class OpposingContacts
             double target = 0;
             if (budget[i] > 0 && double.IsFinite(lo) && double.IsFinite(hi))
             {
-                target = previous?[i] ?? 0;
+                target = held[i];
                 lo -= budget[i];
                 hi += budget[i];
             }
@@ -169,10 +185,13 @@ internal static class OpposingContacts
 
     // Rebuild each interval at its own position. Retain single-sided
     // witnesses outside a pinch, even on the very same source triangle.
-    private static (Hit[] Local, Hit[]? Fallback, Hit[] Requests) LocalBounds(Panel mesh, Hit[] region, double[] caps, double[]? previous)
+    private sealed record Constraints(Hit[] Local, Hit[]? Fallback, Hit[] Requests, bool HoldsPeak);
+
+    private static Constraints LocalBounds(Panel mesh, Hit[] region, double[] caps, double[]? previous)
     {
         var budget = new Dictionary<Face, double>();
         var overlap = new double[mesh.Count];
+        bool holdsPeak = false;
         var samples = ProjectedContacts.Envelope(region).ToArray();
         foreach (var (first, opposite, _) in samples)
         {
@@ -217,7 +236,10 @@ internal static class OpposingContacts
                 {
                     double held = first.Weights.Dot(face.Sample(previous));
                     if (held >= lo - ProjectedContacts.DepthTolerance && held <= hi + ProjectedContacts.DepthTolerance)
+                    {
                         lo = hi = Math.Clamp(held, lo, hi);
+                        holdsPeak = true;
+                    }
                 }
             }
             Include(first with { Depth = lo });
@@ -234,9 +256,9 @@ internal static class OpposingContacts
                     freedom = Math.Min(freedom, Range(hit.Weights - first.Weights, limits));
             return freedom;
         }
-        return (ProjectedContacts.Ordered(mesh, bounds).ToArray(),
+        return new(ProjectedContacts.Ordered(mesh, bounds).ToArray(),
             requests.Count > 0 ? ProjectedContacts.Ordered(mesh, relaxed).ToArray() : null,
-            ProjectedContacts.Ordered(mesh, requests).OrderByDescending(Freedom).ToArray());
+            ProjectedContacts.Ordered(mesh, requests).OrderByDescending(Freedom).ToArray(), holdsPeak);
     }
 
     private static double Range(Point3 d, Point3 limits) =>
@@ -314,7 +336,7 @@ internal static class OpposingContacts
             if (!region.Any(needsCorrection)) continue;
             if (!TryProject(mesh, region, caps, trial))
             {
-                var (bounds, fallback, requests) = LocalBounds(mesh, region, caps, previous);
+                var (bounds, fallback, requests, holdsPeak) = LocalBounds(mesh, region, caps, previous);
                 bool Retry(Hit[] constraints)
                 {
                     offsets.CopyTo(trial, 0);
@@ -330,7 +352,7 @@ internal static class OpposingContacts
                         // itself asks for more movement than the caps allow.
                         // Saturation during a failed iteration is not evidence
                         // of this: it can also result from conflicting slopes.
-                        if (previous != null && !region.Any(h =>
+                        if (holdsPeak && !region.Any(h =>
                             h.Depth > h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)))) continue;
                         offsets.CopyTo(trial, 0);
                         Recover(mesh, bounds, [], caps, trial);

@@ -504,6 +504,26 @@ public sealed class SurfaceContactTests
             Assert.InRange(Math.Abs(q[i].Z - held.Positions[i].Z), 0, 1e-7);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void HistoryDoesNotSuppressSeparateOpposingContactsAtATightCap(int sign)
+    {
+        double depth = sign * .01;
+        Point3[] p = [default, X, Y,
+            new(.1, .1, depth), new(.11, .1, depth), new(.1, .11, depth),
+            new(.7, .1, -depth), new(.71, .1, -depth), new(.7, .11, -depth)];
+        Surface first = sign > 0 ? Inside : Outside;
+        Surface second = sign > 0 ? new(Side.Outside, [new(6, 8, 7)]) : new(Side.Inside, [new(6, 7, 8)]);
+        var solver = new SurfaceContactSolver(Triangle, [.1, .005, .1]);
+        var q = solver.Solve(p, X, Y, [first, second]).Positions;
+        Assert.Equal(q, solver.Solve(p, X, Y, [second, first], [0, 0, 0]).Positions);
+        Assert.Equal(q, solver.Solve(p, X, Y, [first, second], [.003, -.002, .004]).Positions);
+        double Height(double x) => sign * ((.9 - x) * q[0].Z + x * q[1].Z + .1 * q[2].Z);
+        Assert.True(Height(.1) > 0);
+        Assert.True(Height(.7) < 0);
+    }
+
     [Fact]
     public void TiltedPinchUsesTheHeightAtEachCorner()
     {

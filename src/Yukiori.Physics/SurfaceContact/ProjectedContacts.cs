@@ -160,7 +160,7 @@ internal static class ProjectedContacts
         return best;
     }
 
-    public static IEnumerable<(Hit First, Hit? Opposite, bool Crease)> Envelope(Hit[] region)
+    public static IEnumerable<(Hit First, Hit? Opposite, bool Crease)> Envelope(IEnumerable<Hit> region)
     {
         foreach (var group in region.GroupBy(h => h.Face))
         {

@@ -17,7 +17,8 @@ public static class PmxPanelMap
     private const double BackWeightTolerance = 1e-5;
 
     /// <summary>Only enable seam discovery for a confirmed continuous sheet. Mark slit banks
-    /// in openVertices. backFaces maps confirmed front triangles to their reversed copies.
+    /// in openVertices even when both banks have identical UVs and normals. Attribute splits
+    /// are neither required nor sufficient. backFaces maps confirmed front triangles to their reversed copies.
     /// The transition width is measured in bind-pose model units from shared attachments.</summary>
     public static PanelMap Bind(PmxModel model, ContactPanel panel, bool continuous = false,
         IReadOnlyCollection<int>? openVertices = null, IReadOnlyDictionary<int, int>? backFaces = null,
@@ -59,12 +60,7 @@ public static class PmxPanelMap
         var fixedSoft = model.SoftBodies.Count == 0 ? [] : PmxSoftBodyAdapter.Topology(model)
             .SelectMany(surface => surface.Vertices).ToHashSet();
         var topology = new PanelTopology(points, faces, panel.Faces, openVertices ?? []);
-        if (continuous)
-        {
-            bool Split(int i, int j) => model.Vertices[i].Uv != model.Vertices[j].Uv ||
-                model.Vertices[i].Normal != model.Vertices[j].Normal;
-            topology.Stitch(SeamDistance, Split, (i, j) => Compatible(i, j, back: false));
-        }
+        if (continuous) topology.Stitch(SeamDistance, (i, j) => Compatible(i, j, back: false));
         if (backFaces != null) topology.AttachBack(backFaces, (i, j) => Compatible(i, j, back: true));
         return topology.Build(panel.ActiveVertices, fixedSoft, transitionWidth);
     }

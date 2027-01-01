@@ -45,21 +45,21 @@ internal sealed class PanelTopology
         parent[Math.Max(a, b)] = Math.Min(a, b);
     }
 
-    private readonly record struct Edge(int I, int J, int Face);
+    private readonly record struct Edge(int I, int J, int Opposite, int Face);
 
     private IEnumerable<Edge> Boundary()
     {
         foreach (int f in selected)
         {
             var (a, b, c) = faces[f];
-            yield return new(a, b, f);
-            yield return new(b, c, f);
-            yield return new(c, a, f);
+            yield return new(a, b, c, f);
+            yield return new(b, c, a, f);
+            yield return new(c, a, b, f);
         }
     }
 
     // Both the reversed half-edge and the endpoint partner must be unique.
-    public void Stitch(double distance, Func<int, int, bool> split, Func<int, int, bool> compatible)
+    public void Stitch(double distance, Func<int, int, bool> compatible)
     {
         var edges = Boundary().GroupBy(e => e.I < e.J ? (e.I, e.J) : (e.J, e.I))
             .Where(g => g.Count() == 1).Select(g => g.Single()).ToArray();
@@ -97,12 +97,12 @@ internal sealed class PanelTopology
         foreach (var edge in edges)
         {
             if (Match(edge) is not Edge other || edge.Face >= other.Face || Match(other) != edge) continue;
-            var (a, b, f) = edge;
-            var (d, c, g) = other;
-            var left = Area(faces[f]);
-            var right = Area(faces[g]);
-            if (Near(a, b) || Near(c, d) || left == default || right == default || left.Dot(right) < 0 ||
-                (!split(a, c) && !split(b, d)) || !compatible(a, c) || !compatible(b, d)) continue;
+            var (a, b, x, f) = edge;
+            var (d, c, y, g) = other;
+            // Opposite half-edge directions establish winding even on sharp folds.
+            // A match at all three corners belongs to explicit back pairing instead.
+            if (Near(a, b) || Near(c, d) || Near(x, y) || Area(faces[f]) == default || Area(faces[g]) == default ||
+                !compatible(a, c) || !compatible(b, d)) continue;
             Propose(a, c);
             Propose(b, d);
         }

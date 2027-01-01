@@ -89,6 +89,35 @@ public sealed class PmxPanelMapTests
         Assert.True(Math.Abs(Vector3.Dot(n[1], n[3]) - Vector3.Dot(Z, side)) < 1e-6f);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConfirmedContinuitySurvivesIdenticalAttributesAndAcuteFolds(bool folded)
+    {
+        var far = folded ? .5f * Y + MathF.Sqrt(.75f) * Z : -Y;
+        var side = Vector3.Normalize(Vector3.Cross(-X, far));
+        Vector3[] n = [Z, Z, Z, side, side, side];
+        var model = Mesh([default, X, Y, X, default, far], [new(0, 1, 2), new(3, 4, 5)],
+            sameUv: !folded, normals: n.ToArray());
+        Assert.Equal(6, PmxPanelMap.Bind(model, Pair).NodeToSource.Count);
+        var map = PmxPanelMap.Bind(model, Pair, continuous: true);
+        Assert.Equal(4, map.Weights.Count);
+        var p = Positions(model);
+        Assert.True(map.TryApply(p, n, [default, Z / 8, default, default]));
+        Assert.Equal(X + Z / 8, p[1]);
+        Assert.Equal(p[1], p[3]);
+        Assert.True(Math.Abs(Vector3.Dot(n[1], n[3]) - Vector3.Dot(Z, side)) < 1e-6f);
+        var cut = PmxPanelMap.Bind(model, Pair, true, [1]);
+        Assert.NotEqual(cut.SourceToNode[1], cut.SourceToNode[3]);
+    }
+
+    [Fact]
+    public void SeamDiscoveryDoesNotClaimAnUnpairedReverseFace()
+    {
+        var model = Mesh([default, X, Y, X, default, Y], [new(0, 1, 2), new(3, 4, 5)]);
+        Assert.Equal(6, PmxPanelMap.Bind(model, Pair, true).NodeToSource.Count);
+    }
+
     [Fact]
     public void DoubleSidedSlitKeepsEachBankWithItsOwnReverseCopy()
     {

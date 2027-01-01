@@ -473,6 +473,37 @@ public sealed class SurfaceContactTests
         Assert.True(Height(.85, .05) >= reachable - 1e-7);
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(-1, false)]
+    [InlineData(1, true)]
+    [InlineData(-1, true)]
+    public void TightLimitStillAllowsPartialCorrectionOfACrossingLayer(int sign, bool adjacent)
+    {
+        Point3[] cloth = adjacent ? [default, X, Y, X + Y] : [default, X, Y];
+        int n = cloth.Length;
+        Point3[] p = [.. cloth,
+            new(0, 0, sign * .01), new(2, 0, sign * .01), new(0, 2, sign * .01),
+            new(0, 0, sign * -.02), new(2, 0, sign * .10), new(0, 2, sign * -.02)];
+        Surface At(int i, int side) => side > 0 ? new(Side.Inside, [new(i, i + 1, i + 2)]) :
+            new(Side.Outside, [new(i, i + 2, i + 1)]);
+        Face[] faces = adjacent ? [new(0, 1, 2), new(2, 1, 3)] : Triangle;
+        double[] limits = adjacent ? [.1, .005, .1, .1] : [.1, .005, .1];
+        var solver = new SurfaceContactSolver(faces, limits);
+        Surface first = At(n, sign), second = At(n + 3, -sign);
+        var q = solver.Solve(p, X, Y, [first, second]).Positions;
+        Assert.Equal(q, solver.Solve(p, X, Y, [second, first]).Positions);
+        // At A and C the inverted interval ends at .01. At B the cap
+        // is .005. These three upper bounds can all be reached together.
+        Assert.InRange(sign * q[0].Z, .01 - 1e-7, .01 + 1e-7);
+        Assert.InRange(sign * q[1].Z, .005 - 1e-7, .005);
+        Assert.InRange(sign * q[2].Z, .01 - 1e-7, .01 + 1e-7);
+        if (adjacent) Assert.InRange(sign * q[3].Z, .01 - 1e-7, .04 + 1e-7);
+        var held = solver.Solve(p, X, Y, [first, second], q.Select(point => point.Z).ToArray());
+        for (int i = 0; i < 3; i++)
+            Assert.InRange(Math.Abs(q[i].Z - held.Positions[i].Z), 0, 1e-7);
+    }
+
     [Fact]
     public void TiltedPinchUsesTheHeightAtEachCorner()
     {

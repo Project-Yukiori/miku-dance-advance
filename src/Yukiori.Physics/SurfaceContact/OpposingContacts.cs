@@ -322,8 +322,19 @@ internal static class OpposingContacts
                 }
                 if (!Retry(bounds))
                 {
-                    if (fallback == null || !Retry(fallback)) continue;
-                    Recover(mesh, requests, fallback, caps, trial);
+                    if (fallback != null && Retry(fallback))
+                        Recover(mesh, requests, fallback, caps, trial);
+                    else
+                    {
+                        // Preserve an established pinch unless the input
+                        // itself asks for more movement than the caps allow.
+                        // Saturation during a failed iteration is not evidence
+                        // of this: it can also result from conflicting slopes.
+                        if (previous != null && !region.Any(h =>
+                            h.Depth > h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)))) continue;
+                        offsets.CopyTo(trial, 0);
+                        Recover(mesh, bounds, [], caps, trial);
+                    }
                 }
             }
             foreach (var hit in region)

@@ -99,6 +99,56 @@ public sealed class ModernV2AtlasAlphaAndOitOrderTests
             OriginalStyleHelpers.ClassifyMaterialSurface(frame, 1));
     }
 
+    [Theory]
+    [InlineData(1024, 0.5f, 0.5f, 100, 40, OriginalTextureSampling.LinearWrap, true)]
+    [InlineData(1024, 0.5f, 0.5f, 101, 40, OriginalTextureSampling.LinearWrap, true)]
+    [InlineData(1024, 0.5f, 0.5f, 650, 40, OriginalTextureSampling.LinearWrap, false)]
+    [InlineData(2048, 0.5f, 0.5f, 129, 64, OriginalTextureSampling.LinearWrap, true)]
+    [InlineData(512, 1f, 1f, 101, 40, OriginalTextureSampling.PointClamp, true)]
+    [InlineData(1024, 0.5f, 1f, 101, 40, OriginalTextureSampling.LinearWrap, true)]
+    [InlineData(1024, 0.5f, 1f, 384, 768, OriginalTextureSampling.LinearWrap, false)]
+    [InlineData(1024, 1f, 0.5f, 768, 384, OriginalTextureSampling.PointWrap, false)]
+    [InlineData(1024, 1f, 1f, 768, 768, OriginalTextureSampling.LinearWrap, false)]
+    [InlineData(513, -1.25f, 0.5f, 101, 40, OriginalTextureSampling.LinearWrap, true)]
+    [InlineData(513, -1.25f, 0.5f, 101, 180, OriginalTextureSampling.LinearWrap, false)]
+    public void SharedAtlasClassifiesNarrowStripsByTriangleCoverage(
+        int size, float u, float v, int x, int y, OriginalTextureSampling sampling, bool covered)
+    {
+        var rgba = new byte[size * size * 4];
+        Array.Fill(rgba, (byte)255);
+        for (int row = y; row < y + 120; row++)
+            for (int col = x; col < x + 3; col++)
+                rgba[(row * size + col) * 4 + 3] = 128;
+
+        // The second material always maps to the strip, even when the first misses it.
+        Vector2 offset = new Vector2(x, y) / size;
+        SceneVertex[] vertices =
+        [
+            new(Vector3.Zero, -Vector3.UnitZ, Vector2.Zero),
+            new(Vector3.UnitX, -Vector3.UnitZ, new(u, 0)),
+            new(Vector3.UnitY, -Vector3.UnitZ, new(0, v)),
+            new(Vector3.Zero, -Vector3.UnitZ, offset),
+            new(Vector3.UnitX, -Vector3.UnitZ, offset + Vector2.UnitX / size),
+            new(Vector3.UnitY, -Vector3.UnitZ, offset + Vector2.UnitY / size),
+        ];
+        SceneMaterial[] materials =
+        [
+            new("Cloth", 0, 3, Vector4.One, Vector3.Zero, Vector3.Zero, 8f, DiffuseTexture: 0),
+            new("Strip", 3, 3, Vector4.One, Vector3.Zero, Vector3.Zero, 8f, DiffuseTexture: 0),
+        ];
+        var atlas = new SceneTexture("stripes", size, size, rgba);
+        var scene = new SceneSnapshot(vertices, [0, 1, 2, 3, 4, 5], materials, [atlas],
+            Matrix4x4.Identity, DefaultCamera(), -Vector3.UnitZ);
+        var bindings = Enumerable.Repeat(new OriginalStyleMaterialBinding(Vector3.One), materials.Length).ToArray();
+        var profile = new OriginalStyleProfile(Vector3.One, Vector3.Zero, Matrix4x4.Identity, sampling);
+        var frame = new OriginalFrameScene(new OriginalStyleScene(scene, bindings, profile), null, null,
+            new OriginalFrameOptions(OriginalAlphaBlendMode.Normal, true, true, PipelineMode: RenderPipelineMode.ModernV2));
+
+        Assert.Equal(new MaterialSurfaceClassification(covered, false), OriginalStyleHelpers.ClassifyMaterialSurface(frame, 0));
+        Assert.Equal(new MaterialSurfaceClassification(true, false), OriginalStyleHelpers.ClassifyMaterialSurface(frame, 1));
+        Assert.Equal(new MaterialSurfaceClassification(covered, false), OriginalStyleHelpers.ClassifyMaterialSurface(frame, 0));
+    }
+
     [Fact]
     public void SharedAtlasRescuesSolidClothMinorFringeWhilePreservingGlassInteriorHolesAndBinaryCutouts()
     {

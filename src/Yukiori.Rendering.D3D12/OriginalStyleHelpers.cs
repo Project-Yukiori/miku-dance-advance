@@ -31,9 +31,6 @@ internal readonly record struct MaterialSurfaceClassification(bool IsTranslucent
 /// <summary>Pure helper queries and material/morph math shared across Modern V2, RayGI, and PathTracing.</summary>
 internal static class OriginalStyleHelpers
 {
-    private const byte BlockHasZeroAlpha = 1 << 0;
-    private const byte BlockHasMidPartialAlpha = 1 << 1;
-    private const byte BlockHasNearOpaqueAlpha = 1 << 2;
     // Solid opaque cloth on shared BC3/PNG atlases often has tiny 230..254 edge/compression alpha
     // quantization with zero transparent holes and >=90% pure 255 pixels. Treat only genuine
     // mid-alpha (< 230) or >10% near-opaque coverage as translucent, while preserving uniform
@@ -41,18 +38,8 @@ internal static class OriginalStyleHelpers
     private const byte NearOpaqueAlphaThreshold = 230;
     private const int BlockShift = 4;
     private const int BlockSize = 1 << BlockShift;
-    private const int MaxRasterAxisSteps = 128;
 
-    private sealed record TextureAlphaInfo(
-        bool HasAnyTransparency,
-        bool HasPartialAlpha,
-        int ZeroCount,
-        int MidPartialCount,
-        int NearOpaqueCount,
-        int TotalTexels,
-        int BlocksX,
-        int BlocksY,
-        byte[]? BlockFlags);
+    private sealed record TextureAlphaInfo(bool HasAnyTransparency, bool HasPartialAlpha, int BlocksX, bool[] NonOpaqueBlocks);
 
     private readonly record struct RegionAlphaResult(bool HasAnyTransparency, bool HasPartialAlpha);
     private readonly record struct MaterialUvCacheKey(int Start, int End, OriginalTextureSampling Sampling, bool UseAdditionalUv);
@@ -107,28 +94,10 @@ internal static class OriginalStyleHelpers
         {
             int width = t.Width;
             int height = t.Height;
-            int total = width * height;
             var rgba = t.Rgba;
-            int zeroCount = 0;
-            int midPartialCount = 0;
-            int nearOpaqueCount = 0;
-            for (int i = 3; i < rgba.Length; i += 4)
-            {
-                byte a = rgba[i];
-                if (a == 255) continue;
-                if (a == 0) zeroCount++;
-                else if (a < NearOpaqueAlphaThreshold) midPartialCount++;
-                else nearOpaqueCount++;
-            }
-
-            bool anyTransparent = zeroCount > 0 || midPartialCount > 0 || nearOpaqueCount > 0;
-            bool partialAlpha = midPartialCount > 0 || nearOpaqueCount > 0;
-            if (!anyTransparent)
-                return new(false, false, 0, 0, 0, total, 0, 0, null);
-
             int blocksX = (width + BlockSize - 1) >> BlockShift;
-            int blocksY = (height + BlockSize - 1) >> BlockShift;
-            var blockFlags = new byte[blocksX * blocksY];
+            bool[]? blocks = null;
+            bool partial = false;
             for (int y = 0; y < height; y++)
             {
                 int rowBlockOffset = (y >> BlockShift) * blocksX;
@@ -137,14 +106,12 @@ internal static class OriginalStyleHelpers
                 {
                     byte a = rgba[rowAlphaOffset + x * 4];
                     if (a == 255) continue;
-                    byte flag = a == 0
-                        ? BlockHasZeroAlpha
-                        : (a < NearOpaqueAlphaThreshold ? BlockHasMidPartialAlpha : BlockHasNearOpaqueAlpha);
-                    blockFlags[rowBlockOffset + (x >> BlockShift)] |= flag;
+                    partial |= a != 0;
+                    blocks ??= new bool[blocksX * ((height + BlockSize - 1) >> BlockShift)];
+                    blocks[rowBlockOffset + (x >> BlockShift)] = true;
                 }
             }
-
-            return new(true, partialAlpha, zeroCount, midPartialCount, nearOpaqueCount, total, blocksX, blocksY, blockFlags);
+            return new(blocks is not null, partial, blocksX, blocks ?? []);
         });
 
     private static bool HasNonZeroUvMorphs(SceneSnapshot scene)
@@ -239,35 +206,58 @@ internal static class OriginalStyleHelpers
         int width = texture.Width;
         int height = texture.Height;
         var rgba = texture.Rgba;
-        var blockFlags = whole.BlockFlags!;
-        int blocksX = whole.BlocksX;
-        int blocksY = whole.BlocksY;
         bool wrap = sampling is OriginalTextureSampling.PointWrap or OriginalTextureSampling.LinearWrap;
         int vertexCount = scene.VertexCount;
 
         long totalSamples = 0;
         long zeroCount = 0;
-        long midPartialCount = 0;
         long nearOpaqueCount = 0;
 
-        bool RecordTexel(ReadOnlySpan<byte> pixels, int tx, int ty)
+        bool RecordAlpha(byte alpha, int count)
         {
-            int ax = wrap ? WrapIndex(tx, width) : Math.Clamp(tx, 0, width - 1);
-            int ay = wrap ? WrapIndex(ty, height) : Math.Clamp(ty, 0, height - 1);
-            byte a = pixels[(ay * width + ax) * 4 + 3];
+            if (alpha == 0) zeroCount += count;
+            else if (alpha < NearOpaqueAlphaThreshold) return true;
+            else if (alpha < 255) nearOpaqueCount += count;
+            return false;
+        }
+
+        bool RecordPoint(ReadOnlySpan<byte> pixels, Vector2 point)
+        {
             totalSamples++;
-            if (a == 255) return false;
-            if (a == 0)
+            int x = (int)MathF.Floor(point.X);
+            int y = (int)MathF.Floor(point.Y);
+            int ax = wrap ? WrapIndex(x, width) : Math.Clamp(x, 0, width - 1);
+            int ay = wrap ? WrapIndex(y, height) : Math.Clamp(y, 0, height - 1);
+            return RecordAlpha(pixels[(ay * width + ax) * 4 + 3], 1);
+        }
+
+        // Only wrap after clipping to the triangle. Repeated periods within a row see
+        // the same texels, but still contribute their full weight to near-opaque coverage.
+        bool RecordRow(ReadOnlySpan<byte> pixels, int y, int startX, int endX)
+        {
+            int ay = wrap ? WrapIndex(y, height) : y;
+            int x = wrap ? WrapIndex(startX, width) : startX;
+            int length = endX - startX + 1;
+            totalSamples += length;
+            int unique = Math.Min(length, width);
+            int repeats = Math.DivRem(length, width, out int remainder);
+            int rowBlockOffset = (ay >> BlockShift) * whole.BlocksX;
+            for (int i = 0; i < unique;)
             {
-                zeroCount++;
-                return false;
+                int next = Math.Min(width, ((x >> BlockShift) + 1) << BlockShift);
+                int count = Math.Min(next - x, unique - i);
+                if (whole.NonOpaqueBlocks[rowBlockOffset + (x >> BlockShift)])
+                {
+                    for (int j = 0; j < count; j++)
+                    {
+                        int weight = repeats + (i + j < remainder ? 1 : 0);
+                        if (RecordAlpha(pixels[(ay * width + x + j) * 4 + 3], weight))
+                            return true;
+                    }
+                }
+                i += count;
+                x = next == width ? 0 : next;
             }
-            if (a < NearOpaqueAlphaThreshold)
-            {
-                midPartialCount++;
-                return true;
-            }
-            nearOpaqueCount++;
             return false;
         }
 
@@ -281,70 +271,6 @@ internal static class OriginalStyleHelpers
             if (useDeferredUvMorph)
                 return D3D12GpuSkinning.EffectiveUv(scene, vertex);
             return staticUvView!.GetVertex(vertex).Uv;
-        }
-
-        bool BlocksAreAllOpaque(int x0, int y0, int x1, int y1)
-        {
-            int spanX = x1 - x0 + 1;
-            int spanY = y1 - y0 + 1;
-            int bxStart, bxCount;
-            if (wrap)
-            {
-                if (spanX >= width) { bxStart = 0; bxCount = blocksX; }
-                else
-                {
-                    int ax0 = WrapIndex(x0, width);
-                    int ax1 = WrapIndex(x1, width);
-                    int b0 = ax0 >> BlockShift;
-                    int b1 = ax1 >> BlockShift;
-                    bxStart = b0;
-                    bxCount = ax0 <= ax1 ? (b1 - b0 + 1) : ((blocksX - b0) + b1 + 1);
-                }
-            }
-            else
-            {
-                int b0 = Math.Clamp(x0, 0, width - 1) >> BlockShift;
-                int b1 = Math.Clamp(x1, 0, width - 1) >> BlockShift;
-                bxStart = b0;
-                bxCount = b1 - b0 + 1;
-            }
-
-            int byStart, byCount;
-            if (wrap)
-            {
-                if (spanY >= height) { byStart = 0; byCount = blocksY; }
-                else
-                {
-                    int ay0 = WrapIndex(y0, height);
-                    int ay1 = WrapIndex(y1, height);
-                    int b0 = ay0 >> BlockShift;
-                    int b1 = ay1 >> BlockShift;
-                    byStart = b0;
-                    byCount = ay0 <= ay1 ? (b1 - b0 + 1) : ((blocksY - b0) + b1 + 1);
-                }
-            }
-            else
-            {
-                int b0 = Math.Clamp(y0, 0, height - 1) >> BlockShift;
-                int b1 = Math.Clamp(y1, 0, height - 1) >> BlockShift;
-                byStart = b0;
-                byCount = b1 - b0 + 1;
-            }
-
-            for (int dy = 0; dy < byCount; dy++)
-            {
-                int by = byStart + dy;
-                if (by >= blocksY) by -= blocksY;
-                int rowOffset = by * blocksX;
-                for (int dx = 0; dx < bxCount; dx++)
-                {
-                    int bx = bxStart + dx;
-                    if (bx >= blocksX) bx -= blocksX;
-                    if (blockFlags[rowOffset + bx] != 0)
-                        return false;
-                }
-            }
-            return true;
         }
 
         for (int i = start; i < triEnd; i += 3)
@@ -367,145 +293,70 @@ internal static class OriginalStyleHelpers
                 uv1 = Vector2.Clamp(uv1, Vector2.Zero, Vector2.One);
                 uv2 = Vector2.Clamp(uv2, Vector2.Zero, Vector2.One);
             }
-
-            float minU = MathF.Min(uv0.X, MathF.Min(uv1.X, uv2.X));
-            float maxU = MathF.Max(uv0.X, MathF.Max(uv1.X, uv2.X));
-            float minV = MathF.Min(uv0.Y, MathF.Min(uv1.Y, uv2.Y));
-            float maxV = MathF.Max(uv0.Y, MathF.Max(uv1.Y, uv2.Y));
-
-            if (wrap)
-            {
-                bool fullU = maxU - minU >= 1f;
-                bool fullV = maxV - minV >= 1f;
-                if (fullU && fullV)
-                {
-                    if (whole.MidPartialCount > 0)
-                        return new(true, true);
-                    totalSamples += whole.TotalTexels;
-                    zeroCount += whole.ZeroCount;
-                    nearOpaqueCount += whole.NearOpaqueCount;
-                    continue;
-                }
-
-                float baseU = MathF.Floor(minU);
-                float baseV = MathF.Floor(minV);
-                uv0 = new(uv0.X - baseU, uv0.Y - baseV);
-                uv1 = new(uv1.X - baseU, uv1.Y - baseV);
-                uv2 = new(uv2.X - baseU, uv2.Y - baseV);
-                minU -= baseU;
-                maxU -= baseU;
-                minV -= baseV;
-                maxV -= baseV;
-
-                if (fullU || fullV)
-                {
-                    int rx0 = fullU ? 0 : (int)MathF.Floor(minU * width + 1e-4f);
-                    int rx1 = fullU ? (width - 1) : Math.Min((int)MathF.Floor(maxU * width - 1e-4f), rx0 + width - 1);
-                    int ry0 = fullV ? 0 : (int)MathF.Floor(minV * height + 1e-4f);
-                    int ry1 = fullV ? (height - 1) : Math.Min((int)MathF.Floor(maxV * height - 1e-4f), ry0 + height - 1);
-                    if (rx1 < rx0) rx1 = rx0;
-                    if (ry1 < ry0) ry1 = ry0;
-                    if (BlocksAreAllOpaque(rx0, ry0, rx1, ry1))
-                    {
-                        totalSamples += Math.Max(1L, (long)(rx1 - rx0 + 1) * (ry1 - ry0 + 1));
-                        continue;
-                    }
-                    int sx = Math.Max(1, (rx1 - rx0 + 1) / MaxRasterAxisSteps);
-                    int sy = Math.Max(1, (ry1 - ry0 + 1) / MaxRasterAxisSteps);
-                    for (int ty = ry0; ty <= ry1; ty += sy)
-                    {
-                        for (int tx = rx0; tx <= rx1; tx += sx)
-                        {
-                            if (RecordTexel(rgba, tx, ty))
-                                return new(true, true);
-                        }
-                    }
-                    continue;
-                }
-            }
-
-            Vector2 p0 = new(uv0.X * width, uv0.Y * height);
-            Vector2 p1 = new(uv1.X * width, uv1.Y * height);
-            Vector2 p2 = new(uv2.X * width, uv2.Y * height);
-            Vector2 centroid = (p0 + p1 + p2) * (1f / 3f);
-
-            int x0 = (int)MathF.Floor(minU * width + 1e-4f);
-            int x1 = (int)MathF.Floor(maxU * width - 1e-4f);
-            int y0 = (int)MathF.Floor(minV * height + 1e-4f);
-            int y1 = (int)MathF.Floor(maxV * height - 1e-4f);
-            if (x1 < x0) x0 = x1 = (int)MathF.Floor(centroid.X);
-            if (y1 < y0) y0 = y1 = (int)MathF.Floor(centroid.Y);
-            if (!wrap)
-            {
-                x0 = Math.Clamp(x0, 0, width - 1);
-                x1 = Math.Clamp(x1, 0, width - 1);
-                y0 = Math.Clamp(y0, 0, height - 1);
-                y1 = Math.Clamp(y1, 0, height - 1);
-            }
             else
             {
-                x1 = Math.Min(x1, x0 + width - 1);
-                y1 = Math.Min(y1, y0 + height - 1);
+                Vector2 min = Vector2.Min(uv0, Vector2.Min(uv1, uv2));
+                Vector2 origin = new(MathF.Floor(min.X), MathF.Floor(min.Y));
+                uv0 -= origin;
+                uv1 -= origin;
+                uv2 -= origin;
             }
 
-            if (BlocksAreAllOpaque(x0, y0, x1, y1))
-            {
-                float triArea = 0.5f * MathF.Abs((p1.X - p0.X) * (p2.Y - p0.Y) - (p2.X - p0.X) * (p1.Y - p0.Y));
-                totalSamples += Math.Max(1L, (long)MathF.Ceiling(triArea));
-                continue;
-            }
+            Vector2 scale = new(width, height);
+            Vector2 p0 = uv0 * scale;
+            Vector2 p1 = uv1 * scale;
+            Vector2 p2 = uv2 * scale;
+            // Beyond this magnitude float UVs no longer resolve half-texel centers.
+            // Avoid overflowing raster bounds on malformed or extreme tiling.
+            const int MaxCenterCoordinate = 1 << 23;
+            Vector2 max = Vector2.Max(p0, Vector2.Max(p1, p2));
+            if (max.X >= MaxCenterCoordinate || max.Y >= MaxCenterCoordinate)
+                return new(whole.HasAnyTransparency, whole.HasPartialAlpha);
 
-            // Pull vertices microscopically toward the triangle centroid so vertices sitting exactly on a
-            // shared atlas island seam (e.g. u = 0.5) sample strictly inside this material's own UV island.
-            Vector2 s0 = Vector2.Lerp(p0, centroid, 1e-3f);
-            Vector2 s1 = Vector2.Lerp(p1, centroid, 1e-3f);
-            Vector2 s2 = Vector2.Lerp(p2, centroid, 1e-3f);
-            if (RecordTexel(rgba, (int)MathF.Floor(s0.X), (int)MathF.Floor(s0.Y))
-                || RecordTexel(rgba, (int)MathF.Floor(s1.X), (int)MathF.Floor(s1.Y))
-                || RecordTexel(rgba, (int)MathF.Floor(s2.X), (int)MathF.Floor(s2.Y))
-                || RecordTexel(rgba, (int)MathF.Floor(centroid.X), (int)MathF.Floor(centroid.Y)))
+            // Preserve subpixel and degenerate islands without sampling across a shared seam.
+            Vector2 centroid = (p0 + p1 + p2) * (1f / 3f);
+            if (RecordPoint(rgba, Vector2.Lerp(p0, centroid, 1e-3f))
+                || RecordPoint(rgba, Vector2.Lerp(p1, centroid, 1e-3f))
+                || RecordPoint(rgba, Vector2.Lerp(p2, centroid, 1e-3f))
+                || RecordPoint(rgba, centroid))
                 return new(true, true);
 
-            float signedDoubleArea = (p1.X - p0.X) * (p2.Y - p0.Y) - (p1.Y - p0.Y) * (p2.X - p0.X);
-            if (MathF.Abs(signedDoubleArea) <= 1e-5f)
+            // Intersect each row of texel centers with both sides of the triangle.
+            // Sorting by Y makes the long edge common to the upper and lower halves.
+            if (p0.Y > p1.Y) (p0, p1) = (p1, p0);
+            if (p1.Y > p2.Y) (p1, p2) = (p2, p1);
+            if (p0.Y > p1.Y) (p0, p1) = (p1, p0);
+            float area = (p1.X - p0.X) * (p2.Y - p0.Y) - (p1.Y - p0.Y) * (p2.X - p0.X);
+            if (MathF.Abs(area) <= 1e-5f)
                 continue;
 
-            int stride = Math.Max(1, Math.Max(x1 - x0 + 1, y1 - y0 + 1) / MaxRasterAxisSteps);
-            float e0dx = p0.Y - p1.Y, e0dy = p1.X - p0.X;
-            float e1dx = p1.Y - p2.Y, e1dy = p2.X - p1.X;
-            float e2dx = p2.Y - p0.Y, e2dy = p0.X - p2.X;
-            float sign = signedDoubleArea > 0f ? 1f : -1f;
-            const float edgeEps = -1e-4f;
-
-            for (int ty = y0; ty <= y1; ty += stride)
+            int first = (int)MathF.Ceiling(p0.Y - 0.5f);
+            int last = (int)MathF.Floor(p2.Y - 0.5f);
+            for (int y = first; y <= last; y++)
             {
-                float py = ty + 0.5f;
-                for (int tx = x0; tx <= x1; tx += stride)
-                {
-                    float px = tx + 0.5f;
-                    float w0 = ((px - p0.X) * e0dx + (py - p0.Y) * e0dy) * sign;
-                    if (w0 < edgeEps) continue;
-                    float w1 = ((px - p1.X) * e1dx + (py - p1.Y) * e1dy) * sign;
-                    if (w1 < edgeEps) continue;
-                    float w2 = ((px - p2.X) * e2dx + (py - p2.Y) * e2dy) * sign;
-                    if (w2 < edgeEps) continue;
-
-                    if (RecordTexel(rgba, tx, ty))
-                        return new(true, true);
-                }
+                double center = y + 0.5;
+                double a = EdgeX(p0, p2, center);
+                double b = center < p1.Y || p1.Y == p2.Y
+                    ? EdgeX(p0, p1, center)
+                    : EdgeX(p1, p2, center);
+                int left = (int)Math.Ceiling(Math.Min(a, b) - 0.5);
+                int right = (int)Math.Floor(Math.Max(a, b) - 0.5);
+                if (left <= right && RecordRow(rgba, y, left, right))
+                    return new(true, true);
             }
         }
 
         if (totalSamples <= 0)
             return new(whole.HasAnyTransparency, whole.HasPartialAlpha);
-        if (midPartialCount > 0)
-            return new(true, true);
         if (zeroCount > 0)
             return new(true, false);
         if (nearOpaqueCount > 0 && nearOpaqueCount * 10L > totalSamples)
             return new(true, true);
         return new(false, false);
     }
+
+    private static double EdgeX(Vector2 a, Vector2 b, double y)
+        => a.X + (y - a.Y) * ((double)b.X - a.X) / ((double)b.Y - a.Y);
 
     private static bool IsFiniteUv(Vector2 uv) => float.IsFinite(uv.X) && float.IsFinite(uv.Y);
 

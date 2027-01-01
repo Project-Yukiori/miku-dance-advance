@@ -386,6 +386,28 @@ public sealed class SurfaceContactTests
         CheckLayer();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void SegmentClippingDoesNotCreateAnotherHistoryAnchor(int sign)
+    {
+        Point3[] p = [default, X, Y, X + Y,
+            new(0, 0, sign * .01), new(2, 0, sign * .01), new(0, 2, sign * .01),
+            new(0, 0, sign * -.02), new(2, 0, sign * -.02), new(0, 2, sign * .10)];
+        Segment strip = new(new(.125, 0, 0), new(.875, 0, 0));
+        Surface At(int i, int side) => side > 0 ? new(Side.Inside, [new(i, i + 1, i + 2)], strip) :
+            new(Side.Outside, [new(i, i + 2, i + 1)], strip);
+        var solver = new SurfaceContactSolver([new(0, 1, 2), new(2, 1, 3)], [.1, .1, .1, .1]);
+        var q = solver.Solve(p, X, Y, [At(4, sign), At(7, -sign)], new double[4]).Positions;
+        // z = .02y (before reflection) satisfies both sides and holds y = 0.
+        foreach (double u in new[] { .125, .875 })
+        {
+            double z = u < .5 ? (.5 - u) * q[0].Z + u * q[1].Z + .5 * q[2].Z :
+                .5 * q[1].Z + (1 - u) * q[2].Z + (u - .5) * q[3].Z;
+            Assert.InRange(sign * z, .01 - 1e-7, .01 + 1e-7);
+        }
+    }
+
     [Fact]
     public void TiltedPinchUsesTheHeightAtEachCorner()
     {

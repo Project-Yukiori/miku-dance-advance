@@ -160,6 +160,7 @@ internal static class OpposingContacts
         var overlap = new double[mesh.Count];
         var budget = new Dictionary<Face, double>();
         List<Hit> bounds = [];
+        List<(int Face, Footprint Inner, Footprint Outer, Point3 Weights)> samples = [];
         void Include(Hit hit, double allowance = 0)
         {
             double reach = hit.Weights.Dot(mesh.Faces[hit.Face].Sample(caps));
@@ -196,9 +197,8 @@ internal static class OpposingContacts
                     if (vertices.Count == 0) continue;
                     var difference = inner.Gaps + outer.Gaps;
                     double gap = vertices.Max(w => difference.Dot(w));
-                    double peak = vertices.Any(w => difference.Dot(w) < gap - ProjectedContacts.DepthTolerance) ? gap : 0;
                     foreach (var w in vertices)
-                        IncludePair(group.Key, inner, outer, w, peak);
+                        samples.Add((group.Key, inner, outer, w));
                     if (gap <= ProjectedContacts.DepthTolerance) continue;
                     budget[inner.Body] = Math.Max(budget.GetValueOrDefault(inner.Body), gap);
                     budget[outer.Body] = Math.Max(budget.GetValueOrDefault(outer.Body), gap);
@@ -206,6 +206,16 @@ internal static class OpposingContacts
                     overlap[face.B] = Math.Max(overlap[face.B], gap);
                     overlap[face.C] = Math.Max(overlap[face.C], gap);
                 }
+        }
+
+        // Clipping a slope across several panel triangles creates extra
+        // local extrema. Only the deepest shared contact can lock history.
+        foreach (var (face, inner, outer, w) in samples)
+        {
+            var difference = inner.Gaps + outer.Gaps;
+            double peak = difference.Max - difference.Min > ProjectedContacts.DepthTolerance
+                ? Math.Max(budget.GetValueOrDefault(inner.Body), budget.GetValueOrDefault(outer.Body)) : 0;
+            IncludePair(face, inner, outer, w, peak);
         }
 
         foreach (var hit in region)

@@ -79,7 +79,8 @@ internal static class ProjectedContacts
 
     // Local post-skin pass. A projected overlap alone can put a distant, already
     // separated surface on the wrong side. Require a strict mesh crossing first.
-    internal static List<Hit> CollectLocal(Panel mesh, Point3[] projected, int[] allowed, Surface surface)
+    internal static List<Hit> CollectLocal(Panel mesh, Point3[] projected, int[] allowed, Surface surface, double reach,
+        out bool crossing)
     {
         var candidates = new List<(int Index, Triangle Triangle, Box Bounds)>();
         foreach (int index in allowed)
@@ -88,6 +89,7 @@ internal static class ProjectedContacts
             if (cloth.Heights.Min > 0 && cloth.Det > MinArea)
                 candidates.Add((index, cloth, cloth.Bounds));
         }
+        crossing = false;
         if (candidates.Count == 0) return [];
 
         bool HasCrossing()
@@ -103,7 +105,9 @@ internal static class ProjectedContacts
             return false;
         }
 
-        if (!HasCrossing()) return [];
+        // Only a crossing may drive motion. A clear support can still limit a
+        // push from the opposite side, or a previous offset during release.
+        crossing = HasCrossing();
         List<Hit> hits = [];
         int sign = (int)surface.Side;
         foreach (var face in surface.Faces)
@@ -113,9 +117,14 @@ internal static class ProjectedContacts
             if (sign * det <= MinArea) continue;
             var bounds = body.Bounds;
             foreach (var (index, cloth, box) in candidates)
-                if (bounds.Overlaps(box))
-                    Intersect(index, cloth, face, body, det, sign, surface.Axis, hits);
+            {
+                if (!bounds.Overlaps(box)) continue;
+                if (!crossing && (body.Heights.Min > cloth.Heights.Max + reach ||
+                    cloth.Heights.Min > body.Heights.Max + reach)) continue;
+                Intersect(index, cloth, face, body, det, sign, surface.Axis, hits);
+            }
         }
+        if (!crossing) hits.RemoveAll(h => h.Depth > 0 || h.Depth < -reach);
         return hits;
     }
 

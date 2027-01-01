@@ -30,8 +30,12 @@ internal static class PanelRebound
             target ??= current.ToArray();
             target[i] = residual;
         }
-        if (target == null || hits.Count == 0) return target;
+        if (target != null && hits.Count != 0) ReserveClearance(mesh, hits, current, target);
+        return target;
+    }
 
+    internal static void ReserveClearance(Panel mesh, List<Hit> hits, double[] current, double[] target)
+    {
         // Reserve clearance per witness, counting only changes toward its surface.
         // A later bound can remove a helpful contribution. Take minima against the
         // same proposal so neither traversal order nor a distant contact can win.
@@ -55,6 +59,5 @@ internal static class PanelRebound
         }
         for (int i = 0; i < target.Length; i++)
             if (factors[i] < 1) target[i] = current[i] + factors[i] * (target[i] - current[i]);
-        return target;
     }
 }

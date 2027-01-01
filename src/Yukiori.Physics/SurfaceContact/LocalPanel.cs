@@ -18,6 +18,7 @@ internal sealed class LocalPanel
     private readonly Panel mesh;
     private readonly int[] vertices;
     private readonly double[] limits;
+    private readonly double reach;
     private readonly LocalSurface[] surfaces;
     private double[]? previous;
 
@@ -35,6 +36,7 @@ internal sealed class LocalPanel
         Face Map(Face face) => new(Index(face.A), Index(face.B), Index(face.C));
         mesh = new(Array.ConvertAll(faces, Map));
         var half = transition.ToHashSet();
+        reach = limit;
         limits = ids.Select(v => half.Contains(v) ? limit / 2 : limit).ToArray();
         surfaces = sources.Select(s => s with
         {
@@ -80,13 +82,18 @@ internal sealed class LocalPanel
 
         var axis = new Segment(Project(inside.Start), Project(inside.End));
         var counts = new int[surfaces.Length];
-        List<Hit> hits = [];
+        List<Hit> hits = [], clearances = [];
         HashSet<int>? common = null;
         for (int i = 0; i < surfaces.Length; i++)
         {
             var source = surfaces[i];
             var surface = new Surface(source.Side, source.Support, source.Side == Side.Inside ? axis : null);
-            var local = ProjectedContacts.CollectLocal(mesh, projected, source.AllowedFaces, surface);
+            var local = ProjectedContacts.CollectLocal(mesh, projected, source.AllowedFaces, surface, reach, out bool crossing);
+            if (!crossing)
+            {
+                clearances.AddRange(local);
+                continue;
+            }
             counts[i] = local.Count(h => h.Depth > ProjectedContacts.DepthTolerance);
             hits.AddRange(local);
             if (counts[i] == 0) continue;
@@ -101,7 +108,8 @@ internal sealed class LocalPanel
             if (common?.Contains(i) ?? (previous![i] != 0)) caps[i] = limits[i];
             else if (previous != null) previous[i] = 0;
 
-        var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true, singlePrecision: true);
+        var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true,
+            writeback: new(mesh, caps, clearances));
         previous = result.Offsets.Any(x => x != 0) ? result.Offsets : null;
         for (int i = 0; i < mesh.Count; i++)
         {

@@ -20,7 +20,10 @@ public sealed record LimbProfile(string ModelSha256, IReadOnlyDictionary<LimbKey
 /// Contacts are explicit per-target choices for the enhancement layer only. Neither the selected
 /// reference nor a missing link grants collision permission.</summary>
 public sealed record LimbShape(LimbKey Key, LimbLocation Location, IReadOnlyList<int> RelatedBodies,
-    ShapeAnalysis Analysis, ShapeReference Reference, IReadOnlyDictionary<string, bool> Contacts);
+    ShapeAnalysis Analysis, ShapeReference Reference, IReadOnlyDictionary<string, bool> Contacts)
+{
+    internal bool HasVerifiedChain { get; init; }
+}
 
 /// <summary>Opt-in bind-space analysis. The four finger shafts on each hand run from the first
 /// to third joints. No fingertip extrapolation, physics registration or playback mutation.</summary>
@@ -50,6 +53,9 @@ public static class PmxLimbShapes
         {
             var (location, reason, bones) = PmxLimbAdapter.Locate(skeleton, surface, key);
             var members = bones.ToHashSet();
+            // A control anchor alone is not a verified chain. Keep this evidence independent
+            // of the scale and skin checks that select automatic geometry.
+            bool verified = members.Count != 0;
             if (location.ControlStart >= 0) members.Add(location.ControlStart);
             var links = Enumerable.Range(0, model.RigidBodies.Count)
                 .Where(i => members.Contains(model.RigidBodies[i].BoneIndex)).ToArray();
@@ -58,7 +64,7 @@ public static class PmxLimbShapes
             var contacts = new Dictionary<string, bool>(StringComparer.Ordinal);
             var reference = edits.Remove(key, out var edit)
                 ? Apply(edit, contacts, analysis.Automatic) : analysis.Automatic;
-            result.Add(new(key, location, links, analysis, reference, contacts));
+            result.Add(new(key, location, links, analysis, reference, contacts) { HasVerifiedChain = verified });
         }
         if (edits.Count != 0) throw new ArgumentException("Unknown limb binding.", nameof(profile));
         return result;

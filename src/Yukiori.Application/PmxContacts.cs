@@ -59,11 +59,8 @@ public static class PmxContacts
 
     private static FaceContact Resolve(ContactFilter[] filters, LimbShape shape, Region face, bool? choice)
     {
-        // InsufficientWeight retains verified chain members even without a skin match.
-        // A manual capsule alone cannot establish a missing or unverified chain.
-        bool verified = shape.Location.Evidence != null || shape.Analysis.Rejection == ShapeRejection.InsufficientWeight;
         var (permission, pairs) = ContactFilter.Resolve(filters, shape.RelatedBodies, face.Bodies,
-            face.Complete && verified);
+            face.Complete && shape.HasVerifiedChain);
         bool enabled = shape.Reference.Source != ShapeSource.Skip && permission != ContactPermission.Unresolved
             && (choice ?? permission is ContactPermission.Mutual or ContactPermission.Auxiliary);
         return new(face.Face, permission, pairs, face.Soft, enabled ? face.Active : []);

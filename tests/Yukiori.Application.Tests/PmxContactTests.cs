@@ -197,6 +197,30 @@ public sealed class PmxContactTests
         Assert.Empty(missing.Panels["cloth"][0].Targets);
     }
 
+    [Theory]
+    [InlineData(true, ContactPermission.Mutual)]
+    [InlineData(false, ContactPermission.Unresolved)]
+    public void LimitedScaleDoesNotHideChainVerification(bool connected, ContactPermission expected)
+    {
+        var rig = new Fixture();
+        rig.Bones[2] = Bone("heel", rig.Bones[2].Position);
+        if (!connected) rig.Bones[Elbow] = Bone("右ひじ", rig.Bones[Elbow].Position);
+        rig.Patch(Veil);
+        var model = rig.Model(bodies: [Body(Arm, 0, 2), Body(Veil, 1, 1)]);
+        var cap = new ReferenceCapsule(Vector3.Zero, Vector3.UnitX, .2);
+        var profile = new LimbProfile(Hash, new Dictionary<LimbKey, LimbOverride>
+        {
+            [Upper] = new(cap, new Dictionary<string, bool> { ["cloth"] = true })
+        });
+        var rows = PmxContacts.Analyze(model, [new("cloth", [0], [0, 1, 2])], Hash, profile);
+        var arm = rows.Single(x => x.Shape.Key == Upper);
+        Assert.Equal(ShapeRejection.UnreliableScale, arm.Shape.Analysis.Rejection);
+        Assert.Equal([0], arm.Shape.RelatedBodies);
+        var face = arm.Panels["cloth"][0];
+        Assert.Equal(expected, face.Permission);
+        Assert.Equal(connected ? [0, 1, 2] : Array.Empty<int>(), face.Targets);
+    }
+
     [Fact]
     public void ARepeatedCornerCannotGenerateAContact()
     {

@@ -10,6 +10,7 @@ internal enum Side { Inside = 1, Outside = -1 }
 internal readonly record struct Segment(Point3 Start, Point3 End);
 internal readonly record struct Surface(Side Side, Face[] Faces, Segment? Axis = null);
 internal sealed record Footprint(Face Body, Point3[] Planes, Point3 Gaps);
+internal readonly record struct Witness(Hit First, Hit? Opposite, bool Crease);
 internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double Depth, Footprint Patch)
 {
     public bool IsVertex => Weights.Max >= 1 - ProjectedContacts.ClipSlack;
@@ -160,7 +161,7 @@ internal static class ProjectedContacts
         return best;
     }
 
-    public static IEnumerable<(Hit First, Hit? Opposite, bool Crease)> Envelope(IEnumerable<Hit> region)
+    public static IEnumerable<Witness> Envelope(IEnumerable<Hit> region)
     {
         foreach (var group in region.GroupBy(h => h.Face))
         {
@@ -182,8 +183,8 @@ internal static class ProjectedContacts
             {
                 var inside = Extreme(group.Key, w, inner, 1, out bool ridge);
                 var outside = Extreme(group.Key, w, outer, -1, out bool valley);
-                if (inside is Hit lower) yield return (lower, outside, ridge || valley);
-                else if (outside is Hit upper) yield return (upper, null, false);
+                if (inside is Hit lower) yield return new(lower, outside, ridge || valley);
+                else if (outside is Hit upper) yield return new(upper, null, false);
             }
         }
     }

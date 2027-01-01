@@ -499,6 +499,12 @@ public sealed class SurfaceContactTests
         Assert.InRange(sign * q[1].Z, .005 - 1e-7, .005);
         Assert.InRange(sign * q[2].Z, .01 - 1e-7, .01 + 1e-7);
         if (adjacent) Assert.InRange(sign * q[3].Z, .01 - 1e-7, .04 + 1e-7);
+        var initial = solver.Solve(p, X, Y, [first, second], new double[n]);
+        Assert.Equal(q, initial.Positions);
+        var prior = Enumerable.Repeat(sign * .001, n).ToArray();
+        var sameSide = solver.Solve(p, X, Y, [first, second], prior);
+        for (int i = 0; i < 3; i++)
+            Assert.InRange(Math.Abs(q[i].Z - sameSide.Positions[i].Z), 0, 1e-7);
         var held = solver.Solve(p, X, Y, [first, second], q.Select(point => point.Z).ToArray());
         for (int i = 0; i < 3; i++)
             Assert.InRange(Math.Abs(q[i].Z - held.Positions[i].Z), 0, 1e-7);
@@ -522,6 +528,29 @@ public sealed class SurfaceContactTests
         double Height(double x) => sign * ((.9 - x) * q[0].Z + x * q[1].Z + .1 * q[2].Z);
         Assert.True(Height(.1) > 0);
         Assert.True(Height(.7) < 0);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void CrossingBetweenSatisfiedCornersStillConstrainsTheLayer(int sign)
+    {
+        Point3[] p = [default, X, Y,
+            new(0, 0, -.01 * sign), new(1, 0, .03 * sign), new(0, 1, -.01 * sign),
+            default, X, Y];
+        Surface slope = sign > 0 ? Inside : Outside;
+        Surface level = sign > 0 ? new(Side.Outside, [new(6, 8, 7)]) : new(Side.Inside, [new(6, 7, 8)]);
+        double h = sign * .005;
+        double[] previous = [-h, h, -h];
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        var q = solver.Solve(p, X, Y, [slope, level], previous).Positions;
+        Assert.Equal(q, solver.Solve(p, X, Y, [level, slope], previous).Positions);
+        Assert.InRange(Math.Abs(q[1].Z - h), 0, 1e-7);
+        foreach (int i in new[] { 0, 2 })
+        {
+            Assert.InRange(sign * (.8 * q[i].Z + .2 * q[1].Z), -.002 - 1e-7, 1e-7);
+            Assert.InRange(Math.Abs(.75 * q[i].Z + .25 * q[1].Z), 0, 1e-7);
+        }
     }
 
     [Fact]

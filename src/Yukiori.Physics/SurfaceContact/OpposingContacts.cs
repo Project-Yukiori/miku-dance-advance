@@ -45,10 +45,12 @@ internal static class OpposingContacts
         // Vertex intervals can also conflict for disjoint footprints.
         // Reuse history only around an actual overlap, never merely because
         // an earlier frame supplied offsets.
+        var active = hits.Where(h => h.Depth + h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)) > 0).ToArray();
+        var envelope = ProjectedContacts.Envelope(active).ToArray();
         var held = new double[mesh.Count];
         if (previous != null)
         {
-            foreach (var (first, opposite, _) in ProjectedContacts.Envelope(hits))
+            foreach (var (first, opposite, _) in envelope)
             {
                 if (opposite is not Hit other || first.Depth + other.Depth <= ProjectedContacts.DepthTolerance) continue;
                 var face = mesh.Faces[first.Face];
@@ -74,18 +76,29 @@ internal static class OpposingContacts
             if (Math.Abs(goal) > ProjectedContacts.DepthTolerance)
                 offsets[i] = Math.Clamp(goal, -caps[i], caps[i]);
         }
+        // Both source polygons may fully cover the panel. Their original
+        // vertices alone cannot witness a missed interior crossing.
+        var missed = new HashSet<int>();
+        foreach (var (first, opposite, _) in envelope)
+        {
+            if (first.IsVertex || opposite is not Hit other ||
+                first.Depth + other.Depth > ProjectedContacts.DepthTolerance) continue;
+            if (Math.Max(Residual(mesh, first, offsets), Residual(mesh, other, offsets)) > ProjectedContacts.DepthTolerance)
+                missed.Add(first.Face);
+        }
         // Keep the one-ring history for a tangent neighbor of a pinched
         // vertex. An open interval at another vertex still needs correction.
         bool NeedsCorrection(Hit hit)
         {
+            if (missed.Contains(hit.Face)) return true;
             if (Residual(mesh, hit, offsets) <= ProjectedContacts.DepthTolerance) return false;
             if (!hit.IsVertex) return true;
             var face = mesh.Faces[hit.Face];
             int i = hit.Weights.X == hit.Weights.Max ? face.A : hit.Weights.Y == hit.Weights.Max ? face.B : face.C;
             return upper[i] - lower[i] > ProjectedContacts.DepthTolerance;
         }
-        if (hits.Any(NeedsCorrection))
-            Refine(mesh, hits, caps, offsets, previous, NeedsCorrection);
+        if (active.Any(NeedsCorrection))
+            Refine(mesh, active, envelope, caps, offsets, previous, NeedsCorrection);
         return offsets;
     }
 
@@ -187,12 +200,11 @@ internal static class OpposingContacts
     // witnesses outside a pinch, even on the very same source triangle.
     private sealed record Constraints(Hit[] Local, Hit[]? Fallback, Hit[] Requests, bool HoldsPeak);
 
-    private static Constraints LocalBounds(Panel mesh, Hit[] region, double[] caps, double[]? previous)
+    private static Constraints LocalBounds(Panel mesh, Witness[] samples, double[] caps, double[]? previous, bool limited)
     {
         var budget = new Dictionary<Face, double>();
         var overlap = new double[mesh.Count];
         bool holdsPeak = false;
-        var samples = ProjectedContacts.Envelope(region).ToArray();
         foreach (var (first, opposite, _) in samples)
         {
             if (opposite is not Hit other) continue;
@@ -235,10 +247,16 @@ internal static class OpposingContacts
                     hi - lo >= peak - ProjectedContacts.DepthTolerance)
                 {
                     double held = first.Weights.Dot(face.Sample(previous));
-                    if (held >= lo - ProjectedContacts.DepthTolerance && held <= hi + ProjectedContacts.DepthTolerance)
+                    // Zero carries no arrival side on first contact.
+                    if (Math.Abs(held) > ProjectedContacts.DepthTolerance &&
+                        held >= lo - ProjectedContacts.DepthTolerance && held <= hi + ProjectedContacts.DepthTolerance)
                     {
-                        lo = hi = Math.Clamp(held, lo, hi);
-                        holdsPeak = true;
+                        // If the input exceeds a cap, retain the arrival side
+                        // but allow movement farther in the same direction.
+                        double entry = Math.Clamp(held, lo, hi);
+                        if (!limited || entry > 0) lo = entry;
+                        if (!limited || entry < 0) hi = entry;
+                        holdsPeak |= !limited;
                     }
                 }
             }
@@ -311,8 +329,8 @@ internal static class OpposingContacts
         }
     }
 
-    private static void Refine(Panel mesh, List<Hit> hits, double[] caps, double[] offsets, double[]? previous,
-        Func<Hit, bool> needsCorrection)
+    private static void Refine(Panel mesh, Hit[] active, Witness[] envelope, double[] caps, double[] offsets,
+        double[]? previous, Func<Hit, bool> needsCorrection)
     {
         var parent = Enumerable.Range(0, mesh.Count).ToArray();
         int Root(int i)
@@ -321,7 +339,6 @@ internal static class OpposingContacts
             return i;
         }
 
-        var active = hits.Where(h => h.Depth + h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)) > 0).ToArray();
         foreach (var hit in active)
         {
             var face = mesh.Faces[hit.Face];
@@ -329,14 +346,17 @@ internal static class OpposingContacts
             parent[Root(face.C)] = Root(face.A);
         }
 
+        int Region(Hit h) => Root(mesh.Faces[h.Face].A);
+        var witnesses = envelope.ToLookup(w => Region(w.First));
         var trial = offsets.ToArray();
-        foreach (var group in ProjectedContacts.Ordered(mesh, active).GroupBy(h => Root(mesh.Faces[h.Face].A)))
+        foreach (var group in ProjectedContacts.Ordered(mesh, active).GroupBy(Region))
         {
             var region = group.ToArray();
             if (!region.Any(needsCorrection)) continue;
             if (!TryProject(mesh, region, caps, trial))
             {
-                var (bounds, fallback, requests, holdsPeak) = LocalBounds(mesh, region, caps, previous);
+                bool limited = region.Any(h => h.Depth > h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)));
+                var (bounds, fallback, requests, holdsPeak) = LocalBounds(mesh, witnesses[group.Key].ToArray(), caps, previous, limited);
                 bool Retry(Hit[] constraints)
                 {
                     offsets.CopyTo(trial, 0);
@@ -348,12 +368,8 @@ internal static class OpposingContacts
                         Recover(mesh, requests, fallback, caps, trial);
                     else
                     {
-                        // Preserve an established pinch unless the input
-                        // itself asks for more movement than the caps allow.
-                        // Saturation during a failed iteration is not evidence
-                        // of this: it can also result from conflicting slopes.
-                        if (holdsPeak && !region.Any(h =>
-                            h.Depth > h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)))) continue;
+                        // Do not erode an established pinch on repeated solves.
+                        if (holdsPeak) continue;
                         offsets.CopyTo(trial, 0);
                         Recover(mesh, bounds, [], caps, trial);
                     }

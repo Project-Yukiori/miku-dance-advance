@@ -18,9 +18,11 @@ internal sealed class SurfaceContactSolver
     private readonly Panel panel;
     private readonly double[] limits;
 
-    public SurfaceContactSolver(Face[] faces, double[] limits)
+    public SurfaceContactSolver(Face[] faces, double[] limits) : this(new Panel(faces), limits) { }
+
+    internal SurfaceContactSolver(Panel panel, double[] limits)
     {
-        panel = new Panel(faces);
+        this.panel = panel;
         if (limits.Length != panel.Count || limits.Any(c => !double.IsFinite(c) || c < 0))
             throw new ArgumentException("Expected one nonnegative finite limit per panel vertex.", nameof(limits));
         this.limits = limits.ToArray();

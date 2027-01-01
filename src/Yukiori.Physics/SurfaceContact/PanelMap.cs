@@ -46,12 +46,19 @@ public sealed class PanelMap
         incident = links.Select((list, j) => groups[j].Any(excluded.Contains) ? [] : list.ToArray()).ToArray();
     }
 
-    private static Point3 Point(Vector3 v) => new(v.X, v.Y, v.Z);
+    internal Dictionary<int, int> StagedSlots() =>
+        sources.Select((id, slot) => (id, slot)).ToDictionary(t => t.id, t => t.slot);
+
+    internal static Point3 Point(Vector3 v) => new(v.X, v.Y, v.Z);
 
     /// <summary>Apply continuous, unweighted node offsets once to the current skinned pose.
     /// Never feed the preceding output back as input. Returns false without modifying either
     /// stream on invalid geometry, a flip or newly dark samples, including adjacent faces.</summary>
-    public bool TryApply(Span<Vector3> positions, Span<Vector3> normals, ReadOnlySpan<Vector3> offsets)
+    public bool TryApply(Span<Vector3> positions, Span<Vector3> normals, ReadOnlySpan<Vector3> offsets) =>
+        TryApply(positions, normals, offsets, null);
+
+    internal bool TryApply(Span<Vector3> positions, Span<Vector3> normals, ReadOnlySpan<Vector3> offsets,
+        Func<ReadOnlySpan<Vector3>, ReadOnlySpan<Vector3>, bool>? acceptStaged)
     {
         int count = NodeToSource.Count;
         if (positions.Length != SourceToNode.Count || normals.Length != positions.Length ||
@@ -82,6 +89,7 @@ public sealed class PanelMap
         }
         if (!changed) return true;
 
+        if (acceptStaged != null && !acceptStaged(positions, next)) return false;
         var result = new Vector3[sources.Length];
         for (int k = first[^1]; k < sources.Length; k++)
         {

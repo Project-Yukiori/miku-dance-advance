@@ -17,7 +17,8 @@ internal readonly record struct Face(int A, int B, int C)
 internal sealed class Panel
 {
     public const double Crease = 15, Retain = .75;
-    private const double MinLengthRatio = .85, MaxLengthRatio = 1.15, Turn = 10;
+    private const double Turn = 10;
+    internal static bool AllowsLength(double ratio) => ratio is >= .85 and <= 1.15;
 
     public readonly Face[] Faces;
     public readonly (int I, int J)[] Edges;
@@ -87,7 +88,7 @@ internal sealed class Panel
             {
                 var (i, j) = mesh.Edges[k];
                 double ratio = (q[i] - q[j]).Length() / lengths[k];
-                if (ratio < MinLengthRatio || ratio > MaxLengthRatio) return false;
+                if (!AllowsLength(ratio)) return false;
             }
             for (int k = 0; k < normals.Length; k++)
                 if (normals[k].Dot(mesh.Faces[k].Normal(q)) <= 0) return false;

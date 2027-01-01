@@ -29,6 +29,32 @@ public static class PmxPanelMap
         IReadOnlyCollection<int>? openVertices = null, IReadOnlyDictionary<int, int>? backFaces = null,
         double transitionWidth = 1)
     {
+        var (topology, fixedSoft, compatible) = Prepare(model, panel, continuous, openVertices);
+        if (backFaces != null) topology.AttachBack(backFaces, (i, j) => compatible(i, j, true));
+        return topology.Build(panel.ActiveVertices, fixedSoft, transitionWidth);
+    }
+
+    /// <summary>Opt in only for two confirmed sides of one garment. Supply corresponding
+    /// face IDs in matching list order, and independently authorized movable vertices on
+    /// each side. Mark openings on the outer panel. Stature is in bind-pose model units.
+    /// Returns null for uncertain correspondence. Never infer ownership from proximity,
+    /// material names or shared bones. Use Bind separately for independent layers.</summary>
+    public static LinedPanel? BindLining(PmxModel model, ContactPanel panel, ContactPanel confirmedLining,
+        double stature, bool continuous = false, IReadOnlyCollection<int>? openVertices = null,
+        double transitionWidth = 1)
+    {
+        ArgumentNullException.ThrowIfNull(confirmedLining);
+        if (!double.IsFinite(stature) || stature <= 0) throw new ArgumentOutOfRangeException(nameof(stature));
+        const double maxGapFraction = .015;
+        var (topology, fixedSoft, compatible) = Prepare(model, panel, continuous, openVertices);
+        return topology.BindLining(panel.Faces, panel.ActiveVertices, confirmedLining.Faces,
+            confirmedLining.ActiveVertices, fixedSoft, transitionWidth, SeamDistance,
+            maxGapFraction * stature, (i, j) => compatible(i, j, false));
+    }
+
+    private static (PanelTopology Topology, HashSet<int> FixedSoft, Func<int, int, bool, bool> Compatible)
+        Prepare(PmxModel model, ContactPanel panel, bool continuous, IReadOnlyCollection<int>? openVertices)
+    {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(panel);
         var points = model.Vertices.Select(v => PmxLimbSkeleton.Point(v.Position)).ToArray();
@@ -66,7 +92,6 @@ public static class PmxPanelMap
             .SelectMany(surface => surface.Vertices).ToHashSet();
         var topology = new PanelTopology(points, faces, panel.Faces, openVertices ?? []);
         if (continuous) topology.Stitch(SeamDistance, (i, j) => Compatible(i, j, back: false));
-        if (backFaces != null) topology.AttachBack(backFaces, (i, j) => Compatible(i, j, back: true));
-        return topology.Build(panel.ActiveVertices, fixedSoft, transitionWidth);
+        return (topology, fixedSoft, Compatible);
     }
 }

@@ -172,6 +172,45 @@ internal sealed class PanelTopology
         }
     }
 
+    public LinedPanel? BindLining(IReadOnlyList<int> outer, IEnumerable<int> movable,
+        IReadOnlyList<int> lining, IEnumerable<int> liningMovable, HashSet<int> excluded,
+        double width, double seam, double maximumGap, Func<int, int, bool> compatible)
+    {
+        if (outer.Count == 0 || outer.Count != lining.Count) return null;
+        var pairs = new LiningPair[outer.Count];
+        var owners = new Dictionary<int, int>();
+        var followers = new Dictionary<int, int>();
+        var active = liningMovable.ToHashSet();
+        for (int k = 0; k < pairs.Length; k++)
+        {
+            int index = lining[k];
+            if ((uint)index >= faces.Length || !selected.Add(index)) return null;
+            var match = LiningPair.Match(faces[outer[k]], faces[index], rest, seam, maximumGap);
+            if (match is not { } pair) return null;
+            pairs[k] = pair;
+            foreach (var (i, j) in pair.Outer.Ids.Zip(pair.Inner.Ids))
+            {
+                // An inner vertex cannot connect distinct outer nodes, especially slit banks.
+                if (front.Contains(j) || !compatible(i, j) || excluded.Contains(i) || excluded.Contains(j) ||
+                    (!owners.TryAdd(j, i) && Root(owners[j]) != Root(i))) return null;
+                // Multiple index splits on the lining must still describe one physical layer.
+                if (!followers.TryAdd(Root(i), j))
+                {
+                    int other = followers[Root(i)];
+                    if ((rest[j] - rest[other]).Length() > seam || !compatible(j, other)) return null;
+                }
+            }
+        }
+        if (!active.IsSubsetOf(owners.Keys)) return null;
+        var allowed = movable.ToHashSet();
+        foreach (var (j, i) in owners)
+        {
+            if (!active.Contains(j)) allowed.Remove(i);
+            Join(i, j);
+        }
+        return LinedPanel.Create(Build(allowed, excluded, width), pairs, rest);
+    }
+
     public PanelMap Build(IEnumerable<int> activeVertices, HashSet<int> excluded, double width)
     {
         if (!double.IsFinite(width) || width <= 0) throw new ArgumentOutOfRangeException(nameof(width));

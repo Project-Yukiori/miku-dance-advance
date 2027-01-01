@@ -99,7 +99,9 @@ internal sealed class PanelTopology
             if (Match(edge) is not Edge other || edge.Face >= other.Face || Match(other) != edge) continue;
             var (a, b, f) = edge;
             var (d, c, g) = other;
-            if (Near(a, b) || Near(c, d) || Area(faces[f]).Dot(Area(faces[g])) <= 0 ||
+            var left = Area(faces[f]);
+            var right = Area(faces[g]);
+            if (Near(a, b) || Near(c, d) || left == default || right == default || left.Dot(right) < 0 ||
                 (!split(a, c) && !split(b, d)) || !compatible(a, c) || !compatible(b, d)) continue;
             Propose(a, c);
             Propose(b, d);
@@ -122,7 +124,7 @@ internal sealed class PanelTopology
             for (int k = 0; k < 3; k++)
             {
                 int i = a[k], j = b[(start + 3 - k) % 3];
-                if (front.Contains(j) || open.Contains(i) || rest[i] != rest[j] || !compatible(i, j))
+                if (front.Contains(j) || rest[i] != rest[j] || !compatible(i, j))
                     throw new ArgumentException("Incompatible reverse copy.", nameof(pairs));
                 Join(i, j);
             }
@@ -136,6 +138,9 @@ internal sealed class PanelTopology
         if (!active.IsSubsetOf(front)) throw new ArgumentException("Active vertex outside panel.", nameof(activeVertices));
         var groups = selected.SelectMany(i => faces[i].Ids).Distinct().Order().GroupBy(Root)
             .Select(g => g.OrderByDescending(front.Contains).ToArray()).OrderBy(g => g[0]).ToArray();
+        // A slit bank may own a back copy. That copy must never bridge the two banks.
+        if (groups.Any(g => g.Any(open.Contains) && g.Count(front.Contains) > 1))
+            throw new ArgumentException("Reverse copies connect across an opening.");
         int[] inverse = new int[rest.Length];
         Array.Fill(inverse, -1);
         for (int j = 0; j < groups.Length; ++j)

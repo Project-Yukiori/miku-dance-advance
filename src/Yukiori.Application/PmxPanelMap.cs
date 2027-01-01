@@ -38,7 +38,7 @@ public static class PmxPanelMap
             if (a.WeightType != b.WeightType || !Enum.IsDefined(a.WeightType) ||
                 a.SdefC != b.SdefC || a.SdefR0 != b.SdefR0 || a.SdefR1 != b.SdefR1 ||
                 !morphs[i].SequenceEqual(morphs[j])) return false;
-            // A confirmed reverse copy may differ by PMX weight rounding. A UV candidate may not.
+            // A confirmed reverse copy may differ by PMX weight rounding. A seam candidate may not.
             var x = PmxCharacterRigAdapter.CreateBinding(a, model.Bones.Count, allowFallback: false);
             var y = PmxCharacterRigAdapter.CreateBinding(b, model.Bones.Count, allowFallback: false);
             bool weighted = false;
@@ -60,8 +60,11 @@ public static class PmxPanelMap
             .SelectMany(surface => surface.Vertices).ToHashSet();
         var topology = new PanelTopology(points, faces, panel.Faces, openVertices ?? []);
         if (continuous)
-            topology.Stitch(SeamDistance, (i, j) => model.Vertices[i].Uv != model.Vertices[j].Uv,
-                (i, j) => Compatible(i, j, back: false));
+        {
+            bool Split(int i, int j) => model.Vertices[i].Uv != model.Vertices[j].Uv ||
+                model.Vertices[i].Normal != model.Vertices[j].Normal;
+            topology.Stitch(SeamDistance, Split, (i, j) => Compatible(i, j, back: false));
+        }
         if (backFaces != null) topology.AttachBack(backFaces, (i, j) => Compatible(i, j, back: true));
         return topology.Build(panel.ActiveVertices, fixedSoft, transitionWidth);
     }

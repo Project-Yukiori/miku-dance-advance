@@ -19,7 +19,7 @@ public sealed class PmxPanelMapTests
     private static readonly ContactPanel Single = new("panel", [0], [0, 1, 2]);
 
     private static PmxModel Mesh(Vector3[] points, PmxTriangle[] faces, PmxMorph[]? morphs = null,
-        IReadOnlyList<PmxSoftBody>? softBodies = null)
+        IReadOnlyList<PmxSoftBody>? softBodies = null, bool sameUv = false, Vector3[]? normals = null)
     {
         var fixture = new PmxLimbAdapterTests.Fixture();
         var model = fixture.Model();
@@ -37,7 +37,7 @@ public sealed class PmxPanelMapTests
             Materials = faces.Select((_, i) => fixture.Model($"part{i}", indexCount: 3).Materials[0]).ToArray(),
             Vertices = points.Select((p, i) => new PmxVertex
             {
-                Position = p, Normal = Z, Uv = new(i, i % 2), AdditionalUvs = [new(i, 1, 0, -0f)],
+                Position = p, Normal = normals?[i] ?? Z, Uv = sameUv ? default : new(i, i % 2), AdditionalUvs = [new(i, 1, 0, -0f)],
                 WeightType = PmxVertexWeightType.Bdef1, BoneIndices = new[] { 0, -1, -1, -1 },
                 BoneWeights = new[] { 1f, 0f, 0f, 0f }, EdgeScale = 1
             }).ToArray()
@@ -66,6 +66,51 @@ public sealed class PmxPanelMapTests
         Assert.True(map.TryApply(p, Enumerable.Repeat(Z, 6).ToArray(), delta));
         Assert.Equal([default, X + Z / 8, Y, slit ? X : X + Z / 8, default, -Y], p);
         Assert.Equal(original, JsonSerializer.Serialize(model, options));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SameUvHardEdgeKeepsDistinctNormalsButSharesDisplacement(bool rightAngle)
+    {
+        Vector3[] points = [default, X, Y, X, default, rightAngle ? Z : -Y];
+        var side = rightAngle ? Y : Vector3.Normalize(Z + Y);
+        Vector3[] normals = [Z, Z, Z, side, side, side];
+        var model = Mesh(points, [new(0, 1, 2), new(3, 4, 5)], sameUv: true, normals: normals);
+        var map = PmxPanelMap.Bind(model, Pair, true);
+        Assert.Equal(4, map.Weights.Count);
+        var p = Positions(model);
+        var n = model.Vertices.Select(v => v.Normal).ToArray();
+        var offsets = new Vector3[map.Weights.Count];
+        offsets[map.SourceToNode[1]] = Z / 8;
+        Assert.True(map.TryApply(p, n, offsets));
+        Assert.Equal(X + Z / 8, p[1]);
+        Assert.Equal(p[1], p[3]);
+        Assert.True(Math.Abs(Vector3.Dot(n[1], n[3]) - Vector3.Dot(Z, side)) < 1e-6f);
+    }
+
+    [Fact]
+    public void DoubleSidedSlitKeepsEachBankWithItsOwnReverseCopy()
+    {
+        var model = Mesh([default, X, Y, X, default, -Y, default, X, Y, X, -Y],
+            [new(0, 1, 2), new(3, 4, 5), new(6, 8, 7), new(9, 10, 6)]);
+        var backs = new Dictionary<int, int> { [0] = 2, [1] = 3 };
+        var map = PmxPanelMap.Bind(model, Pair, true, [1], backs);
+        Assert.Equal([0, 4, 6], map.NodeToSource[0]);
+        var p = Positions(model);
+        var n = Enumerable.Range(0, p.Length).Select(i => i < 6 ? Z : -Z).ToArray();
+        var delta = new Vector3[map.Weights.Count];
+        delta[map.SourceToNode[1]] = Z / 8;
+        Assert.True(map.TryApply(p, n, delta));
+        Assert.Equal(X + Z / 8, p[1]);
+        Assert.Equal(p[1], p[7]);
+        Assert.Equal(X, p[3]);
+        Assert.Equal(p[3], p[9]);
+        Assert.Equal(-n[1], n[7]);
+
+        // A shared reverse vertex across the actual opening would silently sew it shut.
+        ((PmxTriangle[])model.Faces)[3] = new(7, 10, 6);
+        Assert.Throws<ArgumentException>(() => PmxPanelMap.Bind(model, Pair, true, [1], backs));
     }
 
     [Fact]

@@ -89,6 +89,7 @@ public sealed class YukioriThreeEBoundaryTests
         "PmxCharacterLoader.cs",
         "PmxCharacterPhysicsAdapter.cs",
         "PmxCharacterRigAdapter.cs",
+        "PmxContacts.cs",
         "PmxCoupledSoftBodyPlayback.cs",
         "PmxExtendedMorphAdapter.cs",
         "PmxImpulseMorphAdapter.cs",

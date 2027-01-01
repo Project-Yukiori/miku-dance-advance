@@ -125,7 +125,8 @@ public static class PhysicsMath
     public static Matrix4x4 PmxBodyTransform(Vector3 position, Vector3 radians) => Matrix4x4.CreateRotationZ(radians.Z)
         * Matrix4x4.CreateRotationX(radians.X) * Matrix4x4.CreateRotationY(radians.Y) * Matrix4x4.CreateTranslation(position);
     public static bool ShouldCollide(PhysicsBodyDefinition a, PhysicsBodyDefinition b) =>
-        (a.CollisionMask & (1 << b.CollisionGroup)) != 0 && (b.CollisionMask & (1 << a.CollisionGroup)) != 0;
+        Allows(a.CollisionMask, b.CollisionGroup) && Allows(b.CollisionMask, a.CollisionGroup);
+    internal static bool Allows(ushort mask, int group) => (mask & (1 << group)) != 0;
     internal static bool Finite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
     public static void ValidateRigid(Matrix4x4 value, string name)
     {

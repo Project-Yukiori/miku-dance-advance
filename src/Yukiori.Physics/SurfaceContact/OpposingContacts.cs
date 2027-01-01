@@ -89,7 +89,22 @@ internal static class OpposingContacts
             if (hit.Sign < 0 && gap > upper) (upper, outside) = (gap, hit);
         }
         if (lower + upper > ProjectedContacts.DepthTolerance)
+        {
             Project(mesh, inside, lower + upper, caps, trial, outside);
+            if (inside.Face != outside.Face) return;
+            // Eliminate one shared vertex at a time. A saturated corner can
+            // otherwise leave two almost parallel constraints on the free edge.
+            void Eliminate(double a, double b)
+            {
+                if (Math.Min(a, b) <= ProjectedContacts.ClipSlack) return;
+                double gap = b * Residual(mesh, inside, trial) + a * Residual(mesh, outside, trial);
+                if (gap > (a + b) * ProjectedContacts.DepthTolerance)
+                    Project(mesh, inside with { Weights = b * inside.Weights - a * outside.Weights }, gap, caps, trial);
+            }
+            Eliminate(inside.Weights.X, outside.Weights.X);
+            Eliminate(inside.Weights.Y, outside.Weights.Y);
+            Eliminate(inside.Weights.Z, outside.Weights.Z);
+        }
     }
 
     private static bool Project(Panel mesh, Hit hit, double gap, double[] caps, double[] trial, Hit? other = null)
@@ -154,7 +169,7 @@ internal static class OpposingContacts
 
     // Rebuild each interval at its own position. Retain single-sided
     // witnesses outside a pinch, even on the very same source triangle.
-    private static (Hit[] Local, Hit[]? Fallback) LocalBounds(Panel mesh, Hit[] region, double[] caps, double[]? previous)
+    private static (Hit[] Local, Hit[]? Fallback, Hit[] Requests) LocalBounds(Panel mesh, Hit[] region, double[] caps, double[]? previous)
     {
         var budget = new Dictionary<Face, double>();
         var overlap = new double[mesh.Count];
@@ -170,13 +185,13 @@ internal static class OpposingContacts
         }
 
         List<Hit> bounds = [], relaxed = [];
-        bool hasFallback = false;
+        List<Hit> requests = [];
         void Include(Hit hit, double allowance = 0)
         {
             double reach = hit.Weights.Dot(mesh.Faces[hit.Face].Sample(caps));
             bounds.Add(hit with { Depth = Math.Min(hit.Depth, reach) });
             relaxed.Add(hit with { Depth = Math.Min(hit.Depth - allowance, reach) });
-            hasFallback |= allowance > 0;
+            if (allowance > 0) requests.Add(bounds[^1]);
         }
         foreach (var (first, opposite, crease) in samples)
         {
@@ -208,8 +223,70 @@ internal static class OpposingContacts
             Include(first with { Depth = lo });
             Include(other with { Depth = -hi });
         }
+        // Start with the witnesses that can move most independently
+        // of the pinched area under the actual per-vertex caps.
+        double Freedom(Hit hit)
+        {
+            var limits = mesh.Faces[hit.Face].Sample(caps);
+            double freedom = double.PositiveInfinity;
+            foreach (var (first, opposite, _) in samples)
+                if (first.Face == hit.Face && opposite is Hit other && first.Depth + other.Depth > 0)
+                    freedom = Math.Min(freedom, Range(hit.Weights - first.Weights, limits));
+            return freedom;
+        }
         return (ProjectedContacts.Ordered(mesh, bounds).ToArray(),
-            hasFallback ? ProjectedContacts.Ordered(mesh, relaxed).ToArray() : null);
+            requests.Count > 0 ? ProjectedContacts.Ordered(mesh, relaxed).ToArray() : null,
+            ProjectedContacts.Ordered(mesh, requests).OrderByDescending(Freedom).ToArray());
+    }
+
+    private static double Range(Point3 d, Point3 limits) =>
+        Math.Abs(d.X) * limits.X + Math.Abs(d.Y) * limits.Y + Math.Abs(d.Z) * limits.Z;
+
+    private static bool Incompatible(Hit hit, Hit other, Point3 limits)
+    {
+        return other.Sign != hit.Sign && other.Face == hit.Face &&
+            hit.Depth + other.Depth > Range(hit.Weights - other.Weights, limits) + ProjectedContacts.DepthTolerance;
+    }
+
+    // A single tight cap can make the full set infeasible. Recover each
+    // remaining pressure independently, without giving back accepted depth.
+    private static void Recover(Panel mesh, Hit[] requests, Hit[] fallback, double[] caps, double[] trial)
+    {
+        var candidate = trial.ToArray();
+        var constraints = new Hit[fallback.Length + requests.Length];
+        fallback.CopyTo(constraints, 0);
+        for (int i = 0; i < requests.Length; i++)
+        {
+            var hit = requests[i];
+            double achieved = hit.Depth - Math.Max(0, Residual(mesh, hit, trial));
+            constraints[fallback.Length + i] = hit with { Depth = achieved };
+        }
+        for (int i = 0; i < requests.Length; i++)
+        {
+            var hit = requests[i];
+            if (Residual(mesh, hit, trial) <= ProjectedContacts.DepthTolerance) continue;
+            var limits = mesh.Faces[hit.Face].Sample(caps);
+            // Almost coincident opposing edges can require a slope outside
+            // the caps. Do not choose a winner based on traversal order.
+            if (requests.Any(other => Incompatible(hit, other, limits))) continue;
+            int index = fallback.Length + i;
+            double lo = constraints[index].Depth, hi = hit.Depth;
+            double goal = hi;
+            while (hi - lo > ProjectedContacts.DepthTolerance)
+            {
+                trial.CopyTo(candidate, 0);
+                constraints[index] = hit with { Depth = goal };
+                if (TryProject(mesh, constraints, caps, candidate))
+                {
+                    candidate.CopyTo(trial, 0);
+                    lo = goal;
+                }
+                else hi = goal;
+                goal = lo / 2 + hi / 2;
+                if (goal <= lo || goal >= hi) break;
+            }
+            constraints[index] = hit with { Depth = lo };
+        }
     }
 
     private static void Refine(Panel mesh, List<Hit> hits, double[] caps, double[] offsets, double[]? previous,
@@ -237,13 +314,17 @@ internal static class OpposingContacts
             if (!region.Any(needsCorrection)) continue;
             if (!TryProject(mesh, region, caps, trial))
             {
-                var (bounds, fallback) = LocalBounds(mesh, region, caps, previous);
+                var (bounds, fallback, requests) = LocalBounds(mesh, region, caps, previous);
                 bool Retry(Hit[] constraints)
                 {
                     offsets.CopyTo(trial, 0);
                     return TryProject(mesh, constraints, caps, trial);
                 }
-                if (!Retry(bounds) && (fallback == null || !Retry(fallback))) continue;
+                if (!Retry(bounds))
+                {
+                    if (fallback == null || !Retry(fallback)) continue;
+                    Recover(mesh, requests, fallback, caps, trial);
+                }
             }
             foreach (var hit in region)
             {

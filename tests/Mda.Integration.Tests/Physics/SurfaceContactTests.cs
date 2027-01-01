@@ -442,6 +442,37 @@ public sealed class SurfaceContactTests
         Assert.Equal(q, solver.Solve(p, X, Y, [small, large]).Positions);
     }
 
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(-1, 0)]
+    [InlineData(1, 1)]
+    [InlineData(-1, 1)]
+    public void TightLimitAtOneCornerDoesNotDiscardDistantPressure(int sign, int limited)
+    {
+        double z = sign * .01;
+        Point3[] p = [default, X, Y,
+            new(.05, .05, z), new(.85, .05, z), new(.05, .85, z),
+            new(.15, .15, -z), new(.16, .15, -z), new(.15, .16, -z)];
+        Surface large = sign > 0 ? Inside : Outside;
+        Surface small = sign > 0 ? new(Side.Outside, [new(6, 8, 7)]) : new(Side.Inside, [new(6, 7, 8)]);
+        double[] caps = [.1, .1, .1];
+        caps[limited] = .005;
+        var solver = new SurfaceContactSolver(Triangle, caps);
+        var q = solver.Solve(p, X, Y, [large, small]).Positions;
+        Assert.Equal(q, solver.Solve(p, X, Y, [small, large]).Positions);
+        double Height(double u, double v) => sign * ((1 - u - v) * q[0].Z + u * q[1].Z + v * q[2].Z);
+        for (int i = 0; i < 3; i++) Assert.InRange(Math.Abs(q[i].Z), 0, caps[i]);
+        foreach (var corner in p[6..])
+            Assert.InRange(Height(corner.X, corner.Y), -.01 - 1e-7, .01 + 1e-7);
+        Assert.True(Height(.70, .15) >= .01 - 1e-7, $"Heights {q[0].Z}, {q[1].Z}, {q[2].Z}");
+        Assert.True(Height(.05, .85) >= .01 - 1e-7);
+        // With B limited, (0, .005, .045) clears the interior witness but
+        // gives .0065 at this corner. Even the maximum is below .01:
+        // .69 A + .15 B + .16 C <= .01, B <= .005, C <= .1.
+        double reachable = limited == 0 ? .01 : .0065;
+        Assert.True(Height(.85, .05) >= reachable - 1e-7);
+    }
+
     [Fact]
     public void TiltedPinchUsesTheHeightAtEachCorner()
     {

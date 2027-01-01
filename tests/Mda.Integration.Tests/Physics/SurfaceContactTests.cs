@@ -501,10 +501,13 @@ public sealed class SurfaceContactTests
         if (adjacent) Assert.InRange(sign * q[3].Z, .01 - 1e-7, .04 + 1e-7);
         var initial = solver.Solve(p, X, Y, [first, second], new double[n]);
         Assert.Equal(q, initial.Positions);
-        var prior = Enumerable.Repeat(sign * .001, n).ToArray();
-        var sameSide = solver.Solve(p, X, Y, [first, second], prior);
-        for (int i = 0; i < 3; i++)
-            Assert.InRange(Math.Abs(q[i].Z - sameSide.Positions[i].Z), 0, 1e-7);
+        foreach (double entry in new[] { .001, 1.1e-7, 8e-7 })
+        {
+            var prior = Enumerable.Repeat(sign * entry, n).ToArray();
+            var sameSide = solver.Solve(p, X, Y, [first, second], prior);
+            for (int i = 0; i < 3; i++)
+                Assert.InRange(Math.Abs(q[i].Z - sameSide.Positions[i].Z), 0, 1e-7);
+        }
         var held = solver.Solve(p, X, Y, [first, second], q.Select(point => point.Z).ToArray());
         for (int i = 0; i < 3; i++)
             Assert.InRange(Math.Abs(q[i].Z - held.Positions[i].Z), 0, 1e-7);
@@ -551,6 +554,31 @@ public sealed class SurfaceContactTests
             Assert.InRange(sign * (.8 * q[i].Z + .2 * q[1].Z), -.002 - 1e-7, 1e-7);
             Assert.InRange(Math.Abs(.75 * q[i].Z + .25 * q[1].Z), 0, 1e-7);
         }
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(-1, 0)]
+    [InlineData(1, .003)]
+    [InlineData(-1, .003)]
+    public void IntersectingSeamsBoundAFeasibleInteriorIsland(int sign, double level)
+    {
+        Point3[] p = [default, X, Y, .. Enumerable.Range(0, 4).SelectMany(i =>
+            new[] { default(Point3), X, Y }.Select((v, j) =>
+                v + new Point3(0, 0, sign * (level + (i == 3 ? 0 : i == j ? .035 : -.025)))))];
+        Surface Patch(int i, int side) => side > 0 ? new(Side.Inside, [new(i, i + 1, i + 2)]) :
+            new(Side.Outside, [new(i, i + 2, i + 1)]);
+        Surface[] surfaces = [Patch(3, sign), Patch(6, sign), Patch(9, sign), Patch(12, -sign)];
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        double[] previous = Enumerable.Repeat(sign * (level + .005), 3).ToArray();
+        var q = solver.Solve(p, X, Y, surfaces, previous).Positions;
+        Assert.Equal(q, solver.Solve(p, X, Y, surfaces.Reverse().ToArray(), previous).Positions);
+        // The three equal-height corners have barycentrics (5, 5, 2) / 12
+        // and permutations thereof. The entire interior must remain clear.
+        double sum = q.Sum(v => v.Z);
+        Assert.InRange(sign * sum / 3, level - .005 - 1e-7, level + 1e-7);
+        foreach (var v in q)
+            Assert.InRange(Math.Abs(sign * (5 * sum - 3 * v.Z) / 12 - level), 0, 1e-7);
     }
 
     [Fact]

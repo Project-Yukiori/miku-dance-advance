@@ -130,9 +130,14 @@ internal static class ProjectedContacts
         double determinant = l.X * r.Y - l.Y * r.X;
         if (determinant == 0) return false;
         double u = (l.Y * r.Z - l.Z * r.Y) / determinant, v = (r.X * l.Z - l.X * r.Z) / determinant;
-        foreach (var line in lines)
-            if (line.X * u + line.Y * v + line.Z < -ClipSlack) return false;
         weights = new(1 - u - v, u, v);
+        return Covers(lines, weights);
+    }
+
+    private static bool Covers(ReadOnlySpan<Point3> lines, Point3 w)
+    {
+        foreach (var line in lines)
+            if (line.X * w.Y + line.Y * w.Z + line.Z < -ClipSlack) return false;
         return true;
     }
 
@@ -144,7 +149,7 @@ internal static class ProjectedContacts
         crease = false;
         foreach (var patch in patches)
         {
-            if (patch.Planes.Any(l => l.X * w.Y + l.Y * w.Z + l.Z < -ClipSlack)) continue;
+            if (!Covers(patch.Planes, w)) continue;
             double depth = patch.Gaps.Dot(w);
             if (best is Hit current)
             {
@@ -169,13 +174,28 @@ internal static class ProjectedContacts
                 .OrderBy(p => p.Sign).ThenBy(p => p.Patch.Body.A)
                 .ThenBy(p => p.Patch.Body.B).ThenBy(p => p.Patch.Body.C).ToArray();
             var points = group.Select(h => h.Weights).ToHashSet();
+            List<(Point3 Line, Point3[] Domain)> seams = [];
             for (int i = 0; i < patches.Length; i++)
                 for (int j = i + 1; j < patches.Length; j++)
                 {
                     var a = patches[i];
                     var b = patches[j];
-                    points.UnionWith(CommonVertices(a.Patch, b.Patch, a.Sign == b.Sign));
+                    points.UnionWith(CommonVertices(a.Patch, b.Patch, a.Sign == b.Sign, seams));
                 }
+
+            // A feasible cell can be enclosed entirely by height crossings.
+            // Intersect each clipped seam with every other seam and footprint.
+            for (int i = 0; i < seams.Count; i++)
+            {
+                var (line, domain) = seams[i];
+                for (int j = 0; j < i; j++)
+                    if (TryVertex(domain, line, seams[j].Line, out var w) && Covers(seams[j].Domain, w))
+                        points.Add(w);
+                foreach (var (_, patch) in patches)
+                    foreach (var edge in patch.Planes)
+                        if (TryVertex(domain, line, edge, out var w) && Covers(patch.Planes, w))
+                            points.Add(w);
+            }
 
             var inner = patches.Where(p => p.Sign > 0).Select(p => p.Patch).ToArray();
             var outer = patches.Where(p => p.Sign < 0).Select(p => p.Patch).ToArray();
@@ -191,7 +211,8 @@ internal static class ProjectedContacts
 
     // Both clipped polygons use the same panel barycentrics. Their intersection
     // can consist entirely of edge crossings, with no matching input corners.
-    private static List<Point3> CommonVertices(Footprint first, Footprint second, bool sameSide)
+    private static List<Point3> CommonVertices(Footprint first, Footprint second, bool sameSide,
+        List<(Point3 Line, Point3[] Domain)> seams)
     {
         Span<Point3> lines = stackalloc Point3[2 * MaxPlanes - PanelPlanes];
         first.Planes.CopyTo(lines);
@@ -208,9 +229,7 @@ internal static class ProjectedContacts
         if (vertices.Any(w => gap.Dot(w) > DepthTolerance) && vertices.Any(w => gap.Dot(w) < -DepthTolerance))
         {
             var seam = Affine(gap.X, gap.Y, gap.Z);
-            foreach (var line in lines)
-                if (TryVertex(lines, line, seam, out var w))
-                    vertices.Add(w);
+            seams.Add((seam, lines.ToArray()));
         }
         return vertices;
     }

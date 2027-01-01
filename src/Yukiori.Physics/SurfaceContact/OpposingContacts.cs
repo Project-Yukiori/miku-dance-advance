@@ -9,6 +9,9 @@ namespace Yukiori.Physics.SurfaceContact;
 internal static class OpposingContacts
 {
     private const int MaxProjectionPasses = 64;
+    // Leave room for the search, the accepted projection and subsequent
+    // projections to accumulate roundoff within the contact tolerance.
+    private const double ProjectionTolerance = ProjectedContacts.DepthTolerance / 4;
 
     // Conservative vertex intervals give a stable starting pose and a local
     // history fallback. They can conflict even when the actual contacts do not.
@@ -117,7 +120,7 @@ internal static class OpposingContacts
             if (hit.Sign > 0 && gap > lower) (lower, inside) = (gap, hit);
             if (hit.Sign < 0 && gap > upper) (upper, outside) = (gap, hit);
         }
-        if (lower + upper > ProjectedContacts.DepthTolerance)
+        if (lower + upper > ProjectionTolerance)
         {
             Project(mesh, inside, lower + upper, caps, trial, outside);
             if (inside.Face != outside.Face) return;
@@ -127,7 +130,7 @@ internal static class OpposingContacts
             {
                 if (Math.Min(a, b) <= ProjectedContacts.ClipSlack) return;
                 double gap = b * Residual(mesh, inside, trial) + a * Residual(mesh, outside, trial);
-                if (gap > (a + b) * ProjectedContacts.DepthTolerance)
+                if (gap > (a + b) * ProjectionTolerance)
                     Project(mesh, inside with { Weights = b * inside.Weights - a * outside.Weights }, gap, caps, trial);
             }
             Eliminate(inside.Weights.X, outside.Weights.X);
@@ -188,19 +191,20 @@ internal static class OpposingContacts
             foreach (var hit in hits)
             {
                 double gap = Residual(mesh, hit, trial);
-                if (gap <= ProjectedContacts.DepthTolerance) continue;
+                if (gap <= ProjectionTolerance) continue;
                 changed |= Project(mesh, hit, gap, caps, trial);
             }
             if (!changed) break;
         }
-        return hits.All(h => Residual(mesh, h, trial) <= ProjectedContacts.DepthTolerance);
+        return hits.All(h => Residual(mesh, h, trial) <= ProjectionTolerance);
     }
 
     // Rebuild each interval at its own position. Retain single-sided
     // witnesses outside a pinch, even on the very same source triangle.
     private sealed record Constraints(Hit[] Local, Hit[]? Fallback, Hit[] Requests, bool HoldsPeak);
 
-    private static Constraints LocalBounds(Panel mesh, Witness[] samples, double[] caps, double[]? previous, bool limited)
+    private static Constraints LocalBounds(Panel mesh, Witness[] samples, double[] caps, double[]? previous,
+        bool limited, bool holdSlopes = true)
     {
         var budget = new Dictionary<Face, double>();
         var overlap = new double[mesh.Count];
@@ -243,7 +247,7 @@ internal static class OpposingContacts
                 // arrival side only at the deepest shared contact.
                 var difference = first.Patch.Gaps + other.Patch.Gaps;
                 double peak = Math.Max(budget.GetValueOrDefault(first.Patch.Body), budget.GetValueOrDefault(other.Patch.Body));
-                if (previous != null && (crease || difference.Max - difference.Min > ProjectedContacts.DepthTolerance) &&
+                if (previous != null && (crease || (holdSlopes && difference.Max - difference.Min > ProjectedContacts.DepthTolerance)) &&
                     hi - lo >= peak - ProjectedContacts.DepthTolerance)
                 {
                     double held = first.Weights.Dot(face.Sample(previous));
@@ -304,7 +308,7 @@ internal static class OpposingContacts
         for (int i = 0; i < requests.Length; i++)
         {
             var hit = requests[i];
-            if (Residual(mesh, hit, trial) <= ProjectedContacts.DepthTolerance) continue;
+            if (Residual(mesh, hit, trial) <= ProjectionTolerance) continue;
             var limits = mesh.Faces[hit.Face].Sample(caps);
             // Almost coincident opposing edges can require a slope outside
             // the caps. Do not choose a winner based on traversal order.
@@ -312,7 +316,7 @@ internal static class OpposingContacts
             int index = fallback.Length + i;
             double lo = constraints[index].Depth, hi = hit.Depth;
             double goal = hi;
-            while (hi - lo > ProjectedContacts.DepthTolerance)
+            while (hi - lo > ProjectionTolerance)
             {
                 trial.CopyTo(candidate, 0);
                 constraints[index] = hit with { Depth = goal };
@@ -325,8 +329,40 @@ internal static class OpposingContacts
                 goal = lo / 2 + hi / 2;
                 if (goal <= lo || goal >= hi) break;
             }
-            constraints[index] = hit with { Depth = lo };
+            // Bisection accepts a goal within the projection tolerance.
+            // Preserve the depth actually attained, not a larger trial goal.
+            double attained = hit.Sign * hit.Weights.Dot(mesh.Faces[hit.Face].Sample(trial));
+            constraints[index] = hit with { Depth = Math.Min(lo, attained) };
         }
+    }
+
+    private static bool RetryLocal(Panel mesh, Hit[] region, Witness[] samples, double[] caps, double[]? previous,
+        double[] offsets, double[] trial)
+    {
+        bool Retry(Hit[] constraints)
+        {
+            offsets.CopyTo(trial, 0);
+            return TryProject(mesh, constraints, caps, trial);
+        }
+
+        bool limited = region.Any(h => h.Depth > h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)));
+        var (bounds, fallback, requests, holdsPeak) = LocalBounds(mesh, samples, caps, previous, limited);
+        if (Retry(bounds)) return true;
+        if (fallback != null && Retry(fallback))
+        {
+            Recover(mesh, requests, fallback, caps, trial);
+            return true;
+        }
+        if (holdsPeak)
+        {
+            // Several planar extrema can overconstrain one panel. Preserve
+            // the sharp apex of a crease when retrying without slope locks.
+            var free = LocalBounds(mesh, samples, caps, previous, limited, holdSlopes: false);
+            return Retry(free.Local);
+        }
+        offsets.CopyTo(trial, 0);
+        Recover(mesh, bounds, [], caps, trial);
+        return true;
     }
 
     private static void Refine(Panel mesh, Hit[] active, Witness[] envelope, double[] caps, double[] offsets,
@@ -353,28 +389,8 @@ internal static class OpposingContacts
         {
             var region = group.ToArray();
             if (!region.Any(needsCorrection)) continue;
-            if (!TryProject(mesh, region, caps, trial))
-            {
-                bool limited = region.Any(h => h.Depth > h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)));
-                var (bounds, fallback, requests, holdsPeak) = LocalBounds(mesh, witnesses[group.Key].ToArray(), caps, previous, limited);
-                bool Retry(Hit[] constraints)
-                {
-                    offsets.CopyTo(trial, 0);
-                    return TryProject(mesh, constraints, caps, trial);
-                }
-                if (!Retry(bounds))
-                {
-                    if (fallback != null && Retry(fallback))
-                        Recover(mesh, requests, fallback, caps, trial);
-                    else
-                    {
-                        // Do not erode an established pinch on repeated solves.
-                        if (holdsPeak) continue;
-                        offsets.CopyTo(trial, 0);
-                        Recover(mesh, bounds, [], caps, trial);
-                    }
-                }
-            }
+            if (!TryProject(mesh, region, caps, trial) &&
+                !RetryLocal(mesh, region, witnesses[group.Key].ToArray(), caps, previous, offsets, trial)) continue;
             foreach (var hit in region)
             {
                 var face = mesh.Faces[hit.Face];

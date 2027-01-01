@@ -59,7 +59,7 @@ internal static class OpposingContacts
                 offsets[i] = Math.Clamp(goal, -caps[i], caps[i]);
         }
         if (hits.Any(h => !h.IsVertex && Residual(mesh, h, offsets) > ProjectedContacts.DepthTolerance))
-            Refine(mesh, hits, caps, offsets);
+            Refine(mesh, hits, caps, offsets, previous);
         return offsets;
     }
 
@@ -145,7 +145,7 @@ internal static class OpposingContacts
     // Relax only overlapping footprints in the neighborhood of an actual pinch. Vertex
     // bounds can overlap merely because two distant contacts share a triangle.
     // A separate one-sided patch keeps its depth, even on the pinched face itself.
-    private static Hit[] LocalBounds(Panel mesh, Hit[] region, double[] caps)
+    private static Hit[] LocalBounds(Panel mesh, Hit[] region, double[] caps, double[]? previous)
     {
         var overlap = new double[mesh.Count];
         var budget = new Dictionary<Face, double>();
@@ -157,6 +157,22 @@ internal static class OpposingContacts
             double reach = hit.Weights.Dot(mesh.Faces[hit.Face].Sample(caps));
             bounds.Add(hit with { Depth = Math.Min(hit.Depth - allowance, reach) });
         }
+        void IncludePair(int face, Footprint inner, Footprint outer, Point3 w, double allowance)
+        {
+            double lo = inner.Gaps.Dot(w) - allowance;
+            double hi = -outer.Gaps.Dot(w) + allowance;
+            // Preserve the arrival side on sloping pinches. Original footprint
+            // bounds still limit any retained offset to the neighborhood budget.
+            if (allowance > 0 && previous != null)
+            {
+                double held = w.Dot(mesh.Faces[face].Sample(previous));
+                lo = Math.Min(lo, held);
+                hi = Math.Max(hi, held);
+            }
+            Include(new(face, w, 1, lo, inner));
+            Include(new(face, w, -1, -hi, outer));
+        }
+
         foreach (var group in region.GroupBy(h => h.Face))
         {
             var face = mesh.Faces[group.Key];
@@ -172,6 +188,14 @@ internal static class OpposingContacts
                     {
                         layers.Add((group.Key, inner, outer, vertices));
                         continue;
+                    }
+                    // At a pinched corner the admissible interval is the two
+                    // local heights in reverse order, even on a tilted surface.
+                    foreach (var w in vertices)
+                    {
+                        double local = difference.Dot(w);
+                        if (local > ProjectedContacts.DepthTolerance)
+                            IncludePair(group.Key, inner, outer, w, local);
                     }
                     pinches.Add((inner.Body, outer.Body));
                     budget[inner.Body] = Math.Max(budget.GetValueOrDefault(inner.Body), gap);
@@ -189,10 +213,7 @@ internal static class OpposingContacts
             if (pinches.Contains((inner.Body, outer.Body)) ||
                 (!budget.ContainsKey(inner.Body) && !budget.ContainsKey(outer.Body))) continue;
             foreach (var w in vertices)
-            {
-                Include(new(face, w, 1, inner.Gaps.Dot(w), inner));
-                Include(new(face, w, -1, outer.Gaps.Dot(w), outer));
-            }
+                IncludePair(face, inner, outer, w, 0);
         }
 
         foreach (var hit in region)
@@ -206,7 +227,7 @@ internal static class OpposingContacts
         return ProjectedContacts.Ordered(mesh, bounds).ToArray();
     }
 
-    private static void Refine(Panel mesh, List<Hit> hits, double[] caps, double[] offsets)
+    private static void Refine(Panel mesh, List<Hit> hits, double[] caps, double[] offsets, double[]? previous)
     {
         var parent = Enumerable.Range(0, mesh.Count).ToArray();
         int Root(int i)
@@ -232,7 +253,7 @@ internal static class OpposingContacts
             if (region.All(h => h.IsVertex || Residual(mesh, h, offsets) <= ProjectedContacts.DepthTolerance)) continue;
             if (!TryProject(mesh, region, caps, trial))
             {
-                var bounds = LocalBounds(mesh, region, caps);
+                var bounds = LocalBounds(mesh, region, caps, previous);
                 offsets.CopyTo(trial, 0);
                 if (!TryProject(mesh, bounds, caps, trial)) continue;
             }

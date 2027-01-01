@@ -341,6 +341,25 @@ public sealed class SurfaceContactTests
         }
     }
 
+    [Fact]
+    public void TiltedPinchUsesTheHeightAtEachCorner()
+    {
+        static double Floor(double x) => -.01 + .004 * x;
+        Point3[] p = [default, X, Y,
+            new(.04, .04, Floor(.04)), new(.87, .04, Floor(.87)), new(.04, .87, Floor(.04)),
+            new(.11, .13, -.027), new(.14, .13, -.027), new(.11, .17, -.027),
+            new(.65, .12, .002), new(.70, .12, .002), new(.65, .15, .002)];
+        Surface outside = new(Side.Outside, [new(6, 8, 7), new(9, 11, 10)]);
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        var q = solver.Solve(p, X, Y, [Inside, outside]).Positions;
+        foreach (var point in p[6..])
+        {
+            double z = (1 - point.X - point.Y) * q[0].Z + point.X * q[1].Z + point.Y * q[2].Z;
+            double floor = Floor(point.X);
+            Assert.InRange(z, Math.Min(floor, point.Z) - 1e-7, Math.Max(floor, point.Z) + 1e-7);
+        }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(-1)]

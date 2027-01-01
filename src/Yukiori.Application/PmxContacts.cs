@@ -59,8 +59,11 @@ public static class PmxContacts
 
     private static FaceContact Resolve(ContactFilter[] filters, LimbShape shape, Region face, bool? choice)
     {
+        // InsufficientWeight retains verified chain members even without a skin match.
+        // A manual capsule alone cannot establish a missing or unverified chain.
+        bool verified = shape.Location.Evidence != null || shape.Analysis.Rejection == ShapeRejection.InsufficientWeight;
         var (permission, pairs) = ContactFilter.Resolve(filters, shape.RelatedBodies, face.Bodies,
-            face.Complete && shape.Location.Evidence != null);
+            face.Complete && verified);
         bool enabled = shape.Reference.Source != ShapeSource.Skip && permission != ContactPermission.Unresolved
             && (choice ?? permission is ContactPermission.Mutual or ContactPermission.Auxiliary);
         return new(face.Face, permission, pairs, face.Soft, enabled ? face.Active : []);
@@ -69,8 +72,8 @@ public static class PmxContacts
     private static Dictionary<string, Region[]> MapRegions(PmxModel model, IEnumerable<ContactPanel> panels)
     {
         var bodies = Enumerable.Range(0, model.RigidBodies.Count).ToLookup(i => model.RigidBodies[i].BoneIndex);
-        HashSet<int> soft = model.SoftBodies.Count == 0 ? [] : PmxSoftBodyAdapter.Convert(model)
-            .Definitions.SelectMany(d => d.VertexIndices).ToHashSet();
+        HashSet<int> soft = model.SoftBodies.Count == 0 ? [] : PmxSoftBodyAdapter.Topology(model)
+            .SelectMany(surface => surface.Vertices).ToHashSet();
         var seen = new HashSet<int>();
         var fixedVertices = new HashSet<int>();
         var claimed = new HashSet<int>();
@@ -86,13 +89,13 @@ public static class PmxContacts
                 if ((uint)i >= model.Faces.Count || !seen.Add(i))
                     throw new ArgumentException("Invalid or duplicate panel face.", nameof(panels));
                 var triangle = model.Faces[i];
-                int[] ids = new Face(triangle.A, triangle.B, triangle.C).Ids;
+                int[] ids = new Face(triangle.A, triangle.B, triangle.C).Ids.Distinct().ToArray();
                 fixedVertices.UnionWith(ids.Where(v => !active.Contains(v)));
                 var local = ids.Where(active.Contains).ToArray();
                 used.UnionWith(local);
                 int[] movable = local.Where(v => !soft.Contains(v)).ToArray();
                 var links = new HashSet<int>();
-                bool complete = true;
+                bool complete = ids.Length == 3;
                 foreach (int v in movable)
                     complete &= Collect(model, v, bodies, links);
                 regions.Add(new(i, movable, local.Where(soft.Contains).ToArray(), links.Order().ToArray(), complete));

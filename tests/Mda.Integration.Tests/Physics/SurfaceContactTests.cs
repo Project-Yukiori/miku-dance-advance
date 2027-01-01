@@ -84,6 +84,23 @@ public sealed class SurfaceContactTests
         Assert.Equal(.05, .75 * result.Positions[0].Z + .25 * result.Positions[2].Z, 12);
     }
 
+    [Theory]
+    [InlineData(1.2, 1.2, 1)]
+    [InlineData(2, 0, -1)]
+    public void SmallEdgesCannotExcludeTheContactFaceFromItsOwnCorrection(double u, double v, int sign)
+    {
+        Point3[] p = [default, new(4, 0, 0), new(0, 4, 0),
+            new(5, 0, 0), new(5.1, 0, 0), new(5, .1, 0), new(5.1, .1, 0),
+            new(u, v, sign * .05), new(u + .01, v, 0), new(u, v + .01, 0)];
+        var solver = new SurfaceContactSolver([new(0, 1, 2), new(3, 4, 5), new(5, 4, 6)],
+            [1, 1, 1, 1, 1, 1, 1]);
+        Surface patch = sign > 0 ? new(Side.Inside, [new(7, 8, 9)]) : new(Side.Outside, [new(7, 9, 8)]);
+        var q = solver.Solve(p, X, Y, [patch]).Positions;
+        double height = (1 - (u + v) / 4) * q[0].Z + u / 4 * q[1].Z + v / 4 * q[2].Z;
+        Assert.Equal(sign * .05, height, 12);
+        Assert.Equal(p[3..7], q[3..7]);
+    }
+
     [Fact]
     public void MidpointContactRedistributesTheGapAfterOneVertexHitsItsLimit()
     {

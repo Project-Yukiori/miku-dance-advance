@@ -84,6 +84,17 @@ internal static class PanelCorrection
                 double ratio = (p[i] - center).Length() / radius;
                 weights[i] = caps[i] == 0 ? 0 : Math.Pow(Math.Max(0, 1 - Math.Pow(ratio, 2)), 2);
             }
+            // On mixed-resolution panels the median radius can miss some or all
+            // of the actual support. Fall back to the local contact gradient there.
+            bool Excluded(int i, double contribution) =>
+                contribution > ProjectedContacts.ClipSlack && amount[i] < caps[i] && weights[i] <= MinGain;
+            if (Excluded(face.A, hit.Weights.X) || Excluded(face.B, hit.Weights.Y) || Excluded(face.C, hit.Weights.Z))
+            {
+                Array.Clear(weights);
+                weights[face.A] = Math.Max(0, hit.Weights.X);
+                weights[face.B] = Math.Max(0, hit.Weights.Y);
+                weights[face.C] = Math.Max(0, hit.Weights.Z);
+            }
             Distribute(hit, face, rest, weights, caps, amount);
         }
         PreserveFolds(mesh, original, p, direction, amount, caps);

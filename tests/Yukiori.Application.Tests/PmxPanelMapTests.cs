@@ -1,0 +1,236 @@
+// Copyright (c) 2026 luochen Yukitsune.
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+using System.Numerics;
+using System.Text.Json;
+using Xunit;
+using Yukiori.Formats;
+using Yukiori.Physics.SurfaceContact;
+
+namespace Yukiori.Application.Tests;
+
+public sealed class PmxPanelMapTests
+{
+    private static readonly Vector3 X = Vector3.UnitX, Y = Vector3.UnitY, Z = Vector3.UnitZ;
+    private static readonly ContactPanel Pair = new("panel", [1, 0], [0, 1, 2, 3, 4, 5]);
+    private static readonly ContactPanel Single = new("panel", [0], [0, 1, 2]);
+
+    private static PmxModel Mesh(Vector3[] points, PmxTriangle[] faces, PmxMorph[]? morphs = null,
+        IReadOnlyList<PmxSoftBody>? softBodies = null)
+    {
+        var fixture = new PmxLimbAdapterTests.Fixture();
+        var model = fixture.Model();
+        return new()
+        {
+            Header = new()
+            {
+                Version = 2.1f, HeaderDataSize = 8, TextEncoding = PmxTextEncoding.Utf8, AdditionalUvCount = 1,
+                VertexIndexSize = 1, TextureIndexSize = 1, MaterialIndexSize = 1, BoneIndexSize = 1,
+                MorphIndexSize = 1, RigidBodyIndexSize = 1
+            },
+            Name = "", EnglishName = "", Comment = "", EnglishComment = "",
+            Bones = model.Bones, Morphs = morphs ?? [], Faces = faces, DisplayFrames = [],
+            Joints = [], RigidBodies = [], SoftBodies = softBodies ?? [], Textures = ["sheet.png"],
+            Materials = faces.Select((_, i) => fixture.Model($"part{i}", indexCount: 3).Materials[0]).ToArray(),
+            Vertices = points.Select((p, i) => new PmxVertex
+            {
+                Position = p, Normal = Z, Uv = new(i, i % 2), AdditionalUvs = [new(i, 1, 0, -0f)],
+                WeightType = PmxVertexWeightType.Bdef1, BoneIndices = new[] { 0, -1, -1, -1 },
+                BoneWeights = new[] { 1f, 0f, 0f, 0f }, EdgeScale = 1
+            }).ToArray()
+        };
+    }
+
+    private static PmxModel Sheet(PmxMorph[]? morphs = null) =>
+        Mesh([default, X, Y, X, default, -Y], [new(0, 1, 2), new(3, 4, 5)], morphs);
+
+    private static Vector3[] Positions(PmxModel model) => model.Vertices.Select(v => v.Position).ToArray();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SlitSeparatesOnlyBelowItsSewnTipAndPreservesSourceData(bool slit)
+    {
+        var model = Sheet();
+        var options = new JsonSerializerOptions { IncludeFields = true };
+        var original = JsonSerializer.Serialize(model, options);
+        var map = PmxPanelMap.Bind(model, Pair, continuous: true, openVertices: slit ? [3] : []);
+        Assert.Equal(slit ? 5 : 4, map.NodeToSource.Count);
+        Assert.Equal([0, 4], map.NodeToSource[0]);
+        var delta = new Vector3[map.Weights.Count];
+        delta[map.SourceToNode[1]] = Z / 8;
+        var p = Positions(model);
+        Assert.True(map.TryApply(p, Enumerable.Repeat(Z, 6).ToArray(), delta));
+        Assert.Equal([default, X + Z / 8, Y, slit ? X : X + Z / 8, default, -Y], p);
+        Assert.Equal(original, JsonSerializer.Serialize(model, options));
+    }
+
+    [Fact]
+    public void NoJoinForUnconfirmedAmbiguousOrDifferentlyAnimatedEdges()
+    {
+        var model = Sheet();
+        Assert.Equal(6, PmxPanelMap.Bind(model, Pair).NodeToSource.Count);
+        ((int[])model.Vertices[3].BoneIndices)[0] = 1;
+        Assert.Equal(6, PmxPanelMap.Bind(model, Pair, true).NodeToSource.Count);
+        var morph = new PmxMorph
+        {
+            Name = "", EnglishName = "", ControlPanel = 0, Type = PmxMorphType.Position,
+            PositionOffsets = [new(4, Y)]
+        };
+        Assert.Equal(6, PmxPanelMap.Bind(Sheet([morph]), Pair, true).NodeToSource.Count);
+        var three = Mesh([default, X, Y, X, default, -Y, X, default, -2 * Y],
+            [new(0, 1, 2), new(3, 4, 5), new(6, 7, 8)]);
+        Assert.Equal(9, PmxPanelMap.Bind(three, Pair with { Faces = [0, 1, 2] }, true).NodeToSource.Count);
+    }
+
+    [Fact]
+    public void OneFixedCopyPinsTheNodeAndSubpixelGapsAreNotSnapped()
+    {
+        var model = Mesh([default, X, Y, X + Z / 32768, default, -Y], [new(0, 1, 2), new(3, 4, 5)]);
+        var map = PmxPanelMap.Bind(model, Pair with { ActiveVertices = [0, 1, 2, 3, 5] }, true);
+        var p = Positions(model);
+        Assert.True(map.TryApply(p, Enumerable.Repeat(Z, 6).ToArray(), [Z, Z / 8, default, default]));
+        Assert.Equal(default, p[0]);
+        Assert.Equal(p[0], p[4]);
+        Assert.Equal(Z / 32768, p[3] - p[1]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void ReversedFaceUsesItsOwnSkinnedNormals(int sign)
+    {
+        var model = Mesh([default, X, Y, default, X, Y], [new(0, 1, 2), new(4, 3, 5)]);
+        var map = PmxPanelMap.Bind(model, Single, backFaces: new Dictionary<int, int> { [0] = 1 });
+        var p = Positions(model);
+        var tilted = Vector3.Normalize(Z + X);
+        Vector3[] n = [tilted, Z, Z, sign * tilted, sign * Z, sign * Z];
+        Assert.True(map.TryApply(p, n, [default, default, .8f * Y + .6f * Z - Y]));
+        Assert.Equal(p[..3], p[3..]);
+        Assert.True(Vector3.Distance(n[0], Vector3.Normalize(X - .6f * Y + .8f * Z)) < 1e-6f);
+        for (int i = 0; i < 3; i++) Assert.Equal(sign * n[i], n[i + 3]);
+        Assert.True(Vector3.Distance(-.6f * Y + .8f * Z, n[1]) < 1e-6f);
+    }
+
+    [Fact]
+    public void SharedNodePreservesRightAngleAndDuplicateFacesDoNotBiasTheBend()
+    {
+        var root = Vector3.Normalize(Z + Y);
+        var side = Vector3.Normalize(Z - Y);
+        Vector3[] Run(bool reverse)
+        {
+            var model = Mesh([default, X, Y, X, default, -Y, default, X, Y],
+                reverse ? [new(0, 1, 2), new(3, 4, 5), new(6, 8, 7)] : [new(0, 1, 2), new(3, 4, 5)]);
+            var map = PmxPanelMap.Bind(model, Pair, true,
+                backFaces: reverse ? new Dictionary<int, int> { [0] = 2 } : null);
+            Vector3[] n = [root, root, Z, side, side, Z, -root, -root, -Z];
+            Assert.True(map.TryApply(Positions(model), n, [default, default, Z / 2, default]));
+            Assert.True(Math.Abs(Vector3.Dot(n[0], n[4])) < 1e-6f);
+            var expected = Vector3.Transform(root, Quaternion.CreateFromAxisAngle(X, MathF.Atan(.5f) / 2));
+            Assert.True(Vector3.Distance(expected, n[0]) < 1e-6f);
+            return n[..6];
+        }
+        Assert.Equal(Run(false), Run(true));
+    }
+
+    [Fact]
+    public void DegenerateFacesRetainValidNormalsOrFollowTheirValidNeighbor()
+    {
+        var model = Mesh([default, X, Y, X * 2], [new(0, 1, 2), new(0, 1, 3), new(1, 1, 1)]);
+        var map = PmxPanelMap.Bind(model, new("sheet", [0, 1, 2], [2, 3]));
+        Vector3[] n = [Z, Z, Z, X];
+        Assert.True(map.TryApply(Positions(model), n, [default, default, Z / 2, X]));
+        Assert.Equal(X, n[3]);
+        Assert.All(n[..3], v => Assert.True(Vector3.Distance(v, Vector3.Normalize(Z - Y / 2)) < 1e-6f));
+    }
+
+    [Fact]
+    public void SoftBodyOwnershipPinsSharedVerticesAndPreservesTheirNormals()
+    {
+        var fixture = PmxSoftBodyTests.MaterialFixture();
+        var model = Mesh(Positions(fixture), [new(4, 5, 2), new(4, 5, 6)], softBodies: fixture.SoftBodies);
+        var map = PmxPanelMap.Bind(model, new("sheet", [0, 1], [2, 4, 5, 6]));
+        var p = Positions(model);
+        var n = Enumerable.Repeat(-Z, p.Length).ToArray();
+        var original = p.ToArray();
+        Assert.True(map.TryApply(p, n, [Z / 8, Z, Z, Z]));
+        Assert.Equal(original[2] + Z / 8, p[2]);
+        Assert.NotEqual(-Z, n[2]);
+        Assert.Equal(original[4..], p[4..]);
+        Assert.Equal([-Z, -Z, -Z], n[4..]);
+    }
+
+    [Fact]
+    public void AttachedEdgeIsFixedAndTransitionUsesBindDistance()
+    {
+        var model = Mesh([default, X, Y / 4, -Y], [new(0, 1, 2), new(1, 0, 3)]);
+        var map = PmxPanelMap.Bind(model, Single);
+        Assert.Equal([0d, 0d, .15625], map.Weights);
+        Assert.Equal(-1, map.SourceToNode[3]);
+        var p = Positions(model);
+        p[2] = Y;
+        Vector3[] n = [Z, Z, Z, Z];
+        Assert.True(map.TryApply(p, n, [X, X, Z]));
+        Assert.Equal([default, X, Y + .15625f * Z, -Y], p);
+        Assert.Equal(Z, n[3]);
+    }
+
+    [Fact]
+    public void UnsafeAdjacentLightingRejectsTheWholeUpdate()
+    {
+        var model = Mesh([default, X, Y, -X, Z], [new(0, 1, 2), new(0, 3, 4)]);
+        var map = PmxPanelMap.Bind(model, Single);
+        var p = Positions(model);
+        // The opposite neighbor is lit by a grazing authored normal at the shared vertex.
+        var grazing = Vector3.Normalize(Z + Y / 8);
+        Vector3[] n = [grazing, Z, Z, Y, Y];
+        Assert.False(map.TryApply(p, n, [default, default, Z / 2]));
+        Assert.Equal(Positions(model), p);
+        Assert.Equal(grazing, n[0]);
+    }
+
+    [Fact]
+    public void RigidPatchRotationWouldFlipItsNeighborAndWholeMeshRotationWouldDarkenATinyFace()
+    {
+        float u = MathF.BitIncrement(1) - 1;
+        var model = Mesh([default, X, Y, new(.9375f, .5f, 0), new(1, 1, 0),
+            new(1 + u, 1 + 4 * u, 0), new(1 + u, 1 + 5 * u, 0)],
+            [new(0, 1, 2), new(1, 0, 3), new(4, 5, 6)]);
+        static Vector3 Turn(Vector3 p) => new((float)(.6 * p.X - .8 * p.Y), (float)(.8 * p.X + .6 * p.Y), 0);
+        static float Area(Vector3 a, Vector3 b, Vector3 c) => Vector3.Cross(b - a, c - a).Z;
+        var p = Positions(model);
+        Assert.True(Area(X, default, p[3]) * Area(Turn(X), default, p[3]) < 0);
+        Assert.True(Area(p[4], p[5], p[6]) > 0);
+        Assert.True(Area(Turn(p[4]), Turn(p[5]), Turn(p[6])) < 0);
+
+        var map = PmxPanelMap.Bind(model, Single);
+        var n = Enumerable.Repeat(Z, p.Length).ToArray();
+        n[3] = -Z;
+        Assert.True(map.TryApply(p, n, [default, Turn(X) - X, Turn(Y) - Y]));
+        Assert.Equal(X, p[1]);
+        Assert.Equal(Turn(Y), p[2]);
+        Assert.Equal(Positions(model)[3..], p[3..]);
+        Assert.Equal([-Z, Z, Z, Z], n[3..]);
+    }
+
+    [Fact]
+    public void InvalidInputsNeverLeavePartialCorrections()
+    {
+        var model = Sheet();
+        Assert.Throws<ArgumentException>(() => PmxPanelMap.Bind(model, Single, openVertices: [3]));
+        Assert.Throws<ArgumentException>(() => PmxPanelMap.Bind(model, Single, backFaces: new Dictionary<int, int> { [0] = 1 }));
+        var map = PmxPanelMap.Bind(model, Single);
+        var p = Positions(model);
+        var n = Enumerable.Repeat(Z, 6).ToArray();
+        Assert.Throws<ArgumentException>(() => map.TryApply(p, n, []));
+        Assert.Throws<ArgumentException>(() => map.TryApply(p, p, new Vector3[3]));
+        Assert.False(map.TryApply(p, n, [Z, default, new(float.NaN)]));
+        Assert.False(map.TryApply(p, n, [default, default, -2 * Y]));
+        Assert.False(map.TryApply(p, n, [default, default, -Y]));
+        Assert.Equal(Positions(model), p);
+        Assert.All(n, v => Assert.Equal(Z, v));
+    }
+}

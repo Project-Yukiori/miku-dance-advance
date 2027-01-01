@@ -121,11 +121,15 @@ public sealed class PanelMap
         var source = Area(f, p);
         var target = Area(staged, q);
         if (!source.IsFinite || !target.IsFinite) return false;
-        if (source == default) return true;
+        if (target == default) return source == default;
+        var b = Light(staged, target, updated);
+        if (!b.IsFinite) return false;
+        // A newly visible triangle has no previous orientation to compare against.
+        // Require its updated corners to agree with the new geometric normal.
+        if (source == default) return b.Min > 0;
         if (source.Dot(target) <= 0) return false;
         var a = Light(f, source, n);
-        var b = Light(staged, target, updated);
-        if (!a.IsFinite || !b.IsFinite) return false;
+        if (!a.IsFinite) return false;
         double center = a.X + a.Y + a.Z, final = b.X + b.Y + b.Z;
         bool Safe(double x, double y) => x * y >= 0 && (center + 3 * x <= 0 || final + 3 * y > 0);
         return (center <= 0 || final > 0) && Safe(a.X, b.X) && Safe(a.Y, b.Y) && Safe(a.Z, b.Z);

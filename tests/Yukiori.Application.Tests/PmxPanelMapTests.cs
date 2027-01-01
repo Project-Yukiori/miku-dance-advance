@@ -221,6 +221,22 @@ public sealed class PmxPanelMapTests
         Assert.All(n[..3], v => Assert.True(Vector3.Distance(v, Vector3.Normalize(Z - Y / 2)) < 1e-6f));
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(-1, false)]
+    public void ReopenedFaceMustAgreeWithItsRetainedNormals(int direction, bool accepted)
+    {
+        var model = Mesh([default, X, 2 * X], [new(0, 1, 2)]);
+        var map = PmxPanelMap.Bind(model, Single);
+        var p = Positions(model);
+        Vector3[] n = [Z, Z, Z];
+        var offset = direction == 0 ? X / 8 : direction * Y / 8;
+        Assert.Equal(accepted, map.TryApply(p, n, [default, default, offset]));
+        Assert.Equal([default, X, accepted ? 2 * X + offset : 2 * X], p);
+        Assert.Equal([Z, Z, Z], n);
+    }
+
     [Fact]
     public void SoftBodyOwnershipPinsSharedVerticesAndPreservesTheirNormals()
     {

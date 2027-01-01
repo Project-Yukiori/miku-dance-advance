@@ -85,6 +85,7 @@ public sealed class LinedPanel
     /// <summary>Resolve one authorized inside surface against the actual posed lining.
     /// Tangent cross up points outward. Supply outward-wound body triangles in the same
     /// frame and one displacement cap per node. The local patch must face outward.
+    /// Split copies must coincide on each side to represent one position per node.
     /// A successful bounded correction may leave residual penetration at pinned nodes.</summary>
     public bool TryPushFromInside(Span<Vector3> positions, Span<Vector3> normals,
         ReadOnlySpan<(Vector3 A, Vector3 B, Vector3 C)> surface, Vector3 tangent, Vector3 up,
@@ -92,10 +93,13 @@ public sealed class LinedPanel
     {
         if (limits.Length != mesh.Count) throw new ArgumentException("Expected one limit per node.", nameof(limits));
         if (!ValidPose(positions)) return false;
-        // One projected triangle per physical face. Never substitute a nearby split
-        // vertex for a different inner contact position.
+        // The solver and both shape checks need one unambiguous position per side.
         foreach (var link in links)
-            if (positions[link.Inner] != positions[inside[SourceToNode[link.Outer]]]) return false;
+        {
+            int node = SourceToNode[link.Outer];
+            if (positions[link.Inner] != positions[inside[node]] ||
+                positions[link.Outer] != positions[NodeToSource[node][0]]) return false;
+        }
         var caps = new double[mesh.Count];
         var pose = new Point3[checked(mesh.Count + 3 * surface.Length)];
         for (int i = 0; i < mesh.Count; i++)

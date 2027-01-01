@@ -123,18 +123,24 @@ public sealed class PmxPanelLiningTests
         Assert.Null(PmxPanelMap.BindLining(soft, Outer, Inner with { ActiveVertices = [4, 5, 6] }, 10));
     }
 
+    private static (PmxModel, LinedPanel) Split(bool slit)
+    {
+        Vector3[] front = [default, X, Y, X, default, -Y];
+        var m = PmxPanelMapTests.Mesh([.. front, .. front.Select(p => p - Gap * Z)],
+            [new(0, 1, 2), new(3, 4, 5), new(6, 8, 7), new(9, 11, 10)]);
+        var panel = PmxPanelMap.BindLining(m, new("a", [0, 1], [0, 1, 2, 3, 4, 5]),
+            new("b", [2, 3], [6, 7, 8, 9, 10, 11]), 10, true, slit ? [3] : []);
+        return (m, Assert.IsType<LinedPanel>(panel));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SplitSheetFollowsOnlyItsOwnBank(bool slit)
     {
-        Vector3[] front = [default, X, Y, X, default, -Y];
-        var m = PmxPanelMapTests.Mesh([.. front, .. front.Select(p => p - Gap * Z)],
-            [new(0, 1, 2), new(3, 4, 5), new(6, 8, 7), new(9, 11, 10)]);
+        var (m, panel) = Split(slit);
         var options = new JsonSerializerOptions { IncludeFields = true };
         var original = JsonSerializer.Serialize(m, options);
-        var panel = PmxPanelMap.BindLining(m, new("a", [0, 1], [0, 1, 2, 3, 4, 5]),
-            new("b", [2, 3], [6, 7, 8, 9, 10, 11]), 10, true, slit ? [3] : [])!;
         var (p, n) = Pose(m);
         var changes = new Vector3[panel.NodeToSource.Count];
         changes[panel.SourceToNode[1]] = Z / 8;
@@ -143,6 +149,20 @@ public sealed class PmxPanelLiningTests
         Assert.Equal(slit ? X : p[1], p[3]);
         for (int i = 0; i < 6; i++) Assert.Equal(Gap * Z, p[i] - p[6 + i]);
         Assert.Equal(original, JsonSerializer.Serialize(m, options));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public void ContactRequiresAUniquePosedPositionPerSideAtEachSeam(int driftingCopy)
+    {
+        var (m, panel) = Split(false);
+        var (p, n) = Pose(m);
+        p[driftingCopy] += Z / 256;
+        var original = p.ToArray();
+        Assert.False(panel.TryPushFromInside(p, n, [(default, X, Y)], X, Y, [1, 1, 1, 1]));
+        Assert.Equal(original, p);
+        Assert.Equal(Pose(m).N, n);
     }
 
     [Fact]

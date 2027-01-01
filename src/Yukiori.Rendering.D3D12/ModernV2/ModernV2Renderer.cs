@@ -153,7 +153,10 @@ internal sealed class ModernV2Renderer : IDisposable
 
     internal void InvalidateHistory() => velocityHistory.InvalidateHistory();
 
-    internal bool TryConsumeCaptureOitOverflow(int slot) => geometryPasses.HarvestCompletedOitSlot(slot, isCaptureCheck: true, runtime);
+    internal bool NeedsOitCheck(bool capture) =>
+        geometryPasses.HasOitStats(runtime.FrameId) && (capture || geometryPasses.NeedsOitValidation);
+
+    internal bool ConsumeOitOverflow() => geometryPasses.HarvestCompletedOitSlot(runtime.SlotIndex, runtime);
 
     internal ModernV2GeometryPasses.GpuOitTelemetry LastGpuOitTelemetry => geometryPasses.LastGpuOitTelemetry;
 

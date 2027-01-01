@@ -9,12 +9,26 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using Yukiori.Core;
 using Yukiori.Rendering.D3D12.ModernV2;
+using Yukiori.Rendering.D3D12.ModernV2.Passes;
 using Xunit;
 
 namespace Mda.Integration.Tests;
 
 public sealed class ModernV2TransparencyPlanTests
 {
+    [Theory]
+    [InlineData(3840, 2160, 8)]
+    [InlineData(3072, 3072, 4)]
+    [InlineData(3839, 2159, 8)]
+    public void ColdGridReservesNodeSpaceWithinTheAllocatedBuffer(int width, int height, int samples)
+    {
+        const long allocated = 128L * 1024 * 1024;
+        int cols = 1, rows = 1;
+        ModernV2GeometryPasses.EnsureMinimumTileGridForHeads(width, height, samples, allocated, ref cols, ref rows);
+        long maxPixels = (long)((width + cols - 1) / cols) * ((height + rows - 1) / rows);
+        Assert.True(sizeof(uint) * (1 + maxPixels * samples) <= allocated / 2);
+    }
+
     [Fact]
     public void ClipEnvelopeAccountsForCancellationAndRejectsUnsupportedBindings()
     {

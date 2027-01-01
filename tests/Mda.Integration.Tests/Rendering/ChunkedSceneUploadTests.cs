@@ -152,7 +152,7 @@ public sealed class ChunkedSceneUploadTests
         var bytes=resource.Map<byte>(0,checked(count*32));
         try{return MemoryMarshal.Cast<byte,SceneVertex>(bytes).ToArray();}finally{resource.Unmap(0);}
     }
-    private static byte[] ReadOutput(D3D12GpuRuntime runtime,D3D12FrameOutput output)
+    internal static byte[] ReadOutput(D3D12GpuRuntime runtime,D3D12FrameOutput output)
     {
         var context=runtime.Begin();var footprint=new PlacedSubresourceFootPrint[1];
         context.Device.GetCopyableFootprints(output.Resource.Description,0,1,0,footprint,new int[1],new ulong[1],out ulong size);

@@ -254,16 +254,18 @@ public sealed class SurfaceContactTests
     }
 
     [Theory]
-    [InlineData(.2, .2, .05)]
-    [InlineData(.5, .5, .04)]
-    [InlineData(.2, .2, -.05)]
-    [InlineData(.5, .5, -.04)]
-    public void OneSidedContactNextToAPinchKeepsItsDepth(double u, double v, double depth)
+    [InlineData(.2, .2, .05, 0)]
+    [InlineData(.2, .2, .05, 1e-8)]
+    [InlineData(.2, .2, .05, 1e-10)]
+    [InlineData(.5, .5, .04, 0)]
+    [InlineData(.2, .2, -.05, 0)]
+    [InlineData(.5, .5, -.04, 0)]
+    public void OneSidedContactNextToAPinchKeepsItsDepth(double u, double v, double depth, double shift)
     {
         Point3[] pose = [default, X, Y, X + Y,
             new(u, v, depth), new(u - .01, v, 0), new(u, v - .01, 0),
             new(1, 1, .01), new(.99, 1, .01), new(1, .99, .01),
-            new(1, 1, -.01), new(.99, 1, -.01), new(1, .99, -.01)];
+            new(1 - shift, 1, -.01), new(.99 - shift, 1, -.01), new(1 - shift, .99, -.01)];
         Surface patch = depth > 0 ? new(Side.Inside, [new(4, 5, 6)]) : new(Side.Outside, [new(4, 6, 5)]);
         var solver = new SurfaceContactSolver([new(0, 1, 2), new(1, 3, 2)], [.1, .1, .1, .1]);
         var result = solver.Solve(pose, X, Y, [patch, new(Side.Inside, [new(7, 8, 9)]),
@@ -271,6 +273,46 @@ public sealed class SurfaceContactTests
         var q = result.Positions;
         Assert.Equal(depth, (1 - u - v) * q[0].Z + u * q[1].Z + v * q[2].Z, 12);
         Assert.Equal(0, q[3].Z);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void OffsetOverlappingPatchesDoNotSuppressASeparateContactOnTheSameFace(int sign)
+    {
+        static Point3[] Patch(double u, double v, double z) =>
+            [new(u, v, z), new(u + .02, v, z), new(u, v + .02, z)];
+        Point3[] p = [default, X, Y, .. Patch(.7, .1, .01), .. Patch(.705, .105, -.01),
+            .. Patch(.1, .1, sign * .02)];
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        Surface outside = new(Side.Outside, [new(6, 8, 7)]);
+        Surface patch = sign > 0 ? new(Side.Inside, [new(9, 10, 11)]) : new(Side.Outside, [new(9, 11, 10)]);
+        var q = solver.Solve(p, X, Y, [Inside, outside, patch]);
+        Assert.Equal(q.Offsets, solver.Solve(p, X, Y, [patch, outside, Inside]).Offsets);
+        AssertClear(q.Positions, p[9..]);
+        foreach (var point in p[3..9])
+        {
+            double z = (1 - point.X - point.Y) * q.Offsets[0] + point.X * q.Offsets[1] + point.Y * q.Offsets[2];
+            Assert.InRange(z, -.01 - 1e-7, .01 + 1e-7);
+        }
+    }
+
+    [Fact]
+    public void FeasibleLayerOnTheSameFaceDoesNotInheritAnUnrelatedPinchAllowance()
+    {
+        static Point3[] Patch(double u, double z) =>
+            [new(u, .15, z), new(u + .01, .15, z), new(u, .16, z)];
+        Point3[] p = [default, X, Y, .. Patch(.15, .01), .. Patch(.15, -.01),
+            .. Patch(.7, .005), .. Patch(.7, .02)];
+        Surface inside = new(Side.Inside, [new(3, 4, 5), new(9, 10, 11)]);
+        Surface outside = new(Side.Outside, [new(6, 8, 7), new(12, 14, 13)]);
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        var q = solver.Solve(p, X, Y, [inside, outside]).Positions;
+        foreach (var point in p[9..12])
+        {
+            double z = (1 - point.X - point.Y) * q[0].Z + point.X * q[1].Z + point.Y * q[2].Z;
+            Assert.InRange(z, .005 - 1e-7, .02 + 1e-7);
+        }
     }
 
     [Fact]

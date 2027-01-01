@@ -122,25 +122,24 @@ internal static class OpposingContacts
         return hits.All(h => Residual(mesh, h, trial) <= ProjectedContacts.DepthTolerance);
     }
 
-    // Relax only paired samples in the neighborhood of an actual pinch. Vertex
+    // Relax only overlapping footprints in the neighborhood of an actual pinch. Vertex
     // bounds can overlap merely because two distant contacts share a triangle.
-    // A one-sided sample keeps its depth, even on the pinched face itself.
+    // A separate one-sided patch keeps its depth, even on the pinched face itself.
     private static Hit[] LocalBounds(Panel mesh, Hit[] region, double[] caps)
     {
         var overlap = new double[mesh.Count];
-        var paired = new bool[region.Length];
-        foreach (var group in Enumerable.Range(0, region.Length).GroupBy(i => region[i].Face))
+        var budget = new Dictionary<Face, double>();
+        foreach (var group in region.GroupBy(h => h.Face))
         {
             var face = mesh.Faces[group.Key];
-            var outside = group.Where(i => region[i].Sign < 0).ToArray();
-            foreach (int i in group.Where(i => region[i].Sign > 0))
-                foreach (int j in outside)
+            var outside = group.Where(h => h.Sign < 0).Select(h => h.Patch).Distinct().ToArray();
+            foreach (var inner in group.Where(h => h.Sign > 0).Select(h => h.Patch).Distinct())
+                foreach (var outer in outside)
                 {
-                    Point3 delta = region[i].Weights - region[j].Weights;
-                    if (delta.Max > ProjectedContacts.ClipSlack || delta.Min < -ProjectedContacts.ClipSlack) continue;
-                    paired[i] = paired[j] = true;
-                    double gap = region[i].Depth + region[j].Depth;
+                    if (ProjectedContacts.MaximumOverlap(inner, outer) is not double gap) continue;
                     if (gap <= ProjectedContacts.DepthTolerance) continue;
+                    budget[inner.Body] = Math.Max(budget.GetValueOrDefault(inner.Body), gap);
+                    budget[outer.Body] = Math.Max(budget.GetValueOrDefault(outer.Body), gap);
                     overlap[face.A] = Math.Max(overlap[face.A], gap);
                     overlap[face.B] = Math.Max(overlap[face.B], gap);
                     overlap[face.C] = Math.Max(overlap[face.C], gap);
@@ -152,7 +151,9 @@ internal static class OpposingContacts
         {
             var hit = region[i];
             var face = mesh.Faces[hit.Face];
-            double allowance = paired[i] ? face.Sample(overlap).Max : 0;
+            // Both the incident panel and the source triangle must belong
+            // to the pinch. A separate, feasible pair keeps its original bounds.
+            double allowance = Math.Min(budget.GetValueOrDefault(hit.Patch.Body), face.Sample(overlap).Max);
             double reach = hit.Weights.Dot(face.Sample(caps));
             bounds[i] = hit with { Depth = Math.Min(hit.Depth - allowance, reach) };
         }

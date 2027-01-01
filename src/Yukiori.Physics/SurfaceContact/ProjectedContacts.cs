@@ -9,7 +9,8 @@ namespace Yukiori.Physics.SurfaceContact;
 internal enum Side { Inside = 1, Outside = -1 }
 internal readonly record struct Segment(Point3 Start, Point3 End);
 internal readonly record struct Surface(Side Side, Face[] Faces, Segment? Axis = null);
-internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double Depth)
+internal sealed record Footprint(Face Body, Point3[] Planes, Point3 Gaps);
+internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double Depth, Footprint Patch)
 {
     public bool IsVertex => Weights.Max >= 1 - ProjectedContacts.ClipSlack;
 }
@@ -17,6 +18,7 @@ internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double D
 internal static class ProjectedContacts
 {
     public const double DepthTolerance = 1e-7;
+    private const int PanelPlanes = 3, MaxPlanes = PanelPlanes + 3 + 2;
     private const double MinArea = 1e-14;
     public const double ClipSlack = 1e-11;
 
@@ -68,7 +70,7 @@ internal static class ProjectedContacts
                 var bounds = body.Bounds;
                 for (int i = 0; i < panel.Length; i++)
                     if (bounds.Overlaps(panel[i].Bounds))
-                        Intersect(i, panel[i].Triangle, body, det, sign, surface.Axis, hits);
+                        Intersect(i, panel[i].Triangle, face, body, det, sign, surface.Axis, hits);
             }
         }
         return hits;
@@ -83,7 +85,8 @@ internal static class ProjectedContacts
 
     // In panel barycentrics the gap is affine. Its extrema lie at intersections of
     // two boundaries, including edge crossings missed by vertex and centroid tests.
-    private static void Intersect(int face, Triangle cloth, Triangle body, double det, int sign, Segment? axis, List<Hit> hits)
+    private static void Intersect(int face, Triangle cloth, Face source, Triangle body, double det, int sign,
+        Segment? axis, List<Hit> hits)
     {
         var a = body.Weights(cloth.A, det);
         var b = body.Weights(cloth.B, det);
@@ -91,7 +94,7 @@ internal static class ProjectedContacts
         Point3 z = body.Heights, heights = new(a.Dot(z), b.Dot(z), c.Dot(z));
         Point3 gaps = sign * (heights - cloth.Heights);
         // Half-planes in the panel triangle's barycentric coordinates.
-        Span<Point3> lines = stackalloc Point3[8];
+        Span<Point3> lines = stackalloc Point3[MaxPlanes];
         lines[0] = new(-1, -1, 1);
         lines[1] = new(1, 0, 0);
         lines[2] = new(0, 1, 0);
@@ -108,21 +111,45 @@ internal static class ProjectedContacts
             lines[7] = Affine(1 - x, 1 - y, 1 - w);
         }
         else lines = lines[..6];
+        Footprint? patch = null;
         for (int i = 0; i < lines.Length; i++)
             for (int j = i + 1; j < lines.Length; j++)
             {
-                Point3 l = lines[i], r = lines[j];
-                double determinant = l.X * r.Y - l.Y * r.X;
-                if (determinant == 0) continue;
-                double u = (l.Y * r.Z - l.Z * r.Y) / determinant, v = (r.X * l.Z - l.X * r.Z) / determinant;
-                bool valid = true;
-                foreach (var line in lines)
-                    if (line.X * u + line.Y * v + line.Z < -ClipSlack) { valid = false; break; }
-                if (!valid) continue;
-                Point3 weights = new(1 - u - v, u, v);
+                if (!TryVertex(lines, i, j, out var weights)) continue;
                 double depth = gaps.Dot(weights);
                 if (!double.IsFinite(depth)) throw new InvalidDataException("Nonfinite contact depth.");
-                hits.Add(new(face, weights, sign, depth));
+                patch ??= new Footprint(source, lines.ToArray(), gaps);
+                hits.Add(new(face, weights, sign, depth, patch));
             }
+    }
+
+    private static bool TryVertex(ReadOnlySpan<Point3> lines, int i, int j, out Point3 weights)
+    {
+        weights = default;
+        Point3 l = lines[i], r = lines[j];
+        double determinant = l.X * r.Y - l.Y * r.X;
+        if (determinant == 0) return false;
+        double u = (l.Y * r.Z - l.Z * r.Y) / determinant, v = (r.X * l.Z - l.X * r.Z) / determinant;
+        foreach (var line in lines)
+            if (line.X * u + line.Y * v + line.Z < -ClipSlack) return false;
+        weights = new(1 - u - v, u, v);
+        return true;
+    }
+
+    // Both clipped polygons use the same panel barycentrics. Their intersection
+    // can consist entirely of edge crossings, with no matching input corners.
+    public static double? MaximumOverlap(Footprint inside, Footprint outside)
+    {
+        Span<Point3> lines = stackalloc Point3[2 * MaxPlanes - PanelPlanes];
+        inside.Planes.CopyTo(lines);
+        outside.Planes.AsSpan(PanelPlanes).CopyTo(lines[inside.Planes.Length..]);
+        lines = lines[..(inside.Planes.Length + outside.Planes.Length - PanelPlanes)];
+        Point3 gap = inside.Gaps + outside.Gaps;
+        double? maximum = null;
+        for (int i = 0; i < lines.Length; i++)
+            for (int j = i + 1; j < lines.Length; j++)
+                if (TryVertex(lines, i, j, out var weights))
+                    maximum = Math.Max(maximum ?? double.NegativeInfinity, gap.Dot(weights));
+        return maximum;
     }
 }

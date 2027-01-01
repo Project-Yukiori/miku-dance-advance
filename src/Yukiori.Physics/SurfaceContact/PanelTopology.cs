@@ -58,7 +58,7 @@ internal sealed class PanelTopology
         }
     }
 
-    // Both the reversed half-edge and the endpoint partner must be unique.
+    // Require reciprocal unique half-edges. Multiple such seams can meet at a single node.
     public void Stitch(double distance, Func<int, int, bool> compatible)
     {
         var edges = Boundary().GroupBy(e => e.I < e.J ? (e.I, e.J) : (e.J, e.I))
@@ -87,12 +87,9 @@ internal sealed class PanelTopology
             return match;
         }
         Point3 Area(Face f) => (rest[f.B] - rest[f.A]).Cross(rest[f.C] - rest[f.A]);
-        var partners = new Dictionary<int, int>();
-        void Propose(int i, int j)
+        void Connect(int i, int j)
         {
-            if (i == j || open.Contains(i) || open.Contains(j)) return;
-            if (!partners.TryAdd(i, j) && partners[i] != j) partners[i] = -1;
-            if (!partners.TryAdd(j, i) && partners[j] != i) partners[j] = -1;
+            if (i != j && !open.Contains(i) && !open.Contains(j)) Join(i, j);
         }
         foreach (var edge in edges)
         {
@@ -103,11 +100,15 @@ internal sealed class PanelTopology
             // A match at all three corners belongs to explicit back pairing instead.
             if (Near(a, b) || Near(c, d) || Near(x, y) || Area(faces[f]) == default || Area(faces[g]) == default ||
                 !compatible(a, c) || !compatible(b, d)) continue;
-            Propose(a, c);
-            Propose(b, d);
+            Connect(a, c);
+            Connect(b, d);
         }
-        foreach (var (i, j) in partners)
-            if (j >= 0 && partners[j] == i) Join(i, j);
+
+        // Reject a whole junction if pairwise proximity was only transitive.
+        // Picking an arbitrary subset would make the result depend on face order.
+        foreach (var group in front.GroupBy(Root))
+            if (group.Count() > 2 && group.Any(i => group.Any(j => !Near(i, j))))
+                foreach (int i in group) parent[i] = i;
     }
 
     public void AttachBack(IReadOnlyDictionary<int, int> pairs, Func<int, int, bool> compatible)

@@ -112,6 +112,37 @@ public sealed class PmxPanelMapTests
     }
 
     [Fact]
+    public void ThreeIslandsShareTheJunctionThroughIndependentEdgeMatches()
+    {
+        var model = Mesh([default, X, Y, default, Y, -X, default, -X, -Y],
+            [new(0, 1, 2), new(3, 4, 5), new(6, 7, 8)]);
+        var panel = new ContactPanel("fan", [2, 0, 1], Enumerable.Range(0, 9).ToArray());
+        var map = PmxPanelMap.Bind(model, panel, continuous: true);
+        Assert.Equal([0, 3, 6], map.NodeToSource[0]);
+        var p = Positions(model);
+        Assert.True(map.TryApply(p, Enumerable.Repeat(Z, 9).ToArray(), [Z / 8, default, default, default, default]));
+        Assert.Equal(Z / 8, p[0]);
+        Assert.Equal(p[0], p[3]);
+        Assert.Equal(p[0], p[6]);
+
+        var slit = PmxPanelMap.Bind(model, panel, true, [6]);
+        Assert.Equal([0, 3], slit.NodeToSource[0]);
+        Assert.NotEqual(slit.SourceToNode[0], slit.SourceToNode[6]);
+    }
+
+    [Fact]
+    public void EdgeChainsCannotWeldAcrossMoreThanTheSeamDistance()
+    {
+        var step = Z / 16384;
+        var model = Mesh([default, X, Y, step, Y, -X, 2 * step, -X, -Y],
+            [new(0, 1, 2), new(3, 4, 5), new(6, 7, 8)]);
+        var map = PmxPanelMap.Bind(model, new("fan", [0, 1, 2], []), true);
+        foreach (int i in new[] { 0, 3, 6 }) Assert.Single(map.NodeToSource[map.SourceToNode[i]]);
+        Assert.Equal(map.SourceToNode[2], map.SourceToNode[4]);
+        Assert.Equal(map.SourceToNode[5], map.SourceToNode[7]);
+    }
+
+    [Fact]
     public void SeamDiscoveryDoesNotClaimAnUnpairedReverseFace()
     {
         var model = Mesh([default, X, Y, X, default, Y], [new(0, 1, 2), new(3, 4, 5)]);

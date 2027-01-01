@@ -230,6 +230,29 @@ public sealed class SurfaceContactTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    public void PinchOnAdjacentFaceDoesNotCancelFeasibleCorrectionsAcrossSharedEdge(int sign)
+    {
+        Point3[] p = [default, X, Y, X + Y,
+            new(.1, .1, .01), new(.11, .1, .01), new(.1, .11, .01),
+            new(.7, .1, -.01), new(.71, .1, -.01), new(.7, .11, -.01),
+            new(1, 1, .01), new(.99, 1, .01), new(1, .99, .01),
+            new(1, 1, -.01), new(.99, 1, -.01), new(1, .99, -.01)];
+        Face[] faces = [new(0, 1, 2), new(1, 3, 2)];
+        Surface inside = new(Side.Inside, [new(4, 5, 6), new(10, 11, 12)]);
+        Surface outside = new(Side.Outside, [new(7, 9, 8), new(13, 15, 14)]);
+        double[] caps = [.1, .1, .1, .1];
+        double[] previous = [0, 0, 0, sign * .004];
+        var q = new SurfaceContactSolver(faces, caps).Solve(p, X, Y, [inside, outside], previous);
+        var reverse = new SurfaceContactSolver([faces[1], faces[0]], caps).Solve(p, X, Y, [outside, inside], previous);
+        Assert.Equal(q.Positions, reverse.Positions);
+        AssertClear(q.Positions, p[4..10]);
+        Assert.Equal(previous[3], q.Offsets[3]);
+    }
+
     [Fact]
     public void InitiallyClearOppositeSurfaceCanBlockTheProposedMove()
     {

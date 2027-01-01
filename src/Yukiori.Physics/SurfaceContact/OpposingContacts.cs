@@ -98,9 +98,61 @@ internal static class OpposingContacts
         return true;
     }
 
-    // Project onto the actual barycentric half-spaces. Only accept a solution
-    // once every witness in its connected contact region is satisfied. A true
-    // pinch elsewhere on the panel must not discard this region's correction.
+    private static bool TryProject(Panel mesh, Hit[] hits, double[] caps, double[] trial)
+    {
+        var opposing = hits.GroupBy(h => h.Face)
+            .Where(group => group.Any(h => h.Sign > 0) && group.Any(h => h.Sign < 0))
+            .Select(group => (Face: mesh.Faces[group.Key], Hits: group.ToArray())).ToArray();
+        for (int pass = 0; pass < MaxProjectionPasses; pass++)
+        {
+            foreach (var pair in opposing)
+                ProjectHeightDifference(pair.Face, pair.Hits, caps, trial);
+            bool changed = false;
+            foreach (var hit in hits)
+            {
+                double gap = Residual(mesh, hit, trial);
+                if (gap <= ProjectedContacts.DepthTolerance) continue;
+                changed |= Project(mesh.Faces[hit.Face], hit.Sign * hit.Weights, gap, caps, trial);
+            }
+            if (!changed) break;
+        }
+        return hits.All(h => Residual(mesh, h, trial) <= ProjectedContacts.DepthTolerance);
+    }
+
+    // Recover feasible slopes next to a pinch. On the other faces preserve the
+    // local allowance: neither side may exceed the total residual of the initial
+    // history-preserving pose. All faces still share the same vertex offsets.
+    private static Hit[] LocalBounds(Panel mesh, Hit[] region, double[] caps, double[] offsets, double[] trial)
+    {
+        List<Hit> bounds = [];
+        foreach (var group in region.GroupBy(h => h.Face))
+        {
+            var hits = group.ToArray();
+            var face = mesh.Faces[group.Key];
+            trial[face.A] = offsets[face.A];
+            trial[face.B] = offsets[face.B];
+            trial[face.C] = offsets[face.C];
+            // Honor the one-ring allowance on neighboring faces that already
+            // admit a common height. Only separated bounds require a new slope.
+            double lower = double.NegativeInfinity, upper = double.PositiveInfinity;
+            foreach (var hit in hits)
+            {
+                if (hit.Sign > 0) lower = Math.Max(lower, hit.Depth);
+                else upper = Math.Min(upper, -hit.Depth);
+            }
+            if (lower > upper + ProjectedContacts.DepthTolerance && TryProject(mesh, hits, caps, trial))
+            {
+                bounds.AddRange(hits);
+                continue;
+            }
+
+            double allowance = hits.GroupBy(h => h.Sign)
+                .Sum(side => Math.Max(0, side.Max(h => Residual(mesh, h, offsets))));
+            foreach (var hit in hits) bounds.Add(hit with { Depth = hit.Depth - allowance });
+        }
+        return bounds.ToArray();
+    }
+
     private static void Refine(Panel mesh, List<Hit> hits, double[] caps, double[] offsets)
     {
         var parent = Enumerable.Range(0, mesh.Count).ToArray();
@@ -119,26 +171,16 @@ internal static class OpposingContacts
         }
 
         var trial = offsets.ToArray();
-        foreach (var region in ProjectedContacts.Ordered(mesh, active).GroupBy(h => Root(mesh.Faces[h.Face].A)))
+        foreach (var group in ProjectedContacts.Ordered(mesh, active).GroupBy(h => Root(mesh.Faces[h.Face].A)))
         {
+            var region = group.ToArray();
             if (region.All(h => Residual(mesh, h, offsets) <= ProjectedContacts.DepthTolerance)) continue;
-            var opposing = region.GroupBy(h => h.Face)
-                .Where(group => group.Any(h => h.Sign > 0) && group.Any(h => h.Sign < 0))
-                .Select(group => (Face: mesh.Faces[group.Key], Hits: group.ToArray())).ToArray();
-            for (int pass = 0; pass < MaxProjectionPasses; pass++)
+            if (!TryProject(mesh, region, caps, trial))
             {
-                foreach (var pair in opposing)
-                    ProjectHeightDifference(pair.Face, pair.Hits, caps, trial);
-                bool changed = false;
-                foreach (var hit in region)
-                {
-                    double gap = Residual(mesh, hit, trial);
-                    if (gap <= ProjectedContacts.DepthTolerance) continue;
-                    changed |= Project(mesh.Faces[hit.Face], hit.Sign * hit.Weights, gap, caps, trial);
-                }
-                if (!changed) break;
+                var bounds = LocalBounds(mesh, region, caps, offsets, trial);
+                offsets.CopyTo(trial, 0);
+                if (!TryProject(mesh, bounds, caps, trial)) continue;
             }
-            if (region.Any(h => Residual(mesh, h, trial) > ProjectedContacts.DepthTolerance)) continue;
             foreach (var hit in region)
             {
                 var face = mesh.Faces[hit.Face];

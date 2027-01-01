@@ -21,8 +21,8 @@ public readonly record struct LimbAxis(Vector3 Start, Vector3 End);
 public sealed record LimbInfluence(int Bone, int RotationSource, float Ratio, double Weight, double? TwistErrorRadians);
 
 /// <summary>Zero-based source indices. Chain includes both joints. Influences exclude the distal joint
-/// and include verified fractional rotation branches. Length uses authored rest positions. The three
-/// axes retain measured translations without rescaling them to match Length.</summary>
+/// except on finger shafts, and include verified fractional rotation branches. Length uses authored
+/// rest positions. The three axes retain measured translations without rescaling to match Length.</summary>
 public sealed record LimbEvidence(IReadOnlyList<int> Chain, IReadOnlyList<LimbInfluence> Influences,
     double Length, double BendErrorOverHeight, LimbAxis Bind, LimbAxis Bend, LimbAxis Twist,
     IReadOnlyList<int> SupportFaces, IReadOnlyList<int> SupportVertices, double ConnectedSpan);
@@ -49,21 +49,40 @@ public static class PmxLimbAdapter
         foreach (var side in Enum.GetValues<LimbSide>())
         foreach (var part in Enum.GetValues<LimbPart>())
         {
-            var (start, end) = skeleton.Controls(side, part);
-            var best = skeleton.Candidates(part, start, end)
-                .Select(surface.Evaluate)
-                .OfType<PmxLimbSurface.Match>()
-                .OrderByDescending(result => result.SurfaceMass)
-                .ThenByDescending(result => result.TotalWeight)
-                .FirstOrDefault();
-            var confidence = best == null ? LimbConfidence.Unknown
-                : skeleton.Scale.Confidence == LimbConfidence.High && best.Evidence.ConnectedSpan >= MinimumSpan
-                    ? LimbConfidence.High : LimbConfidence.Limited;
-            locations.Add(new(side, part, start, end, confidence, best?.Evidence));
+            locations.Add(Locate(skeleton, surface, new(side, part)).Location);
         }
         return new(skeleton.Scale, locations);
+    }
+
+    internal static (LimbLocation Location, ShapeRejection Reason, IEnumerable<int> Bones) Locate(PmxLimbSkeleton skeleton,
+        PmxLimbSurface surface, LimbKey key)
+    {
+        var (start, end) = key.Finger == null ? skeleton.Controls(key.Side, key.Part)
+            : skeleton.FingerEnds(key.Side, key.Finger.Value);
+        var candidates = (key.Finger == null ? skeleton.Candidates(key.Part, start, end)
+            : skeleton.FingerCandidates(key.Side, key.Finger.Value, start, end)).ToArray();
+        var best = candidates.Select(surface.Evaluate)
+            .OfType<PmxLimbSurface.Match>()
+            .OrderByDescending(result => result.SurfaceMass)
+            .ThenByDescending(result => result.TotalWeight)
+            .FirstOrDefault();
+
+        var confidence = best == null ? LimbConfidence.Unknown
+            : skeleton.Scale.Confidence == LimbConfidence.High && best.Evidence.ConnectedSpan >= MinimumSpan
+                ? LimbConfidence.High : LimbConfidence.Limited;
+        var reason = start < 0 || end < 0 ? ShapeRejection.MissingAnchor
+            : skeleton.Scale.Confidence != LimbConfidence.High ? ShapeRejection.UnreliableScale
+            : candidates.Length == 0 ? ShapeRejection.UnverifiedChain
+            : best == null ? ShapeRejection.InsufficientWeight : ShapeRejection.None;
+        // A failed weight test prevents automatic geometry. Retain verified bone
+        // links for permission checks even when a manual capsule supplies the shape.
+        var bones = best?.Evidence.Influences.Select(i => i.Bone) ?? candidates.SelectMany(c => c.Members);
+        return (new(key.Side, key.Part, start, end, confidence, best?.Evidence), reason, bones);
     }
 }
 
 internal sealed record LimbCandidate(LimbPart Part, int[] Chain, Dictionary<int, double> Twists,
-    Segment Axis, double Radius, double BendError, LimbAxis Bind, LimbAxis Bend, LimbAxis Twist);
+    Segment Axis, double Radius, double BendError, LimbAxis Bind, LimbAxis Bend, LimbAxis Twist, bool Finger = false)
+{
+    public IEnumerable<int> Members => Finger ? Chain : Chain.SkipLast(1).Concat(Twists.Keys);
+}

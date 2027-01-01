@@ -93,6 +93,7 @@ public sealed class YukioriThreeEBoundaryTests
         "PmxExtendedMorphAdapter.cs",
         "PmxImpulseMorphAdapter.cs",
         "PmxLimbAdapter.cs",
+        "PmxLimbShapes.cs",
         "PmxLimbSkeleton.cs",
         "PmxLimbSurface.cs",
         "PmxMaterialMorphAdapter.cs",

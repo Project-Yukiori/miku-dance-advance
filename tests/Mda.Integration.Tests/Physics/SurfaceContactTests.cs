@@ -187,12 +187,30 @@ public sealed class SurfaceContactTests
         var result = solver.Solve(pose, X, Y, [inside, outside]);
         Assert.Equal(result.Offsets, solver.Solve(pose, X, Y, [outside, inside]).Offsets);
         var q = result.Positions;
-        foreach (var point in pose[6..12])
+        AssertClear(q, pose[6..12]);
+        Assert.Equal(pose[3..6], q[3..6]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void CloseOpposingContactsConstrainSlopeAsWellAsHeight(int sign)
+    {
+        const double depth = .002;
+        static Point3[] Patch(double x, double z) => [new(x, .15, z), new(x + .01, .15, z), new(x, .16, z)];
+        Point3[] pose = [default, X, Y, .. Patch(.4 - sign * .05, depth), .. Patch(.4 + sign * .05, -depth)];
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        var q = solver.Solve(pose, X, Y, [Inside, new(Side.Outside, [new(6, 8, 7)])]).Positions;
+        AssertClear(q, pose[3..]);
+    }
+
+    private static void AssertClear(Point3[] q, Point3[] points)
+    {
+        foreach (var point in points)
         {
             double height = (1 - point.X - point.Y) * q[0].Z + point.X * q[1].Z + point.Y * q[2].Z;
             Assert.True(Math.Sign(point.Z) * (point.Z - height) <= 1e-7);
         }
-        Assert.Equal(pose[3..6], q[3..6]);
     }
 
     [Fact]

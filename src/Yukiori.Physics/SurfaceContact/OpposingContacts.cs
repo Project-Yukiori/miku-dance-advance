@@ -66,6 +66,38 @@ internal static class OpposingContacts
     private static double Residual(Panel mesh, Hit hit, double[] offsets) =>
         hit.Depth - hit.Sign * hit.Weights.Dot(mesh.Faces[hit.Face].Sample(offsets));
 
+    // Two nearby opposing witnesses have nearly opposite gradients. Their sum
+    // directly constrains the height difference, avoiding slow alternating steps
+    // that mainly translate the face and barely change its slope.
+    private static void ProjectHeightDifference(Face face, Hit[] hits, double[] caps, double[] trial)
+    {
+        var sample = face.Sample(trial);
+        double lower = double.NegativeInfinity, upper = double.NegativeInfinity;
+        Point3 inside = default, outside = default;
+        foreach (var hit in hits)
+        {
+            double gap = hit.Depth - hit.Sign * hit.Weights.Dot(sample);
+            if (hit.Sign > 0 && gap > lower) (lower, inside) = (gap, hit.Weights);
+            if (hit.Sign < 0 && gap > upper) (upper, outside) = (gap, hit.Weights);
+        }
+        if (lower + upper > ProjectedContacts.DepthTolerance)
+            Project(face, inside - outside, lower + upper, caps, trial);
+    }
+
+    private static bool Project(Face face, Point3 gradient, double gap, double[] caps, double[] trial)
+    {
+        double Free(int i, double weight) =>
+            Math.Abs(weight) > ProjectedContacts.ClipSlack && Math.Sign(weight) * trial[i] < caps[i] ? weight : 0;
+        Point3 w = new(Free(face.A, gradient.X), Free(face.B, gradient.Y), Free(face.C, gradient.Z));
+        double norm = w.Dot(w);
+        if (norm == 0) return false;
+        var delta = (gap / norm) * w;
+        trial[face.A] = Math.Clamp(trial[face.A] + delta.X, -caps[face.A], caps[face.A]);
+        trial[face.B] = Math.Clamp(trial[face.B] + delta.Y, -caps[face.B], caps[face.B]);
+        trial[face.C] = Math.Clamp(trial[face.C] + delta.Z, -caps[face.C], caps[face.C]);
+        return true;
+    }
+
     // Project onto the actual barycentric half-spaces. Only accept a solution
     // once every witness in its connected contact region is satisfied. A true
     // pinch elsewhere on the panel must not discard this region's correction.
@@ -90,24 +122,19 @@ internal static class OpposingContacts
         foreach (var region in ProjectedContacts.Ordered(mesh, active).GroupBy(h => Root(mesh.Faces[h.Face].A)))
         {
             if (region.All(h => Residual(mesh, h, offsets) <= ProjectedContacts.DepthTolerance)) continue;
+            var opposing = region.GroupBy(h => h.Face)
+                .Where(group => group.Any(h => h.Sign > 0) && group.Any(h => h.Sign < 0))
+                .Select(group => (Face: mesh.Faces[group.Key], Hits: group.ToArray())).ToArray();
             for (int pass = 0; pass < MaxProjectionPasses; pass++)
             {
+                foreach (var pair in opposing)
+                    ProjectHeightDifference(pair.Face, pair.Hits, caps, trial);
                 bool changed = false;
                 foreach (var hit in region)
                 {
                     double gap = Residual(mesh, hit, trial);
                     if (gap <= ProjectedContacts.DepthTolerance) continue;
-                    var face = mesh.Faces[hit.Face];
-                    double Free(int i, double weight) =>
-                        weight > ProjectedContacts.ClipSlack && hit.Sign * trial[i] < caps[i] ? weight : 0;
-                    Point3 w = new(Free(face.A, hit.Weights.X), Free(face.B, hit.Weights.Y), Free(face.C, hit.Weights.Z));
-                    double norm = w.Dot(w);
-                    if (norm == 0) continue;
-                    var delta = (hit.Sign * gap / norm) * w;
-                    trial[face.A] = Math.Clamp(trial[face.A] + delta.X, -caps[face.A], caps[face.A]);
-                    trial[face.B] = Math.Clamp(trial[face.B] + delta.Y, -caps[face.B], caps[face.B]);
-                    trial[face.C] = Math.Clamp(trial[face.C] + delta.Z, -caps[face.C], caps[face.C]);
-                    changed = true;
+                    changed |= Project(mesh.Faces[hit.Face], hit.Sign * hit.Weights, gap, caps, trial);
                 }
                 if (!changed) break;
             }

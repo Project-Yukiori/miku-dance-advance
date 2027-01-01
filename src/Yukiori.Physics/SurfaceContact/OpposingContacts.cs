@@ -152,81 +152,64 @@ internal static class OpposingContacts
         return hits.All(h => Residual(mesh, h, trial) <= ProjectedContacts.DepthTolerance);
     }
 
-    // Relax only overlapping footprints in the neighborhood of an actual pinch. Vertex
-    // bounds can overlap merely because two distant contacts share a triangle.
-    // A separate one-sided patch keeps its depth, even on the pinched face itself.
-    private static Hit[] LocalBounds(Panel mesh, Hit[] region, double[] caps, double[]? previous)
+    // Rebuild each interval at its own position. Retain single-sided
+    // witnesses outside a pinch, even on the very same source triangle.
+    private static (Hit[] Local, Hit[]? Fallback) LocalBounds(Panel mesh, Hit[] region, double[] caps, double[]? previous)
     {
-        var overlap = new double[mesh.Count];
         var budget = new Dictionary<Face, double>();
-        List<Hit> bounds = [];
-        List<(int Face, Footprint Inner, Footprint Outer, Point3 Weights)> samples = [];
+        var overlap = new double[mesh.Count];
+        var samples = ProjectedContacts.Envelope(region).ToArray();
+        foreach (var (first, opposite, _) in samples)
+        {
+            if (opposite is not Hit other) continue;
+            double gap = first.Depth + other.Depth;
+            if (gap <= ProjectedContacts.DepthTolerance) continue;
+            budget[first.Patch.Body] = Math.Max(budget.GetValueOrDefault(first.Patch.Body), gap);
+            budget[other.Patch.Body] = Math.Max(budget.GetValueOrDefault(other.Patch.Body), gap);
+            foreach (int i in mesh.Faces[first.Face].Ids) overlap[i] = Math.Max(overlap[i], gap);
+        }
+
+        List<Hit> bounds = [], relaxed = [];
+        bool hasFallback = false;
         void Include(Hit hit, double allowance = 0)
         {
             double reach = hit.Weights.Dot(mesh.Faces[hit.Face].Sample(caps));
-            bounds.Add(hit with { Depth = Math.Min(hit.Depth - allowance, reach) });
+            bounds.Add(hit with { Depth = Math.Min(hit.Depth, reach) });
+            relaxed.Add(hit with { Depth = Math.Min(hit.Depth - allowance, reach) });
+            hasFallback |= allowance > 0;
         }
-        void IncludePair(int face, Footprint inner, Footprint outer, Point3 w, double peak)
+        foreach (var (first, opposite, crease) in samples)
         {
-            double lo = inner.Gaps.Dot(w), hi = -outer.Gaps.Dot(w);
+            var face = mesh.Faces[first.Face];
+            if (opposite is not Hit other)
+            {
+                // Offset footprints can require incompatible slopes immediately
+                // outside a pinch. Only retry with an allowance if exact bounds fail.
+                Include(first, Math.Min(budget.GetValueOrDefault(first.Patch.Body), face.Sample(overlap).Max));
+                continue;
+            }
+
+            double lo = first.Depth, hi = -other.Depth;
             if (lo > hi)
             {
                 (lo, hi) = (hi, lo);
-                // Hold the deepest point of a sloped pinch on its arrival
-                // side when the previous offset is still admissible.
-                if (previous != null && peak > ProjectedContacts.DepthTolerance &&
+                // A clipped slope may have several local peaks. Hold the
+                // arrival side only at the deepest shared contact.
+                var difference = first.Patch.Gaps + other.Patch.Gaps;
+                double peak = Math.Max(budget.GetValueOrDefault(first.Patch.Body), budget.GetValueOrDefault(other.Patch.Body));
+                if (previous != null && (crease || difference.Max - difference.Min > ProjectedContacts.DepthTolerance) &&
                     hi - lo >= peak - ProjectedContacts.DepthTolerance)
                 {
-                    double held = w.Dot(mesh.Faces[face].Sample(previous));
+                    double held = first.Weights.Dot(face.Sample(previous));
                     if (held >= lo - ProjectedContacts.DepthTolerance && held <= hi + ProjectedContacts.DepthTolerance)
                         lo = hi = Math.Clamp(held, lo, hi);
                 }
             }
-            Include(new(face, w, 1, lo, inner));
-            Include(new(face, w, -1, -hi, outer));
+            Include(first with { Depth = lo });
+            Include(other with { Depth = -hi });
         }
-
-        foreach (var group in region.GroupBy(h => h.Face))
-        {
-            var face = mesh.Faces[group.Key];
-            var outside = group.Where(h => h.Sign < 0).Select(h => h.Patch).Distinct().ToArray();
-            foreach (var inner in group.Where(h => h.Sign > 0).Select(h => h.Patch).Distinct())
-                foreach (var outer in outside)
-                {
-                    var vertices = ProjectedContacts.CommonVertices(inner, outer);
-                    if (vertices.Count == 0) continue;
-                    var difference = inner.Gaps + outer.Gaps;
-                    double gap = vertices.Max(w => difference.Dot(w));
-                    foreach (var w in vertices)
-                        samples.Add((group.Key, inner, outer, w));
-                    if (gap <= ProjectedContacts.DepthTolerance) continue;
-                    budget[inner.Body] = Math.Max(budget.GetValueOrDefault(inner.Body), gap);
-                    budget[outer.Body] = Math.Max(budget.GetValueOrDefault(outer.Body), gap);
-                    overlap[face.A] = Math.Max(overlap[face.A], gap);
-                    overlap[face.B] = Math.Max(overlap[face.B], gap);
-                    overlap[face.C] = Math.Max(overlap[face.C], gap);
-                }
-        }
-
-        // Clipping a slope across several panel triangles creates extra
-        // local extrema. Only the deepest shared contact can lock history.
-        foreach (var (face, inner, outer, w) in samples)
-        {
-            var difference = inner.Gaps + outer.Gaps;
-            double peak = difference.Max - difference.Min > ProjectedContacts.DepthTolerance
-                ? Math.Max(budget.GetValueOrDefault(inner.Body), budget.GetValueOrDefault(outer.Body)) : 0;
-            IncludePair(face, inner, outer, w, peak);
-        }
-
-        foreach (var hit in region)
-        {
-            var face = mesh.Faces[hit.Face];
-            // Both the incident panel and the source triangle must belong
-            // to the pinch. A separate, feasible pair keeps its original bounds.
-            double allowance = Math.Min(budget.GetValueOrDefault(hit.Patch.Body), face.Sample(overlap).Max);
-            Include(hit, allowance);
-        }
-        return ProjectedContacts.Ordered(mesh, bounds).ToArray();
+        return (ProjectedContacts.Ordered(mesh, bounds).ToArray(),
+            hasFallback ? ProjectedContacts.Ordered(mesh, relaxed).ToArray() : null);
     }
 
     private static void Refine(Panel mesh, List<Hit> hits, double[] caps, double[] offsets, double[]? previous,
@@ -254,9 +237,13 @@ internal static class OpposingContacts
             if (!region.Any(needsCorrection)) continue;
             if (!TryProject(mesh, region, caps, trial))
             {
-                var bounds = LocalBounds(mesh, region, caps, previous);
-                offsets.CopyTo(trial, 0);
-                if (!TryProject(mesh, bounds, caps, trial)) continue;
+                var (bounds, fallback) = LocalBounds(mesh, region, caps, previous);
+                bool Retry(Hit[] constraints)
+                {
+                    offsets.CopyTo(trial, 0);
+                    return TryProject(mesh, constraints, caps, trial);
+                }
+                if (!Retry(bounds) && (fallback == null || !Retry(fallback))) continue;
             }
             foreach (var hit in region)
             {

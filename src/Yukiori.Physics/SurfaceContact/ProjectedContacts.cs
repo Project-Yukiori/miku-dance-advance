@@ -135,22 +135,75 @@ internal static class ProjectedContacts
         return true;
     }
 
+    // At each witness only the nearest blocking surface on each side counts.
+    // An occluded patch cannot narrow an inverted interval during a pinch.
+    private static Hit? Extreme(int face, Point3 w, Footprint[] patches, int sign, out bool crease)
+    {
+        Hit? best = null;
+        crease = false;
+        foreach (var patch in patches)
+        {
+            if (patch.Planes.Any(l => l.X * w.Y + l.Y * w.Z + l.Z < -ClipSlack)) continue;
+            double depth = patch.Gaps.Dot(w);
+            if (best is Hit current)
+            {
+                if (depth > current.Depth + DepthTolerance) crease = false;
+                else if (Math.Abs(depth - current.Depth) <= DepthTolerance)
+                {
+                    var change = current.Patch.Gaps - patch.Gaps;
+                    crease |= change.Max - change.Min > DepthTolerance;
+                }
+                if (depth <= current.Depth) continue;
+            }
+            best = new(face, w, sign, depth, patch);
+        }
+        return best;
+    }
+
+    public static IEnumerable<(Hit First, Hit? Opposite, bool Crease)> Envelope(Hit[] region)
+    {
+        foreach (var group in region.GroupBy(h => h.Face))
+        {
+            var patches = group.Select(h => (h.Sign, h.Patch)).Distinct()
+                .OrderBy(p => p.Sign).ThenBy(p => p.Patch.Body.A)
+                .ThenBy(p => p.Patch.Body.B).ThenBy(p => p.Patch.Body.C).ToArray();
+            var points = group.Select(h => h.Weights).ToHashSet();
+            for (int i = 0; i < patches.Length; i++)
+                for (int j = i + 1; j < patches.Length; j++)
+                {
+                    var a = patches[i];
+                    var b = patches[j];
+                    points.UnionWith(CommonVertices(a.Patch, b.Patch, a.Sign == b.Sign));
+                }
+
+            var inner = patches.Where(p => p.Sign > 0).Select(p => p.Patch).ToArray();
+            var outer = patches.Where(p => p.Sign < 0).Select(p => p.Patch).ToArray();
+            foreach (var w in points)
+            {
+                var inside = Extreme(group.Key, w, inner, 1, out bool ridge);
+                var outside = Extreme(group.Key, w, outer, -1, out bool valley);
+                if (inside is Hit lower) yield return (lower, outside, ridge || valley);
+                else if (outside is Hit upper) yield return (upper, null, false);
+            }
+        }
+    }
+
     // Both clipped polygons use the same panel barycentrics. Their intersection
     // can consist entirely of edge crossings, with no matching input corners.
-    public static List<Point3> CommonVertices(Footprint inside, Footprint outside)
+    private static List<Point3> CommonVertices(Footprint first, Footprint second, bool sameSide)
     {
         Span<Point3> lines = stackalloc Point3[2 * MaxPlanes - PanelPlanes];
-        inside.Planes.CopyTo(lines);
-        outside.Planes.AsSpan(PanelPlanes).CopyTo(lines[inside.Planes.Length..]);
-        lines = lines[..(inside.Planes.Length + outside.Planes.Length - PanelPlanes)];
+        first.Planes.CopyTo(lines);
+        second.Planes.AsSpan(PanelPlanes).CopyTo(lines[first.Planes.Length..]);
+        lines = lines[..(first.Planes.Length + second.Planes.Length - PanelPlanes)];
         List<Point3> vertices = [];
         for (int i = 0; i < lines.Length; i++)
             for (int j = i + 1; j < lines.Length; j++)
                 if (TryVertex(lines, lines[i], lines[j], out var weights))
                     vertices.Add(weights);
-        // Where the two heights cross, the feasible and inverted intervals
-        // meet. Those edge intersections are vertices of both sub-polygons.
-        var gap = inside.Gaps + outside.Gaps;
+        // A crossing switches the active surface on one side or separates
+        // a pinch from a feasible interval. Sample both ends of that line.
+        var gap = sameSide ? first.Gaps - second.Gaps : first.Gaps + second.Gaps;
         if (vertices.Any(w => gap.Dot(w) > DepthTolerance) && vertices.Any(w => gap.Dot(w) < -DepthTolerance))
         {
             var seam = Affine(gap.X, gap.Y, gap.Z);

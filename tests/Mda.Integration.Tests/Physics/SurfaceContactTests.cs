@@ -408,6 +408,40 @@ public sealed class SurfaceContactTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void OccludedSurfaceDoesNotDislodgeTheArrivalSide(int sign)
+    {
+        Point3[] Patch(double z) => [new(.25, .125, sign * z), new(.5, .125, sign * z), new(.25, .375, sign * z)];
+        Point3[] p = [default, X, Y, .. Patch(.02), .. Patch(.01), .. Patch(-.01)];
+        Surface At(int i, int side) => side > 0 ? new(Side.Inside, [new(i, i + 1, i + 2)]) :
+            new(Side.Outside, [new(i, i + 2, i + 1)]);
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        double[] previous = [sign * .015, sign * .015, sign * .015];
+        Surface deep = At(3, sign), hidden = At(6, sign), other = At(9, -sign);
+        Assert.Equal(previous, solver.Solve(p, X, Y, [deep, other], previous).Offsets);
+        Assert.Equal(previous, solver.Solve(p, X, Y, [hidden, other, deep], previous).Offsets);
+        Assert.Equal(previous, solver.Solve(p, X, Y, [deep, other, hidden], previous).Offsets);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void LocalPinchKeepsTheSurroundingOneSidedSurface(int sign)
+    {
+        double z = sign * .01;
+        Point3[] p = [default, X, Y,
+            new(.05, .05, z), new(.85, .05, z), new(.05, .85, z),
+            new(.15, .15, -z), new(.16, .15, -z), new(.15, .16, -z)];
+        Surface large = sign > 0 ? Inside : Outside;
+        Surface small = sign > 0 ? new(Side.Outside, [new(6, 8, 7)]) : new(Side.Inside, [new(6, 7, 8)]);
+        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        var q = solver.Solve(p, X, Y, [large, small]).Positions;
+        AssertClear(q, p[3..6]);
+        Assert.Equal(q, solver.Solve(p, X, Y, [small, large]).Positions);
+    }
+
     [Fact]
     public void TiltedPinchUsesTheHeightAtEachCorner()
     {

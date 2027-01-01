@@ -58,7 +58,7 @@ internal static class OpposingContacts
             if (Math.Abs(goal) > ProjectedContacts.DepthTolerance)
                 offsets[i] = Math.Clamp(goal, -caps[i], caps[i]);
         }
-        if (hits.Any(h => Residual(mesh, h, offsets) > ProjectedContacts.DepthTolerance))
+        if (hits.Any(h => !h.IsVertex && Residual(mesh, h, offsets) > ProjectedContacts.DepthTolerance))
             Refine(mesh, hits, caps, offsets);
         return offsets;
     }
@@ -174,7 +174,9 @@ internal static class OpposingContacts
         foreach (var group in ProjectedContacts.Ordered(mesh, active).GroupBy(h => Root(mesh.Faces[h.Face].A)))
         {
             var region = group.ToArray();
-            if (region.All(h => Residual(mesh, h, offsets) <= ProjectedContacts.DepthTolerance)) continue;
+            // At a vertex the conservative bound is already exact. A residual
+            // there alone does not justify undoing the one-ring allowance.
+            if (region.All(h => h.IsVertex || Residual(mesh, h, offsets) <= ProjectedContacts.DepthTolerance)) continue;
             if (!TryProject(mesh, region, caps, trial))
             {
                 var bounds = LocalBounds(mesh, region, caps, offsets, trial);

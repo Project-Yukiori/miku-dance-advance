@@ -9,7 +9,10 @@ namespace Yukiori.Physics.SurfaceContact;
 internal enum Side { Inside = 1, Outside = -1 }
 internal readonly record struct Segment(Point3 Start, Point3 End);
 internal readonly record struct Surface(Side Side, Face[] Faces, Segment? Axis = null);
-internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double Depth);
+internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double Depth)
+{
+    public bool IsVertex => Weights.Max >= 1 - ProjectedContacts.ClipSlack;
+}
 
 internal static class ProjectedContacts
 {

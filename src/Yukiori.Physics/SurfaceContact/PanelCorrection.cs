@@ -71,7 +71,7 @@ internal static class PanelCorrection
             if (rest <= ProjectedContacts.DepthTolerance) continue;
             // A vertex witness has an exact local solution. Spreading it again would
             // overshoot a uniform gap and disturb vertices that already have clearance.
-            if (hit.Weights.Max >= 1 - ProjectedContacts.ClipSlack)
+            if (hit.IsVertex)
             {
                 int vertex = hit.Weights.X == hit.Weights.Max ? face.A :
                     hit.Weights.Y == hit.Weights.Max ? face.B : face.C;

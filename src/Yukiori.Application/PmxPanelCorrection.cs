@@ -1,0 +1,109 @@
+// Copyright (c) 2026 luochen Yukitsune.
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+using System.Globalization;
+using System.Numerics;
+using Yukiori.Formats;
+using Yukiori.Physics.SurfaceContact;
+using static Yukiori.Application.PmxLimbSkeleton;
+
+namespace Yukiori.Application;
+
+/// <summary>Positive penetration witnesses before limiting. A witness alone does not imply movement.</summary>
+public sealed record PanelContactStep(int FirstFace, IReadOnlyDictionary<LimbPart, int> Witnesses,
+    double Scale, bool Releasing, bool Skipped);
+
+/// <summary>Sparse replacement positions in the input model space, indexed by original vertex.</summary>
+public sealed record PanelCorrectionStep(IReadOnlyDictionary<int, Vector3> Positions, IReadOnlyList<PanelContactStep> Panels);
+
+/// <summary>Automatic local post-skin correction on the selected hip side. Uses the forearm,
+/// palm and thigh support meshes. One instance per character and continuous fixed-step stream.
+/// Reference shapes gate eligibility only. No body, joint or animation data is written.</summary>
+public sealed class PmxPanelCorrection
+{
+    private static readonly PanelCorrectionStep Empty = new(
+        System.Collections.ObjectModel.ReadOnlyDictionary<int, Vector3>.Empty, []);
+    private const double LimitOverThigh = .02;
+    private readonly List<(int First, LocalPanel Panel, LimbPart[] Parts)> panels = [];
+    private readonly int hip, otherHip, start, end;
+
+    public ContactMode Mode { get; }
+    public AutomaticContacts Mapping { get; }
+
+    internal PmxPanelCorrection(PmxModel model, LimbSide side, ContactMode mode, AutomaticContacts mapping)
+    {
+        Mode = mode;
+        Mapping = mapping;
+        if (mapping.Hips is not { } hips) return;
+        (hip, otherHip) = side == LimbSide.Right ? hips : (hips.Left, hips.Right);
+        var limbs = mapping.Contacts.Where(c => c.Shape.Key.Side == side && c.Shape.Key.Finger == null &&
+            c.Shape.Key.Part is LimbPart.Thigh or LimbPart.Forearm or LimbPart.Palm).ToArray();
+        var thigh = limbs.Single(c => c.Shape.Key.Part == LimbPart.Thigh).Shape.Location;
+        if (thigh.Confidence != LimbConfidence.High || thigh.Evidence is not { } evidence) return;
+        start = evidence.Chain[0];
+        end = evidence.Chain[^1];
+        Face Triangle(int i)
+        {
+            var f = model.Faces[i];
+            return new(f.A, f.B, f.C);
+        }
+        foreach (var region in mapping.Regions)
+        {
+            if (region.Rejection != PanelRejection.None) continue;
+            int first = region.Faces[0];
+            string key = first.ToString(CultureInfo.InvariantCulture);
+            List<LocalSurface> surfaces = [];
+            List<LimbPart> parts = [];
+            foreach (var limb in limbs)
+            {
+                var rows = limb.Panels[key];
+                var allowed = Enumerable.Range(0, rows.Count).Where(i => rows[i].Targets.Count != 0).ToArray();
+                if (allowed.Length == 0 || limb.Shape.Location.Evidence is not { } support) continue;
+                var part = limb.Shape.Key.Part;
+                surfaces.Add(new(part == LimbPart.Thigh ? Side.Inside : Side.Outside,
+                    support.SupportFaces.Select(Triangle).ToArray(), allowed,
+                    rows.SelectMany(row => row.Targets).Distinct().ToArray()));
+                parts.Add(part);
+            }
+            if (surfaces.Count == 0) continue;
+            var panel = new LocalPanel(region.Faces.Select(Triangle).ToArray(), region.Transition,
+                LimitOverThigh * evidence.Length, surfaces.ToArray());
+            panels.Add((first, panel, parts.ToArray()));
+        }
+    }
+
+    public void Reset()
+    {
+        foreach (var item in panels) item.Panel.Reset();
+    }
+
+    /// <summary>Supply uncorrected skinned positions and bone origins in the same upright,
+    /// +Y model space, once per fixed step. Call Reset on discontinuities. Off reads neither span.</summary>
+    public PanelCorrectionStep Step(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> bones)
+    {
+        if (panels.Count == 0) return Empty;
+        var a = Point(bones[hip]);
+        var b = Point(bones[otherHip]);
+        var outward = new Point3(a.X - b.X, 0, a.Z - b.Z);
+        var axis = new Segment(Point(bones[start]), Point(bones[end]));
+        if (!a.IsFinite || !b.IsFinite || !axis.Start.IsFinite || !axis.End.IsFinite ||
+            outward.Length() <= ProjectedContacts.DepthTolerance ||
+            (axis.End - axis.Start).Length() <= ProjectedContacts.DepthTolerance)
+        {
+            Reset();
+            return Empty;
+        }
+        Dictionary<int, Vector3> updates = [];
+        List<PanelContactStep> diagnostics = [];
+        var normal = outward.Unit();
+        foreach (var (first, panel, parts) in panels)
+        {
+            var step = panel.Step(positions, .5 * (a + b), normal, axis, updates);
+            diagnostics.Add(new(first, parts.Zip(step.Witnesses).ToDictionary(), step.Scale, step.Releasing, step.Skipped));
+        }
+        return new(updates, diagnostics);
+    }
+}

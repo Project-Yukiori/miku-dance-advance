@@ -100,6 +100,7 @@ public sealed class YukioriThreeEBoundaryTests
         "PmxMaterialMorphAdapter.cs",
         "PmxMorphAdapter.cs",
         "PmxMorphWeights.cs",
+        "PmxPanelCorrection.cs",
         "PmxPanelMap.cs",
         "PmxSoftBodyAdapter.cs",
         "PmxSoftBodyPlayback.cs",

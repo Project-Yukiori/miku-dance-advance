@@ -77,6 +77,81 @@ internal static class ProjectedContacts
         return hits;
     }
 
+    // Local post-skin pass. A projected overlap alone can put a distant, already
+    // separated surface on the wrong side. Require a strict mesh crossing first.
+    internal static List<Hit> CollectLocal(Panel mesh, Point3[] projected, int[] allowed, Surface surface)
+    {
+        var candidates = new List<(int Index, Triangle Triangle, Box Bounds)>();
+        foreach (int index in allowed)
+        {
+            var cloth = new Triangle(projected, mesh.Faces[index]);
+            if (cloth.Heights.Min > 0 && cloth.Det > MinArea)
+                candidates.Add((index, cloth, cloth.Bounds));
+        }
+        if (candidates.Count == 0) return [];
+
+        bool HasCrossing()
+        {
+            foreach (var face in surface.Faces)
+            {
+                var body = new Triangle(projected, face);
+                var bounds = body.Bounds;
+                foreach (var (_, cloth, box) in candidates)
+                    if (bounds.Overlaps(box) && body.Heights.Min <= cloth.Heights.Max &&
+                        body.Heights.Max >= cloth.Heights.Min && Crosses(cloth, body)) return true;
+            }
+            return false;
+        }
+
+        if (!HasCrossing()) return [];
+        List<Hit> hits = [];
+        int sign = (int)surface.Side;
+        foreach (var face in surface.Faces)
+        {
+            var body = new Triangle(projected, face);
+            double det = body.Det;
+            if (sign * det <= MinArea) continue;
+            var bounds = body.Bounds;
+            foreach (var (index, cloth, box) in candidates)
+                if (bounds.Overlaps(box))
+                    Intersect(index, cloth, face, body, det, sign, surface.Axis, hits);
+        }
+        return hits;
+    }
+
+    private static bool Crosses(Triangle a, Triangle b)
+    {
+        var na = (a.B - a.A).Cross(a.C - a.A);
+        var nb = (b.B - b.A).Cross(b.C - b.A);
+        var axis = na.Cross(nb);
+        return Interval(a, b.A, nb, axis, out var x) && Interval(b, a.A, na, axis, out var y) &&
+            Math.Min(x.High, y.High) - Math.Max(x.Low, y.Low) > DepthTolerance * axis.Length();
+    }
+
+    // Intersect each triangle with the other plane and compare intervals along
+    // the common line. Coplanar, tangent and degenerate triangles cannot activate.
+    private static bool Interval(Triangle t, Point3 origin, Point3 normal, Point3 axis,
+        out (double Low, double High) interval)
+    {
+        interval = default;
+        double a = (t.A - origin).Dot(normal), b = (t.B - origin).Dot(normal), c = (t.C - origin).Dot(normal);
+        double epsilon = DepthTolerance * normal.Length();
+        if (Math.Min(a, Math.Min(b, c)) >= -epsilon || Math.Max(a, Math.Max(b, c)) <= epsilon) return false;
+        double low = double.PositiveInfinity, high = double.NegativeInfinity;
+        void Cut(Point3 p, Point3 q, double u, double v)
+        {
+            if ((u >= 0) == (v >= 0)) return;
+            double value = (p + (u / (u - v)) * (q - p)).Dot(axis);
+            low = Math.Min(low, value);
+            high = Math.Max(high, value);
+        }
+        Cut(t.A, t.B, a, b);
+        Cut(t.B, t.C, b, c);
+        Cut(t.C, t.A, c, a);
+        interval = (low, high);
+        return true;
+    }
+
     public static IOrderedEnumerable<Hit> Ordered(Panel mesh, IEnumerable<Hit> hits) =>
         hits.OrderByDescending(h => h.Depth)
             .ThenBy(h => mesh.Faces[h.Face].A).ThenBy(h => mesh.Faces[h.Face].B).ThenBy(h => mesh.Faces[h.Face].C)

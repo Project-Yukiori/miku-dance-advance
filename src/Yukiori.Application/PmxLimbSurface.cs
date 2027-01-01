@@ -4,6 +4,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using System.Numerics;
 using System.Text;
 using Yukiori.Formats;
 using Yukiori.Physics.SurfaceContact;
@@ -78,9 +79,40 @@ internal sealed class PmxLimbSurface
         return share;
     }
 
+    public PanelRegion[] IdentifyPanels(PanelFrame frame, Matrix4x4[][] probes)
+    {
+        var bindings = model.Vertices.Select(Influences).ToArray();
+        var excluded = new HashSet<int>();
+        for (int i = 0; i < regions.Length; i++)
+            if (!IsSurface(model.Materials[i]))
+                excluded.UnionWith(Enumerable.Range(regions[i].First, regions[i].Count));
+        return new PanelRecognition(frame, points, faces, bindings, probes).Identify(excluded);
+    }
+
+    private Influence[] Influences(PmxVertex v)
+    {
+        int count = PmxCharacterRigAdapter.WeightSlots(v.WeightType);
+        if (count == 0) return [];
+        // Require original evidence. Playback normalization would hide invalid totals
+        // or make unlike source weights appear identical on opposite seam edges.
+        var result = new Dictionary<int, double>(count);
+        for (int i = 0; i < 4; i++)
+        {
+            float weight = v.BoneWeights[i];
+            if (weight == 0) continue;
+            int bone = v.BoneIndices[i];
+            if (i >= count || (uint)bone >= weights.Length || !float.IsFinite(weight) || weight < 0) return [];
+            result[bone] = result.GetValueOrDefault(bone) + weight;
+        }
+        return result.OrderBy(p => p.Key).Select(p => new Influence(p.Key, p.Value)).ToArray();
+    }
+
+    private static bool IsSurface(PmxMaterial material) =>
+        (material.DrawMode & (PmxDrawModeFlags.DrawPoint | PmxDrawModeFlags.DrawLine)) == 0;
+
     private static bool Confirmed(PmxMaterial material, LimbPart part)
     {
-        if ((material.DrawMode & (PmxDrawModeFlags.DrawPoint | PmxDrawModeFlags.DrawLine)) != 0) return false;
+        if (!IsSurface(material)) return false;
         string key = material.Name.Normalize(NormalizationForm.FormKC).TrimEnd('+', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9')
             .ToUpperInvariant();
         return key is "肌" or "皮肤" or "皮膚" or "體" or "体" or "SKIN" or "BODY"

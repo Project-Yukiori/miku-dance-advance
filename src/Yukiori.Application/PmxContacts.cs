@@ -4,6 +4,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using System.Globalization;
 using Yukiori.Formats;
 using Yukiori.Physics.SurfaceContact;
 
@@ -21,9 +22,32 @@ public sealed record FaceContact(int Face, ContactPermission Permission, IReadOn
 
 public sealed record LimbContacts(LimbShape Shape, IReadOnlyDictionary<string, IReadOnlyList<FaceContact>> Panels);
 
+/// <summary>Hip indices are absent for ambiguous rigs. Regions include rejected candidates.
+/// Contacts are keyed by the invariant decimal index of the first face in each accepted region.</summary>
+public sealed record AutomaticContacts((int Right, int Left)? Hips, IReadOnlyList<PanelRegion> Regions,
+    IReadOnlyList<LimbContacts> Contacts);
+
 /// <summary>Opt-in contact mapping at bind time. Does not modify the model or register bodies.</summary>
 public static class PmxContacts
 {
+    /// <summary>Analyze once at import. Assumes a +Y upright bilateral rig and weighted
+    /// hanging chains. Narrow, detached or rigid panels can be missed. Coats and segmented
+    /// armor with similar joints can also qualify. Only per-face Targets may be moved.</summary>
+    public static AutomaticContacts AnalyzeAutomatic(PmxModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var skeleton = new PmxLimbSkeleton(model.Bones);
+        var surface = new PmxLimbSurface(model, skeleton.BodyBones());
+        var frame = skeleton.PanelReference(model.RigidBodies.Where(b => b.Operation != PmxRigidBodyOperation.Static)
+            .Select(b => b.BoneIndex).ToHashSet());
+        var regions = frame == null ? [] : surface.IdentifyPanels(frame, skeleton.Probes);
+        var panels = regions.Where(p => p.Rejection == PanelRejection.None).Select(p =>
+            new ContactPanel(p.Faces[0].ToString(CultureInfo.InvariantCulture), p.Faces,
+                p.Transition.Concat(p.Free).ToArray()));
+        var shapes = PmxLimbShapes.Analyze(model, skeleton, surface, null);
+        return new(frame == null ? null : (frame.Right, frame.Left), regions, Bind(model, panels, shapes));
+    }
+
     public static IReadOnlyList<LimbContacts> Analyze(PmxModel model, IEnumerable<ContactPanel> panels) =>
         Bind(model, panels, PmxLimbShapes.Analyze(model));
 

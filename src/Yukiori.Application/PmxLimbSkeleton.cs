@@ -45,6 +45,12 @@ internal sealed class PmxLimbSkeleton
         twist = Probe(animator, [("腕捩", Vector3.UnitX, .52f), ("手捩", Vector3.UnitX, -.71f)], twisting: true);
     }
 
+    public PanelFrame? PanelReference(HashSet<int> dynamicBones) =>
+        PanelFrame.Find(bones.Select((b, i) => new PanelBone(Rest(i), b.ParentIndex,
+            b.Append is { Rotate: true }, dynamicBones.Contains(i))).ToArray());
+
+    public Matrix4x4[][] Probes => [bind, bend, twist];
+
     private Matrix4x4[] Probe(CharacterAnimator animator, (string Joint, Vector3 Axis, float Angle)[] commands,
         bool twisting = false)
     {

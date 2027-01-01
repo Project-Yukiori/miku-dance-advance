@@ -45,9 +45,14 @@ public static class PmxLimbShapes
     private static List<LimbShape> AnalyzeCore(PmxModel model, LimbProfile? profile)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var edits = profile?.Overrides.ToDictionary() ?? [];
         var skeleton = new PmxLimbSkeleton(model.Bones);
-        var surface = new PmxLimbSurface(model, skeleton.BodyBones());
+        return Analyze(model, skeleton, new PmxLimbSurface(model, skeleton.BodyBones()), profile);
+    }
+
+    internal static List<LimbShape> Analyze(PmxModel model, PmxLimbSkeleton skeleton,
+        PmxLimbSurface surface, LimbProfile? profile)
+    {
+        var edits = profile?.Overrides.ToDictionary() ?? [];
         var result = new List<LimbShape>();
         foreach (var key in Keys())
         {

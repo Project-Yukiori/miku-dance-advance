@@ -44,17 +44,20 @@ public static class PmxCharacterRigAdapter
             b.Flags.HasFlag(PmxBoneFlags.FixedAxis)?b.FixedAxis:null);
     }
 
+    internal static int WeightSlots(PmxVertexWeightType kind) => kind switch
+    {
+        PmxVertexWeightType.Bdef1 => 1,
+        PmxVertexWeightType.Bdef4 or PmxVertexWeightType.Qdef => 4,
+        PmxVertexWeightType.Bdef2 or PmxVertexWeightType.Sdef => 2,
+        _ => 0
+    };
+
     internal static SkinBinding CreateBinding(PmxVertex v,int boneCount,bool allowFallback=true)
     {
         var kind=(SkinningKind)v.WeightType;
         if(!Enum.IsDefined(kind))return RawBinding(kind,v);
 
-        int slots=kind switch
-        {
-            SkinningKind.Bdef1=>1,
-            SkinningKind.Bdef4 or SkinningKind.Qdef=>4,
-            _=>2,
-        };
+        int slots=WeightSlots(v.WeightType);
 
         Span<int> bones=stackalloc int[4];
         Span<float> weights=stackalloc float[4];

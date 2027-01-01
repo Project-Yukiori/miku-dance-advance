@@ -165,6 +165,22 @@ public sealed class PmxLimbShapeTests
         }
     }
 
+    [Theory]
+    [InlineData(.25f, .001f, ShapeIssue.TooNarrow)]
+    [InlineData(.001f, .25f, ShapeIssue.TooNarrow)]
+    [InlineData(.5f, .001f, ShapeIssue.TooWide | ShapeIssue.TooNarrow)]
+    [InlineData(.25f, .125f, ShapeIssue.None)]
+    public void BoxRequiresBothTransverseHalfExtentsInRange(float width, float depth, ShapeIssue issues)
+    {
+        var box = Body(Arm, width, height: 1, shape: PmxRigidBodyShape.Box, depth: depth);
+        var row = Select(Tube().Model(bodies: [box]));
+        var measurement = Assert.Single(row.Analysis.Measurements);
+        Assert.Equal(1, measurement.Coverage, 6);
+        Assert.Equal(issues, measurement.Issues);
+        Assert.Equal(issues == ShapeIssue.None ? ShapeSource.Author : ShapeSource.Mesh, row.Reference.Source);
+        Assert.Equal([0], row.RelatedBodies);
+    }
+
     [Fact]
     public void SphereHasNoDirectionAndIgnoresUnusedHeight()
     {
@@ -257,10 +273,11 @@ public sealed class PmxLimbShapeTests
     }
 
     private static PmxRigidBody Body(int bone, float radius = .25f, float offset = 0, float height = 1.5f,
-        float degrees = 90, float center = 1, PmxRigidBodyShape shape = PmxRigidBodyShape.Capsule) => new()
+        float degrees = 90, float center = 1, PmxRigidBodyShape shape = PmxRigidBodyShape.Capsule,
+        float? depth = null) => new()
     {
         Name = "", EnglishName = "", BoneIndex = bone, Shape = shape, Group = 3, CollisionGroup = 0xFFBF,
-        ShapeSize = new(radius, height, shape == PmxRigidBodyShape.Box ? radius : 0),
+        ShapeSize = new(radius, height, shape == PmxRigidBodyShape.Box ? depth ?? radius : 0),
         Translation = new(center, 8, offset), Rotation = new(0, 0, degrees * MathF.PI / 180),
         Mass = 2, TranslationDamping = .4f, RotationDamping = .6f, Repulsion = .1f, Friction = .8f,
         Operation = PmxRigidBodyOperation.Static

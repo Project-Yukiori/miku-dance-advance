@@ -112,6 +112,9 @@ internal static class SegmentBodies
         double? angle = major is { } d
             ? Math.Atan2(d.Cross(unit).Length(), Math.Abs(d.Dot(unit))) * 180 / Math.PI : null;
         var issues = bounds.Check(radius);
+        // For boxes the reported radius is the wider transverse half-extent.
+        // The shortest half-extent is also transverse and must clear the floor.
+        if (box && size.Min < bounds.Minimum) issues |= ShapeIssue.TooNarrow;
         if (offset > MaxOffsetOverRadius * radius) issues |= ShapeIssue.OffAxis;
         if (angle > MaxAngle) issues |= ShapeIssue.Misaligned;
         if (span > MaxSpanOverLength * length) issues |= ShapeIssue.TooLong;

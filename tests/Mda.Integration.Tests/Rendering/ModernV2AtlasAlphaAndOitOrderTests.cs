@@ -495,6 +495,51 @@ public sealed class ModernV2AtlasAlphaAndOitOrderGpuTests
         Face(4, 5, 1, 0); // Bottom (-Y)
     }
 
+    [Theory]
+    [InlineData(OriginalTextureSampling.LinearClamp)]
+    [InlineData(OriginalTextureSampling.LinearWrap)]
+    public void MinifiedStageAtlasKeepsOpaqueAlphaAndFilteredColor(OriginalTextureSampling sampling)
+    {
+        // The vertical footprint spans several rows per pixel. At u=30/64 the base
+        // sample is solid, but coarser mips blend in the right island's color and alpha.
+        var atlas = CreateSplitAtlas(rightAlpha: 128);
+        var verts = new List<SceneVertex>();
+        var indices = new List<uint>();
+        void Island(float x, float u) => AddQuad(verts, indices,
+            new(x - 0.2f, -0.2f, 0), new(x + 0.2f, -0.2f, 0),
+            new(x + 0.2f, 0.2f, 0), new(x - 0.2f, 0.2f, 0), -Vector3.UnitZ,
+            new(u, 1), new(u, 1), new(u, 0), new(u, 0));
+        Island(-0.5f, 30f / 64);
+        Island(0.5f, 0.75f);
+        var wall = new SceneMaterial("Wall", 0, 6, Vector4.One, Vector3.Zero, Vector3.Zero, 8f,
+            DiffuseTexture: 0, AlphaCutoff: 0);
+        var camera = new SceneCamera(new(0, 0, -5), Vector3.Zero, Vector3.UnitY, 4, 0.1f, 50, LeftHanded: true);
+        var scene = new SceneSnapshot(verts.ToArray(), indices.ToArray(), [wall, wall with { StartIndex = 6 }],
+            [atlas], Matrix4x4.Identity, camera, -Vector3.UnitZ);
+        var binding = new OriginalStyleMaterialBinding(Vector3.One, DoubleSided: true);
+        var surface = new OriginalStyleScene(scene, [binding, binding],
+            new OriginalStyleProfile(Vector3.One, Vector3.Zero, Matrix4x4.Identity, sampling));
+        OriginalFrameScene Frame(bool mips)
+        {
+            var flags = new OriginalFrameMaterialFlags(false, false, false)
+                { SemanticRole = MaterialSemanticRole.Stage, UseMipmaps = mips };
+            return new(surface, null, null,
+                new OriginalFrameOptions(OriginalAlphaBlendMode.Normal, true, true, BackgroundColor: Vector4.Zero,
+                    PipelineMode: RenderPipelineMode.ModernV2), [flags, flags]);
+        }
+
+        using var session = new D3D12FrameSession();
+        var original = session.Capture(Frame(false), 64, 64);
+        var minified = session.Capture(Frame(true), 64, 64);
+        Assert.Empty(session.LastDebugMessages);
+        const int left = (32 * 64 + 24) * 4;
+        const int right = (32 * 64 + 40) * 4;
+        Assert.Equal(255, original.Rgba[left + 3]);
+        Assert.Equal(128, minified.Rgba[right + 3]);
+        Assert.True(minified.Rgba[left] < original.Rgba[left], "Mipmapped red must still include the darker neighbor.");
+        Assert.Equal(255, minified.Rgba[left + 3]);
+    }
+
     [Fact]
     public void SharedAtlasOpaqueUvIslandPreservesOutlineSceneDepthAndContactShadowWhileSheerIslandUsesOit()
     {

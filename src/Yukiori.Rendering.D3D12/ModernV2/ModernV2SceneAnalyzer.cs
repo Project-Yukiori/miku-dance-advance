@@ -291,23 +291,26 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         // Pre-allocate bindless SRVs for referenced scene textures (sRGB with linear-space mipmaps for color textures).
         int texCount = scene.Textures.Count;
         var srgbMipSrvs = new uint[texCount];
+        var srgbOpaqueMipSrvs = new uint[texCount];
         var srgbNoMipSrvs = new uint[texCount];
         var linearMipSrvs = new uint[texCount];
         var linearNoMipSrvs = new uint[texCount];
         Array.Fill(srgbMipSrvs, uint.MaxValue);
+        Array.Fill(srgbOpaqueMipSrvs, uint.MaxValue);
         Array.Fill(srgbNoMipSrvs, uint.MaxValue);
         Array.Fill(linearMipSrvs, uint.MaxValue);
         Array.Fill(linearNoMipSrvs, uint.MaxValue);
 
-        uint GetColorSrv(int texIdx, bool wantMip)
+        uint GetColorSrv(int texIdx, bool wantMip, bool opaqueAlpha = false)
         {
             if (texIdx < 0 || texIdx >= texCount) return whiteSrv;
-            var cacheArr = wantMip ? srgbMipSrvs : srgbNoMipSrvs;
+            var cacheArr = !wantMip ? srgbNoMipSrvs : opaqueAlpha ? srgbOpaqueMipSrvs : srgbMipSrvs;
             if (cacheArr[texIdx] != uint.MaxValue) return cacheArr[texIdx];
             var st = scene.Textures[texIdx];
             bool effectiveMip = wantMip && st.Kind == SceneTextureKind.Image && (st.Width > 1 || st.Height > 1);
             var gpuTex = textures.GetColorSrgbTexture(st, generateMipmaps: effectiveMip);
-            uint srv = bindless.AllocateTex2DSrv(gpuTex, Format.R8G8B8A8_UNorm_SRgb);
+            uint srv = bindless.AllocateTex2DSrv(gpuTex, Format.R8G8B8A8_UNorm_SRgb,
+                opaqueAlpha: effectiveMip && opaqueAlpha);
             cacheArr[texIdx] = srv;
             return srv;
         }
@@ -670,7 +673,11 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 && allowedMips[mat.DiffuseTexture]
                 && (isStage || matCharMips);
             bool matNegMipBias = (pdOverride?.MipBias ?? featureOpts.CharacterMipBias) < -0.05f;
-            uint diffSrv = hasDiffuseTex ? GetColorSrv(mat.DiffuseTexture, wantMips) : whiteSrv;
+            // Coarser mips can mix unrelated atlas islands. Keep filtered RGB but use the
+            // opaque island's coverage in every pass, without changing other users of this texture.
+            uint diffSrv = hasDiffuseTex
+                ? GetColorSrv(mat.DiffuseTexture, wantMips, opaqueAlpha: !isTranslucent && !isAlphaTest)
+                : whiteSrv;
             uint toonSrv = GetToonRampSrv(mat, out bool hasToonRamp, out var resolvedToonTex);
             if (hasToonRamp) matFlags |= ModernV2MaterialFlags.HasToonTex | ModernV2MaterialFlags.UsePmxToonRampTex;
             // A shared slot may carry a real bitmap. Only the synthesized fallback

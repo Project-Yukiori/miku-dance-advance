@@ -88,11 +88,19 @@ internal sealed class PmxLimbSurface
             || part is LimbPart.Forearm or LimbPart.Palm && key is "手套" or "GLOVE" or "GLOVES";
     }
 
+    public (Dictionary<int, Point3> Points, Face[] Faces) Geometry(LimbEvidence evidence)
+    {
+        var support = evidence.SupportVertices.ToDictionary(i => i, i => points[i]);
+        var complete = evidence.SupportFaces.Select(i => faces[i])
+            .Where(f => support.ContainsKey(f.A) && support.ContainsKey(f.B) && support.ContainsKey(f.C));
+        return (support, complete.ToArray());
+    }
+
     public Match? Evaluate(LimbCandidate candidate)
     {
         var influences = new List<LimbInfluence>();
         var mass = new double[points.Length];
-        foreach (int i in candidate.Chain.SkipLast(1).Concat(candidate.Twists.Keys))
+        foreach (int i in candidate.Members)
         {
             var bone = model.Bones[i];
             double total = 0;
@@ -102,6 +110,7 @@ internal sealed class PmxLimbSurface
                     mass[vertex] += weight;
                     total += weight;
                 }
+            if (candidate.Finger && total == 0) return null;
             bool grant = bone.Flags.HasFlag(PmxBoneFlags.AppendRotate) && bone.AppendBoneIndex >= 0 && bone.AppendBoneIndex != i;
             influences.Add(new(i, grant ? bone.AppendBoneIndex : -1, grant ? bone.AppendWeight : 0, total,
                 candidate.Twists.TryGetValue(i, out double error) ? error : null));

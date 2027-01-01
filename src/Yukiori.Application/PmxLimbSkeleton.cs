@@ -216,6 +216,51 @@ internal sealed class PmxLimbSkeleton
         return body;
     }
 
+    private int FingerJoint(LimbSide side, LimbFinger finger, int number)
+    {
+        string joint = finger switch
+        {
+            LimbFinger.Index => "人指", LimbFinger.Middle => "中指",
+            LimbFinger.Ring => "薬指", LimbFinger.Little => "小指",
+            _ => throw new ArgumentOutOfRangeException(nameof(finger))
+        };
+        return Find(Prefix(side) + joint + number.ToString(CultureInfo.InvariantCulture));
+    }
+
+    public (int, int) FingerEnds(LimbSide side, LimbFinger finger) =>
+        (FingerJoint(side, finger, 1), FingerJoint(side, finger, 3));
+
+    public Point3? PalmWidth(LimbSide side, Segment axis, int wrist)
+    {
+        int index = FingerJoint(side, LimbFinger.Index, 1), little = FingerJoint(side, LimbFinger.Little, 1);
+        if (index < 0 || little < 0 || Path(wrist, index).Length == 0 || Path(wrist, little).Length == 0) return null;
+        var width = Rest(index) - Rest(little);
+        return width.Cross((axis.End - axis.Start).Unit()).Length() > PositionTolerance * Scale.Height ? width : null;
+    }
+
+    public IEnumerable<LimbCandidate> FingerCandidates(LimbSide side, LimbFinger finger, int start, int end)
+    {
+        int wrist = Find(Prefix(side) + "手首"), middle = FingerJoint(side, finger, 2);
+        if (wrist < 0 || start < 0 || middle < 0 || end < 0 || Scale.Height == 0 ||
+            !Path(wrist, end).SequenceEqual([wrist, start, middle, end])) yield break;
+        var axis = new Segment(Rest(start), Rest(end));
+        if ((axis.End - axis.Start).Length() <= PositionTolerance * Scale.Height) yield break;
+        yield return Candidate(LimbPart.Palm, [start, middle, end], [], axis, BendError(start, end), finger: true);
+    }
+
+    private double BendError(int start, int end)
+    {
+        var tip = Vector3.Transform(bones[end].RestPosition - bones[start].RestPosition, bend[start]);
+        return (Point(tip) - Point(bend[end].Translation)).Length() / Scale.Height;
+    }
+
+    private LimbCandidate Candidate(LimbPart part, int[] chain, Dictionary<int, double> twists,
+        Segment axis, double error, bool finger = false)
+    {
+        LimbAxis Ends(Matrix4x4[] pose) => new(pose[chain[0]].Translation, pose[chain[^1]].Translation);
+        return new(part, chain, twists, axis, Radius(part), error, Ends(bind), Ends(bend), Ends(twist), finger);
+    }
+
     public IEnumerable<LimbCandidate> Candidates(LimbPart part, int start, int end)
     {
         if (start < 0 || end < 0 || Scale.Height == 0) yield break;
@@ -235,13 +280,9 @@ internal sealed class PmxLimbSkeleton
             if (chain.Length == 0 || RotationDifference(bend[i], bind[i]) <= RotationTolerance) continue;
             var axis = new Segment(Rest(i), Rest(j));
             if ((axis.End - axis.Start).Length() <= PositionTolerance * Scale.Height) continue;
-            var tip = Vector3.Transform(bones[j].RestPosition - bones[i].RestPosition, bend[i]);
-            double error = (Point(tip) - Point(bend[j].Translation)).Length() / Scale.Height;
+            double error = BendError(i, j);
             if (!(error <= PositionTolerance)) continue;
-            LimbAxis Ends(Matrix4x4[] pose) => new(pose[i].Translation, pose[j].Translation);
-            double radius = Radius(part);
-            yield return new(part, chain, Twists(chain, axis, radius), axis, radius, error,
-                Ends(bind), Ends(bend), Ends(twist));
+            yield return Candidate(part, chain, Twists(chain, axis, Radius(part)), axis, error);
         }
     }
 }

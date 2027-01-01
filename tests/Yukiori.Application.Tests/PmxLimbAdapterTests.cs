@@ -12,8 +12,8 @@ namespace Yukiori.Application.Tests;
 
 public sealed class PmxLimbAdapterTests
 {
-    private const int Arm = 4, Twist = 5, Partial = 6, Elbow = 7, Wrist = 8, Finger = 9;
-    private const int Leg = 10, Knee = 11, Copy = 12, CopyKnee = 13, Veil = 14;
+    internal const int Arm = 4, Twist = 5, Partial = 6, Elbow = 7, Wrist = 8, Finger = 9;
+    internal const int Leg = 10, Knee = 11, Copy = 12, CopyKnee = 13, Veil = 14;
 
     [Theory]
     [InlineData(1)]
@@ -214,13 +214,13 @@ public sealed class PmxLimbAdapterTests
         Assert.Throws<InvalidDataException>(() => PmxLimbAdapter.Analyze(rig.Model(indexCount: 2)));
     }
 
-    private static PmxBone Bone(string name, Vector3 position, int parent = -1, int source = -1, float ratio = 0) => new()
+    internal static PmxBone Bone(string name, Vector3 position, int parent = -1, int source = -1, float ratio = 0) => new()
     {
         Name = name, EnglishName = "", Position = position, ParentIndex = parent, DeformDepth = source < 0 ? 0 : 1,
         Flags = source < 0 ? PmxBoneFlags.None : PmxBoneFlags.AppendRotate, AppendBoneIndex = source, AppendWeight = ratio
     };
 
-    private sealed class Fixture
+    internal sealed class Fixture
     {
         public readonly List<PmxBone> Bones =
         [
@@ -241,7 +241,8 @@ public sealed class PmxLimbAdapterTests
         public LimbLocation Locate(LimbPart part = LimbPart.UpperArm, string name = "Skin") =>
             PmxLimbAdapter.Analyze(Model(name)).Locations.Single(x => x.Side == LimbSide.Right && x.Part == part);
 
-        public PmxModel Model(string name = "Skin", float scale = 1, int? indexCount = null) => new()
+        public PmxModel Model(string name = "Skin", float scale = 1, int? indexCount = null,
+            PmxRigidBody[]? bodies = null) => new()
         {
             Header = EditedMotionProjectTests.Model().Header,
             Name = "", EnglishName = "", Comment = "", EnglishComment = "", Textures = [],
@@ -260,7 +261,7 @@ public sealed class PmxLimbAdapterTests
                 SphereTextureIndex = -1, SphereMode = PmxSphereMode.None, ToonMode = PmxToonMode.Separate,
                 ToonTextureIndex = -1, Memo = "", FaceVertexCount = indexCount ?? vertices.Count
             }],
-            Morphs = [], DisplayFrames = [], Joints = [], RigidBodies = [], SoftBodies = []
+            Morphs = [], DisplayFrames = [], Joints = [], RigidBodies = bodies ?? [], SoftBodies = []
         };
     }
 }

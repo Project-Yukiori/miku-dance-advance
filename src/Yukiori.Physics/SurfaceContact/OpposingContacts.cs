@@ -204,7 +204,7 @@ internal static class OpposingContacts
     private sealed record Constraints(Hit[] Local, Hit[]? Fallback, Hit[] Requests, bool HoldsPeak);
 
     private static Constraints LocalBounds(Panel mesh, Witness[] samples, double[] caps, double[]? previous,
-        bool limited, bool holdSlopes = true)
+        bool holdSlopes = true)
     {
         var budget = new Dictionary<Face, double>();
         var overlap = new double[mesh.Count];
@@ -255,12 +255,8 @@ internal static class OpposingContacts
                     if (Math.Abs(held) > ProjectedContacts.DepthTolerance &&
                         held >= lo - ProjectedContacts.DepthTolerance && held <= hi + ProjectedContacts.DepthTolerance)
                     {
-                        // If the input exceeds a cap, retain the arrival side
-                        // but allow movement farther in the same direction.
-                        double entry = Math.Clamp(held, lo, hi);
-                        if (!limited || entry > 0) lo = entry;
-                        if (!limited || entry < 0) hi = entry;
-                        holdsPeak |= !limited;
+                        lo = hi = Math.Clamp(held, lo, hi);
+                        holdsPeak = true;
                     }
                 }
             }
@@ -336,7 +332,7 @@ internal static class OpposingContacts
         }
     }
 
-    private static bool RetryLocal(Panel mesh, Hit[] region, Witness[] samples, double[] caps, double[]? previous,
+    private static bool RetryLocal(Panel mesh, Witness[] samples, double[] caps, double[]? previous,
         double[] offsets, double[] trial)
     {
         bool Retry(Hit[] constraints)
@@ -345,23 +341,23 @@ internal static class OpposingContacts
             return TryProject(mesh, constraints, caps, trial);
         }
 
-        bool limited = region.Any(h => h.Depth > h.Weights.Dot(mesh.Faces[h.Face].Sample(caps)));
-        var (bounds, fallback, requests, holdsPeak) = LocalBounds(mesh, samples, caps, previous, limited);
-        if (Retry(bounds)) return true;
-        if (fallback != null && Retry(fallback))
+        var constraints = LocalBounds(mesh, samples, caps, previous);
+        if (Retry(constraints.Local)) return true;
+        if (constraints.HoldsPeak)
         {
-            Recover(mesh, requests, fallback, caps, trial);
+            // Prefer a feasible layer over independent planar history locks.
+            // Keep sharp creases anchored regardless of the displacement caps.
+            constraints = LocalBounds(mesh, samples, caps, previous, holdSlopes: false);
+            if (Retry(constraints.Local)) return true;
+        }
+        if (constraints.Fallback != null && Retry(constraints.Fallback))
+        {
+            Recover(mesh, constraints.Requests, constraints.Fallback, caps, trial);
             return true;
         }
-        if (holdsPeak)
-        {
-            // Several planar extrema can overconstrain one panel. Preserve
-            // the sharp apex of a crease when retrying without slope locks.
-            var free = LocalBounds(mesh, samples, caps, previous, limited, holdSlopes: false);
-            return Retry(free.Local);
-        }
+        if (constraints.HoldsPeak) return false;
         offsets.CopyTo(trial, 0);
-        Recover(mesh, bounds, [], caps, trial);
+        Recover(mesh, constraints.Local, [], caps, trial);
         return true;
     }
 
@@ -390,7 +386,7 @@ internal static class OpposingContacts
             var region = group.ToArray();
             if (!region.Any(needsCorrection)) continue;
             if (!TryProject(mesh, region, caps, trial) &&
-                !RetryLocal(mesh, region, witnesses[group.Key].ToArray(), caps, previous, offsets, trial)) continue;
+                !RetryLocal(mesh, witnesses[group.Key].ToArray(), caps, previous, offsets, trial)) continue;
             foreach (var hit in region)
             {
                 var face = mesh.Faces[hit.Face];

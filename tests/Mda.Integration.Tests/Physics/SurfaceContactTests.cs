@@ -557,11 +557,15 @@ public sealed class SurfaceContactTests
     }
 
     [Theory]
-    [InlineData(1, 0)]
-    [InlineData(-1, 0)]
-    [InlineData(1, .003)]
-    [InlineData(-1, .003)]
-    public void IntersectingSeamsBoundAFeasibleInteriorIsland(int sign, double level)
+    [InlineData(1, 0, -1)]
+    [InlineData(-1, 0, -1)]
+    [InlineData(1, .003, -1)]
+    [InlineData(-1, .003, -1)]
+    [InlineData(1, 0, 1)]
+    [InlineData(-1, 0, 1)]
+    [InlineData(1, 0, 0)]
+    [InlineData(-1, 0, 2)]
+    public void IntersectingSeamsBoundAFeasibleInteriorIsland(int sign, double level, int limited)
     {
         Point3[] p = [default, X, Y, .. Enumerable.Range(0, 4).SelectMany(i =>
             new[] { default(Point3), X, Y }.Select((v, j) =>
@@ -569,7 +573,9 @@ public sealed class SurfaceContactTests
         Surface Patch(int i, int side) => side > 0 ? new(Side.Inside, [new(i, i + 1, i + 2)]) :
             new(Side.Outside, [new(i, i + 2, i + 1)]);
         Surface[] surfaces = [Patch(3, sign), Patch(6, sign), Patch(9, sign), Patch(12, -sign)];
-        var solver = new SurfaceContactSolver(Triangle, [.1, .1, .1]);
+        double[] caps = [.1, .1, .1];
+        if (limited >= 0) caps[limited] = .005;
+        var solver = new SurfaceContactSolver(Triangle, caps);
         double[] previous = Enumerable.Repeat(sign * (level + .005), 3).ToArray();
         var q = solver.Solve(p, X, Y, surfaces, previous).Positions;
         Assert.Equal(q, solver.Solve(p, X, Y, surfaces.Reverse().ToArray(), previous).Positions);

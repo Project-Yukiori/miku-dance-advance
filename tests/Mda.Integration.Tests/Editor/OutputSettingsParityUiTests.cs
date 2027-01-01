@@ -1561,6 +1561,58 @@ public sealed class OutputSettingsParityUiTests : IAsyncDisposable
     // 9. Capability Probing, Refresh Button, NeedsCapabilitiesForApply & Cancel
     // =========================================================================
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingActionWaitsForCapabilitiesAtEditedDimensions(bool export) => await RunInSessionAsync(async () =>
+    {
+        var vm = new OutputSettingsViewModel(defaultQuality: new ViewQualityOptions(
+            Antialiasing: FrameAntialiasing.Off, SpatialSamples: 1,
+            Upscaling: new ViewUpscalingOptions { Mode = ViewUpscalingMode.Fsr1, QualityPreset = ViewFsr1QualityPreset.Quality }));
+        var initial = new TaskCompletionSource<EditorPreviewCapabilities>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var edited = new TaskCompletionSource<EditorPreviewCapabilities>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sizes = new List<(decimal? Width, decimal? Height)>();
+        var dialog = new OutputSettingsWindow(vm, canExport: true, queryCapabilities: (_, _) =>
+        {
+            sizes.Add((vm.Width, vm.Height));
+            return sizes.Count == 1 ? initial.Task : edited.Task;
+        });
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            var result = dialog.ShowDialog<OutputSettingsDraft?>(owner);
+            Pump(dialog);
+            Click(dialog.FindControl<Button>(export ? "StartExportButton" : "ApplyOutputSettingsButton")!);
+            Assert.Equal((1920m, 1080m), Assert.Single(sizes));
+
+            vm.Width = 2560;
+            vm.Height = 1440;
+            initial.SetResult(FullCapabilities(spatialUpscaling: export));
+            await UntilAsync(() => sizes.Count > 1 || result.IsCompleted || vm.CapabilitiesReady);
+            Assert.False(result.IsCompleted);
+            Assert.False(vm.CapabilitiesReady);
+            Assert.Equal(2, sizes.Count);
+            Assert.Equal((2560m, 1440m), sizes[1]);
+
+            edited.SetResult(FullCapabilities());
+            await UntilAsync(() => result.IsCompleted);
+            var draft = Assert.IsType<OutputSettingsDraft>(await result);
+            Assert.Equal((2560, 1440), (draft.Request.Plan.Width, draft.Request.Plan.Height));
+            Assert.Equal(ViewUpscalingMode.Fsr1, draft.Request.Quality!.EffectiveUpscaling.Mode);
+            Assert.Equal(export, dialog.ExportRequested);
+            return true;
+        }
+        finally
+        {
+            initial.TrySetCanceled();
+            edited.TrySetCanceled();
+            dialog.Close();
+            owner.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
     [Fact]
     public async Task CapabilityProbingRefreshNeedsCapabilitiesGateAndCloseCancellationWork() => await RunInSessionAsync(async () =>
     {

@@ -361,19 +361,14 @@ public partial class OutputSettingsWindow : Window
 
         if (closed || token.IsCancellationRequested || generation != probeGeneration)
             return false;
-        var (currentWidth, currentHeight) = CurrentExportDimensions();
-        if (currentWidth == targetWidth && currentHeight == targetHeight)
-        {
-            probedWidth = targetWidth;
-            probedHeight = targetHeight;
-            dimensionsInvalidated = false;
-        }
-        else
-        {
-            probedWidth = null;
-            probedHeight = null;
-            dimensionsInvalidated = true;
-        }
+        // Edits can race Apply or Start Export. Never publish capabilities for an
+        // old resolution: applying them can also change the selected quality options.
+        if (CurrentExportDimensions() != (targetWidth, targetHeight))
+            return await EnsureCapabilitiesAsync(forceRefresh: false);
+
+        probedWidth = targetWidth;
+        probedHeight = targetHeight;
+        dimensionsInvalidated = false;
         ViewModel.ApplyCapabilities(capabilities);
         return true;
     }

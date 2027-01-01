@@ -31,7 +31,19 @@ internal sealed class SurfaceContactSolver
     /// the planes through its endpoints perpendicular to the segment. Output contains
     /// only panel vertices. Previous signed offsets break ties during a pinch only.
     /// </summary>
-    public Correction Solve(Point3[] pose, Point3 tangent, Point3 up, Surface[] surfaces, double[]? previous = null)
+    public Correction Solve(Point3[] pose, Point3 tangent, Point3 up, Surface[] surfaces, double[]? previous = null) =>
+        SolveCore(pose, tangent, up, surfaces, previous, rebound: false);
+
+    /// <summary>
+    /// L1, once per fixed physics step. Pass the last accepted Offsets for this panel,
+    /// or null on start or discontinuity. Their sign carries the arrival side.
+    /// Always supply the current uncorrected pose and frame, including during release.
+    /// </summary>
+    public Correction SolveWithRebound(Point3[] pose, Point3 tangent, Point3 up, Surface[] surfaces,
+        double[]? previous = null) => SolveCore(pose, tangent, up, surfaces, previous, rebound: true);
+
+    private Correction SolveCore(Point3[] pose, Point3 tangent, Point3 up, Surface[] surfaces,
+        double[]? previous, bool rebound)
     {
         if (pose.Length < panel.Count || pose.Any(p => !p.IsFinite))
             throw new ArgumentException("Incomplete or nonfinite pose.", nameof(pose));
@@ -53,6 +65,6 @@ internal sealed class SurfaceContactSolver
 
         var contacts = ProjectedContacts.Collect(panel, Array.ConvertAll(pose, Project),
             Array.ConvertAll(surfaces, ProjectSurface));
-        return PanelCorrection.Solve(panel, pose[..panel.Count], outward.Unit(), contacts, limits, previous);
+        return PanelCorrection.Solve(panel, pose[..panel.Count], outward.Unit(), contacts, limits, previous, rebound);
     }
 }

@@ -141,6 +141,42 @@ internal static class ProjectedContacts
         return true;
     }
 
+    // In a closing gap, start on the same supports that will carry the pinch.
+    // Use normal clearance plus distance along the panel chord. A nearby opposing
+    // witness then fades out with separation on either axis, even when it slides
+    // past the edge of a footprint. Spread handles the remaining pressure.
+    public static void SeedSupports(Panel mesh, Point3[] p, List<Hit> hits, double[] caps, int sign, double[] amount)
+    {
+        var opposite = hits.Where(h => h.Sign != sign)
+            .Select(h => (Center: mesh.Faces[h.Face].Blend(p, h.Weights), Gap: -h.Depth)).Distinct().ToArray();
+        foreach (var hit in hits)
+        {
+            if (hit.Sign != sign || hit.Depth <= DepthTolerance) continue;
+            var face = mesh.Faces[hit.Face];
+            var w = hit.Weights;
+            // Satisfy vertex constraints before any interior spreading. A rotated
+            // coincident grid can produce extra edge witnesses from roundoff.
+            double depth = hit.IsVertex ? hit.Depth : 0;
+            var center = face.Blend(p, w);
+            double reach = w.Dot(face.Sample(caps));
+            foreach (var other in opposite)
+            {
+                if (depth == hit.Depth) break;
+                if (other.Gap >= reach) continue;
+                double distance = (other.Center - center).Length();
+                depth = Math.Max(depth, Math.Min(hit.Depth, reach - other.Gap - distance));
+            }
+
+            void Seed(int i, double weight)
+            {
+                if (weight > ClipSlack) amount[i] = Math.Max(amount[i], Math.Min(depth, caps[i]));
+            }
+            Seed(face.A, w.X);
+            Seed(face.B, w.Y);
+            Seed(face.C, w.Z);
+        }
+    }
+
     // At each witness only the nearest blocking surface on each side counts.
     // An occluded patch cannot narrow an inverted interval during a pinch.
     private static Hit? Extreme(int face, Point3 w, Footprint[] patches, int sign, out bool crease)

@@ -207,6 +207,7 @@ internal static class OriginalStyleHelpers
         int height = texture.Height;
         var rgba = texture.Rgba;
         bool wrap = sampling is OriginalTextureSampling.PointWrap or OriginalTextureSampling.LinearWrap;
+        double support = IsLinearSampling(sampling) ? 0.5 : 0;
         int vertexCount = scene.VertexCount;
 
         long totalSamples = 0;
@@ -297,21 +298,17 @@ internal static class OriginalStyleHelpers
             if (max.X >= MaxCenterCoordinate || max.Y >= MaxCenterCoordinate)
                 return new(whole.HasAnyTransparency, whole.HasPartialAlpha);
 
-            // Sweep texel footprints, not just centers: a narrow UV island can lie
-            // entirely between sample centers. Exclude mere contact at atlas seams.
+            // A linear sample can reach half a texel beyond the triangle on both axes.
+            // Clip each expanded row separately to avoid sampling outside slanted edges.
             if (p0.Y > p1.Y) (p0, p1) = (p1, p0);
             if (p1.Y > p2.Y) (p1, p2) = (p2, p1);
             if (p0.Y > p1.Y) (p0, p1) = (p1, p0);
-            int first = (int)MathF.Floor(p0.Y);
-            int last = LastCoveredTexel(p2.Y, first);
-            if (!wrap)
-            {
-                first = Math.Clamp(first, 0, height - 1);
-                last = Math.Clamp(last, 0, height - 1);
-            }
+            var (first, last) = SamplingBounds(p0.Y, p2.Y, height, wrap, support);
+            var columns = SamplingBounds(Math.Min(p0.X, Math.Min(p1.X, p2.X)),
+                Math.Max(p0.X, Math.Max(p1.X, p2.X)), width, wrap, support);
             for (int y = first; y <= last; y++)
             {
-                var (left, right) = CoveredColumns(p0, p1, p2, y, width, height, wrap);
+                var (left, right) = CoveredColumns(p0, p1, p2, y, columns, height, wrap, support);
                 if (left <= right && RecordRow(rgba, y, left, right))
                     return new(true, true);
             }
@@ -324,27 +321,43 @@ internal static class OriginalStyleHelpers
         return new(hasZeroAlpha, false);
     }
 
+    private static bool IsLinearSampling(OriginalTextureSampling sampling)
+        => sampling is OriginalTextureSampling.LinearClamp or OriginalTextureSampling.LinearWrap;
+
+    private static (int First, int Last) SamplingBounds(double min, double max, int size, bool wrap, double support)
+    {
+        // Isolate texel-aligned atlas seams only when an interior remains
+        // between the two filter margins. Thin and collapsed UVs need both neighbors.
+        if (max - min > 2 * support && double.IsInteger(min) && double.IsInteger(max))
+            support = 0;
+
+        int first = (int)Math.Floor(min - support);
+        int last = LastCoveredTexel(max + support, first);
+        return wrap ? (first, last) : (Math.Clamp(first, 0, size - 1), Math.Clamp(last, 0, size - 1));
+    }
+
     // An exact upper boundary belongs to the next island. A collapsed UV axis
     // still samples one texel, including when the coordinate is an integer.
     private static int LastCoveredTexel(double end, int first)
         => Math.Max(first, (int)Math.Ceiling(end) - 1);
 
     private static (int Left, int Right) CoveredColumns(
-        Vector2 p0, Vector2 p1, Vector2 p2, int y, int width, int height, bool wrap)
+        Vector2 p0, Vector2 p1, Vector2 p2, int y, (int First, int Last) columns,
+        int height, bool wrap, double support)
     {
         // Project the part of the triangle inside this row onto X. In clamp mode
         // the edge rows also receive the entire region above or below the texture.
-        double top = !wrap && y == 0 ? p0.Y : y;
-        double bottom = !wrap && y == height - 1 ? p2.Y : y + 1;
+        double top = !wrap && y == 0 ? p0.Y : y - support;
+        double bottom = !wrap && y == height - 1 ? p2.Y : y + 1 + support;
         double minX = double.PositiveInfinity;
         double maxX = double.NegativeInfinity;
         IncludeEdge(p0, p1);
         IncludeEdge(p1, p2);
         IncludeEdge(p0, p2);
 
-        int left = (int)Math.Floor(minX);
-        int right = LastCoveredTexel(maxX, left);
-        return wrap ? (left, right) : (Math.Clamp(left, 0, width - 1), Math.Clamp(right, 0, width - 1));
+        int left = (int)Math.Floor(minX - support);
+        int right = LastCoveredTexel(maxX + support, left);
+        return (Math.Clamp(left, columns.First, columns.Last), Math.Clamp(right, columns.First, columns.Last));
 
         // Edges are ordered by Y. Horizontal edges contribute both endpoints.
         void IncludeEdge(Vector2 a, Vector2 b)
@@ -438,7 +451,7 @@ internal static class OriginalStyleHelpers
         bool hasAlphaTestSource = hasDiffuseTex || isSubTexMultiply || hasPartialVertexColorAlpha || hasSubTexToonAlpha;
         bool hasCutoutThreshold = hasAlphaTestSource && material.AlphaCutoff > 0.01f;
 
-        bool isLinearSampling = sampling is OriginalTextureSampling.LinearClamp or OriginalTextureSampling.LinearWrap;
+        bool isLinearSampling = IsLinearSampling(sampling);
 
         bool hasPartialAlpha =
             (diffuseInfo is { } d && (d.HasPartialAlpha || (d.HasAnyTransparency && isLinearSampling)))

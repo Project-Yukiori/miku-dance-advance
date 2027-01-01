@@ -151,6 +151,33 @@ public sealed class ModernV2AtlasAlphaAndOitOrderTests
     }
 
     [Theory]
+    [InlineData(OriginalTextureSampling.LinearClamp, true)]
+    [InlineData(OriginalTextureSampling.LinearWrap, true)]
+    [InlineData(OriginalTextureSampling.PointClamp, false)]
+    [InlineData(OriginalTextureSampling.PointWrap, false)]
+    public void SubTexelIslandIncludesOnlyNeighborsWithSamplingWeight(OriginalTextureSampling sampling, bool linear)
+    {
+        // At (0.203, 0.203) the linear sampler gives column 1 a weight of 0.47.
+        Vector2 a = new(0.201f, 0.201f), b = new(0.209f, 0.201f), c = new(0.201f, 0.209f);
+        AssertAtlasCoverage(10, 1, 0, sampling, a, b, c, linear, stripHeight: 10);
+        AssertAtlasCoverage(10, 2, 1, sampling, a, b, c, linear);
+        AssertAtlasCoverage(10, 1, 2, sampling, new(0.2f, 0.2f), new(0.3f, 0.2f), new(0.2f, 0.3f), linear);
+        AssertAtlasCoverage(10, 1, 1, sampling, a, b, c, linear);
+        AssertAtlasCoverage(10, 3, 2, sampling, a, b, c, false);
+        AssertAtlasCoverage(10, 1, 2, sampling, new(0.25f, 0.25f), new(0.26f, 0.25f), new(0.25f, 0.26f), false);
+    }
+
+    [Theory]
+    [InlineData(OriginalTextureSampling.LinearClamp, false)]
+    [InlineData(OriginalTextureSampling.LinearWrap, true)]
+    [InlineData(OriginalTextureSampling.PointWrap, false)]
+    public void FilterNeighborsUseTheMaterialAddressMode(OriginalTextureSampling sampling, bool crossesEdge)
+    {
+        AssertAtlasCoverage(10, 9, 9, sampling, new(0.01f, 0.01f), new(0.02f, 0.01f), new(0.01f, 0.02f), crossesEdge);
+        AssertAtlasCoverage(10, 0, 0, sampling, new(0.99f, 0.99f), new(0.98f, 0.99f), new(0.99f, 0.98f), crossesEdge);
+    }
+
+    [Theory]
     [InlineData(OriginalTextureSampling.PointClamp, 240, true)]
     [InlineData(OriginalTextureSampling.PointWrap, 240, true)]
     [InlineData(OriginalTextureSampling.PointClamp, 255, false)]

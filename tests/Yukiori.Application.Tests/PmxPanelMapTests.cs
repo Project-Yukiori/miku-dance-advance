@@ -18,7 +18,7 @@ public sealed class PmxPanelMapTests
     private static readonly ContactPanel Pair = new("panel", [1, 0], [0, 1, 2, 3, 4, 5]);
     private static readonly ContactPanel Single = new("panel", [0], [0, 1, 2]);
 
-    private static PmxModel Mesh(Vector3[] points, PmxTriangle[] faces, PmxMorph[]? morphs = null,
+    internal static PmxModel Mesh(Vector3[] points, PmxTriangle[] faces, PmxMorph[]? morphs = null,
         IReadOnlyList<PmxSoftBody>? softBodies = null, bool sameUv = false, Vector3[]? normals = null)
     {
         var fixture = new PmxLimbAdapterTests.Fixture();

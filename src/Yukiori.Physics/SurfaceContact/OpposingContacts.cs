@@ -58,8 +58,18 @@ internal static class OpposingContacts
             if (Math.Abs(goal) > ProjectedContacts.DepthTolerance)
                 offsets[i] = Math.Clamp(goal, -caps[i], caps[i]);
         }
-        if (hits.Any(h => !h.IsVertex && Residual(mesh, h, offsets) > ProjectedContacts.DepthTolerance))
-            Refine(mesh, hits, caps, offsets, previous);
+        // Keep the one-ring history for a tangent neighbor of a pinched
+        // vertex. An open interval at another vertex still needs correction.
+        bool NeedsCorrection(Hit hit)
+        {
+            if (Residual(mesh, hit, offsets) <= ProjectedContacts.DepthTolerance) return false;
+            if (!hit.IsVertex) return true;
+            var face = mesh.Faces[hit.Face];
+            int i = hit.Weights.X == hit.Weights.Max ? face.A : hit.Weights.Y == hit.Weights.Max ? face.B : face.C;
+            return upper[i] - lower[i] > ProjectedContacts.DepthTolerance;
+        }
+        if (hits.Any(NeedsCorrection))
+            Refine(mesh, hits, caps, offsets, previous, NeedsCorrection);
         return offsets;
     }
 
@@ -149,25 +159,27 @@ internal static class OpposingContacts
     {
         var overlap = new double[mesh.Count];
         var budget = new Dictionary<Face, double>();
-        var pinches = new HashSet<(Face, Face)>();
-        List<(int Face, Footprint Inner, Footprint Outer, List<Point3> Vertices)> layers = [];
         List<Hit> bounds = [];
         void Include(Hit hit, double allowance = 0)
         {
             double reach = hit.Weights.Dot(mesh.Faces[hit.Face].Sample(caps));
             bounds.Add(hit with { Depth = Math.Min(hit.Depth - allowance, reach) });
         }
-        void IncludePair(int face, Footprint inner, Footprint outer, Point3 w, double allowance)
+        void IncludePair(int face, Footprint inner, Footprint outer, Point3 w, double peak)
         {
-            double lo = inner.Gaps.Dot(w) - allowance;
-            double hi = -outer.Gaps.Dot(w) + allowance;
-            // Preserve the arrival side on sloping pinches. Original footprint
-            // bounds still limit any retained offset to the neighborhood budget.
-            if (allowance > 0 && previous != null)
+            double lo = inner.Gaps.Dot(w), hi = -outer.Gaps.Dot(w);
+            if (lo > hi)
             {
-                double held = w.Dot(mesh.Faces[face].Sample(previous));
-                lo = Math.Min(lo, held);
-                hi = Math.Max(hi, held);
+                (lo, hi) = (hi, lo);
+                // Hold the deepest point of a sloped pinch on its arrival
+                // side when the previous offset is still admissible.
+                if (previous != null && peak > ProjectedContacts.DepthTolerance &&
+                    hi - lo >= peak - ProjectedContacts.DepthTolerance)
+                {
+                    double held = w.Dot(mesh.Faces[face].Sample(previous));
+                    if (held >= lo - ProjectedContacts.DepthTolerance && held <= hi + ProjectedContacts.DepthTolerance)
+                        lo = hi = Math.Clamp(held, lo, hi);
+                }
             }
             Include(new(face, w, 1, lo, inner));
             Include(new(face, w, -1, -hi, outer));
@@ -184,36 +196,16 @@ internal static class OpposingContacts
                     if (vertices.Count == 0) continue;
                     var difference = inner.Gaps + outer.Gaps;
                     double gap = vertices.Max(w => difference.Dot(w));
-                    if (gap <= ProjectedContacts.DepthTolerance)
-                    {
-                        layers.Add((group.Key, inner, outer, vertices));
-                        continue;
-                    }
-                    // At a pinched corner the admissible interval is the two
-                    // local heights in reverse order, even on a tilted surface.
+                    double peak = vertices.Any(w => difference.Dot(w) < gap - ProjectedContacts.DepthTolerance) ? gap : 0;
                     foreach (var w in vertices)
-                    {
-                        double local = difference.Dot(w);
-                        if (local > ProjectedContacts.DepthTolerance)
-                            IncludePair(group.Key, inner, outer, w, local);
-                    }
-                    pinches.Add((inner.Body, outer.Body));
+                        IncludePair(group.Key, inner, outer, w, peak);
+                    if (gap <= ProjectedContacts.DepthTolerance) continue;
                     budget[inner.Body] = Math.Max(budget.GetValueOrDefault(inner.Body), gap);
                     budget[outer.Body] = Math.Max(budget.GetValueOrDefault(outer.Body), gap);
                     overlap[face.A] = Math.Max(overlap[face.A], gap);
                     overlap[face.B] = Math.Max(overlap[face.B], gap);
                     overlap[face.C] = Math.Max(overlap[face.C], gap);
                 }
-        }
-
-        // Preserve the bounds of an independent layer even if one of its
-        // sources spans a pinch. The pinching pair itself retains its history.
-        foreach (var (face, inner, outer, vertices) in layers)
-        {
-            if (pinches.Contains((inner.Body, outer.Body)) ||
-                (!budget.ContainsKey(inner.Body) && !budget.ContainsKey(outer.Body))) continue;
-            foreach (var w in vertices)
-                IncludePair(face, inner, outer, w, 0);
         }
 
         foreach (var hit in region)
@@ -227,7 +219,8 @@ internal static class OpposingContacts
         return ProjectedContacts.Ordered(mesh, bounds).ToArray();
     }
 
-    private static void Refine(Panel mesh, List<Hit> hits, double[] caps, double[] offsets, double[]? previous)
+    private static void Refine(Panel mesh, List<Hit> hits, double[] caps, double[] offsets, double[]? previous,
+        Func<Hit, bool> needsCorrection)
     {
         var parent = Enumerable.Range(0, mesh.Count).ToArray();
         int Root(int i)
@@ -248,9 +241,7 @@ internal static class OpposingContacts
         foreach (var group in ProjectedContacts.Ordered(mesh, active).GroupBy(h => Root(mesh.Faces[h.Face].A)))
         {
             var region = group.ToArray();
-            // At a vertex the conservative bound is already exact. A residual
-            // there alone does not justify undoing the one-ring allowance.
-            if (region.All(h => h.IsVertex || Residual(mesh, h, offsets) <= ProjectedContacts.DepthTolerance)) continue;
+            if (!region.Any(needsCorrection)) continue;
             if (!TryProject(mesh, region, caps, trial))
             {
                 var bounds = LocalBounds(mesh, region, caps, previous);

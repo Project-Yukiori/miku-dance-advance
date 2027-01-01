@@ -115,7 +115,7 @@ internal static class ProjectedContacts
         for (int i = 0; i < lines.Length; i++)
             for (int j = i + 1; j < lines.Length; j++)
             {
-                if (!TryVertex(lines, i, j, out var weights)) continue;
+                if (!TryVertex(lines, lines[i], lines[j], out var weights)) continue;
                 double depth = gaps.Dot(weights);
                 if (!double.IsFinite(depth)) throw new InvalidDataException("Nonfinite contact depth.");
                 patch ??= new Footprint(source, lines.ToArray(), gaps);
@@ -123,10 +123,9 @@ internal static class ProjectedContacts
             }
     }
 
-    private static bool TryVertex(ReadOnlySpan<Point3> lines, int i, int j, out Point3 weights)
+    private static bool TryVertex(ReadOnlySpan<Point3> lines, Point3 l, Point3 r, out Point3 weights)
     {
         weights = default;
-        Point3 l = lines[i], r = lines[j];
         double determinant = l.X * r.Y - l.Y * r.X;
         if (determinant == 0) return false;
         double u = (l.Y * r.Z - l.Z * r.Y) / determinant, v = (r.X * l.Z - l.X * r.Z) / determinant;
@@ -147,8 +146,18 @@ internal static class ProjectedContacts
         List<Point3> vertices = [];
         for (int i = 0; i < lines.Length; i++)
             for (int j = i + 1; j < lines.Length; j++)
-                if (TryVertex(lines, i, j, out var weights))
+                if (TryVertex(lines, lines[i], lines[j], out var weights))
                     vertices.Add(weights);
+        // Where the two heights cross, the feasible and inverted intervals
+        // meet. Those edge intersections are vertices of both sub-polygons.
+        var gap = inside.Gaps + outside.Gaps;
+        if (vertices.Any(w => gap.Dot(w) > DepthTolerance) && vertices.Any(w => gap.Dot(w) < -DepthTolerance))
+        {
+            var seam = Affine(gap.X, gap.Y, gap.Z);
+            foreach (var line in lines)
+                if (TryVertex(lines, line, seam, out var w))
+                    vertices.Add(w);
+        }
         return vertices;
     }
 }

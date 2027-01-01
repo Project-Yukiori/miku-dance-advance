@@ -341,6 +341,51 @@ public sealed class SurfaceContactTests
         }
     }
 
+    [Theory]
+    [InlineData(false, 1, false)]
+    [InlineData(false, -1, false)]
+    [InlineData(true, 1, false)]
+    [InlineData(true, -1, false)]
+    [InlineData(false, 1, true)]
+    [InlineData(true, 1, true)]
+    public void CrossingSurfacesBoundBothSidesOfTheIntersection(bool adjacent, int sign, bool clipped)
+    {
+        double slope = adjacent ? .05 : .06;
+        Point3[] points = adjacent ? [default, X, Y, X + Y] : [default, X, Y];
+        Face[] faces = adjacent ? [new(0, 1, 2), new(1, 3, 2)] : Triangle;
+        int n = points.Length;
+        double end = adjacent ? 1.55 : .85;
+        Point3[] sheet = clipped ? [new(.05, .05, 0), new(end, .05, 0), new(.05, end, 0)] :
+            [new(-1, -1, 0), new(4, -1, 0), new(-1, 4, 0)];
+        Point3[] pose = [.. points, .. sheet.Select(p => p + new Point3(0, 0, sign * .01)),
+            .. sheet.Select(p => p + new Point3(0, 0, sign * (-.02 + slope * p.X)))];
+        Surface At(int i, int side) => side > 0 ? new(Side.Inside, [new(i, i + 1, i + 2)]) :
+            new(Side.Outside, [new(i, i + 2, i + 1)]);
+        var solver = new SurfaceContactSolver(faces, Enumerable.Repeat(.1, n).ToArray());
+        Surface[] surfaces = [At(n, sign), At(n + 3, -sign)];
+        var q = solver.Solve(pose, X, Y, surfaces).Positions;
+        void Check(double u, double v)
+        {
+            double z = u + v <= 1 ? (1 - u - v) * q[0].Z + u * q[1].Z + v * q[2].Z :
+                (1 - v) * q[1].Z + (1 - u) * q[2].Z + (u + v - 1) * q[3].Z;
+            double limit = -.02 + slope * u;
+            Assert.InRange(sign * z, Math.Min(.01, limit) - 1e-7, Math.Max(.01, limit) + 1e-7);
+        }
+        void CheckLayer()
+        {
+            Check(.70, .15);
+            Check(.03 / slope, .1);
+            if (adjacent)
+            {
+                Check(.75, .4);
+                Check(.03 / slope, .8);
+            }
+        }
+        CheckLayer();
+        q = solver.Solve(pose, X, Y, surfaces, new double[n]).Positions;
+        CheckLayer();
+    }
+
     [Fact]
     public void TiltedPinchUsesTheHeightAtEachCorner()
     {

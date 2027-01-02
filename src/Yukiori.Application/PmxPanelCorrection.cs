@@ -19,6 +19,9 @@ public sealed record PanelContactStep(int FirstFace, IReadOnlyDictionary<LimbPar
 /// <summary>Sparse replacement positions in the input model space, indexed by original vertex.</summary>
 public sealed record PanelCorrectionStep(IReadOnlyDictionary<int, Vector3> Positions, IReadOnlyList<PanelContactStep> Panels);
 
+/// <summary>Projected bind overlap, using original model face indices.</summary>
+public readonly record struct BindContactCandidate(int FirstFace, LimbPart Part, int SupportFace, int PanelFace);
+
 /// <summary>Automatic local post-skin correction on the selected hip side. Uses the forearm,
 /// palm and thigh support meshes. One instance per character and continuous fixed-step stream.
 /// Selected capsules also test between-step contact against moving triangles.
@@ -35,7 +38,10 @@ public sealed class PmxPanelCorrection
     private static readonly PanelCorrectionStep Empty = new(
         System.Collections.ObjectModel.ReadOnlyDictionary<int, Vector3>.Empty, []);
     private const double LimitOverThigh = .02;
-    private readonly List<(int First, LocalPanel Panel, LimbPart[] Parts)> panels = [];
+    private sealed record Binding(LocalPanel Panel, LimbPart[] Parts, int[] Faces, int[][] Support,
+        PanelContactIndex Index);
+
+    private readonly List<Binding> panels = [];
     private readonly int hip, otherHip, start, end;
 
     public ContactMode Mode { get; }
@@ -61,6 +67,7 @@ public sealed class PmxPanelCorrection
             return new(f.A, f.B, f.C);
         }
         var center = .5 * (Point(model.Bones[hip].Position) + Point(model.Bones[otherHip].Position));
+        var frame = new HipFrame(center, normal);
         IEnumerable<Face> Surroundings(PanelRegion region)
         {
             var excluded = region.Faces.ToHashSet();
@@ -78,6 +85,7 @@ public sealed class PmxPanelCorrection
             string key = first.ToString(CultureInfo.InvariantCulture);
             List<LocalSurface> surfaces = [];
             List<LimbPart> parts = [];
+            List<int[]> supportFaces = [];
             foreach (var limb in limbs)
             {
                 var rows = limb.Panels[key];
@@ -89,13 +97,15 @@ public sealed class PmxPanelCorrection
                     rows.SelectMany(row => row.Targets).Distinct().ToArray(),
                     BindSweep(model, limb.Shape.Reference, support, normal)));
                 parts.Add(part);
+                supportFaces.Add(support.SupportFaces.ToArray());
             }
             if (surfaces.Count == 0) continue;
             var sheet = ProjectedContacts.OrientSheet(region.Faces.Select(Triangle).ToArray(), center,
                 i => Point(model.Vertices[i].Position), i => Point(model.Vertices[i].Normal), Surroundings(region));
-            var panel = new LocalPanel(sheet, region.Transition,
-                LimitOverThigh * evidence.Length, surfaces.ToArray());
-            panels.Add((first, panel, parts.ToArray()));
+            var sources = surfaces.ToArray();
+            var panel = new LocalPanel(sheet, region.Transition, LimitOverThigh * evidence.Length, sources);
+            var index = new PanelContactIndex(sheet, sources, i => frame.Project(Point(model.Vertices[i].Position)));
+            panels.Add(new(panel, parts.ToArray(), region.Faces.ToArray(), supportFaces.ToArray(), index));
         }
     }
 
@@ -117,6 +127,16 @@ public sealed class PmxPanelCorrection
 
         return capsules.Count == 0 ? null : new(evidence.Chain[0], evidence.Chain[^1],
             Spine(Point(evidence.Bind.Start), Point(evidence.Bind.End)), capsules.ToArray());
+    }
+
+    /// <summary>Enumerate permitted support and panel pairs whose closed bounds overlap
+    /// in the bind hip projection. Includes clearances and back faces. These are neither
+    /// contact witnesses nor a filter for later poses or capsule sweeps.</summary>
+    public IEnumerable<BindContactCandidate> QueryBindCandidates()
+    {
+        foreach (var item in panels)
+            foreach (var (source, support, sheet) in item.Index.Query())
+                yield return new(item.Faces[0], item.Parts[source], item.Support[source][support], item.Faces[sheet]);
     }
 
     public void Reset()
@@ -143,10 +163,11 @@ public sealed class PmxPanelCorrection
         Dictionary<int, Vector3> updates = [];
         List<PanelContactStep> diagnostics = [];
         var normal = outward.Unit();
-        foreach (var (first, panel, parts) in panels)
+        foreach (var item in panels)
         {
-            var step = panel.Step(positions, .5 * (a + b), normal, axis, updates, bones);
-            diagnostics.Add(new(first, parts.Zip(step.Witnesses).ToDictionary(), step.Scale, step.Releasing, step.Skipped));
+            var step = item.Panel.Step(positions, .5 * (a + b), normal, axis, updates, bones);
+            diagnostics.Add(new(item.Faces[0], item.Parts.Zip(step.Witnesses).ToDictionary(),
+                step.Scale, step.Releasing, step.Skipped));
         }
         return new(updates, diagnostics);
     }

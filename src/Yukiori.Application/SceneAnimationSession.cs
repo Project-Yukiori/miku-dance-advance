@@ -46,7 +46,7 @@ public sealed partial class SceneAnimationSession : IDisposable
     private sealed record Entry(RuntimeSceneObject Object, SceneActorMotion? Motion, CharacterAnimationController? Controller,
         ICharacterPhysicsBackend? Backend, OriginalFrameScene LocalFrame, ActorClock? Clock = null, EditableSceneObject? EditorObject = null)
     {
-        public OriginalFrameScene? PanelFrame { get; init; }
+        public PanelPreviewHistory? PanelHistory { get; init; }
 
         public double MotionFrame(double sceneFrame) =>
             Math.Clamp(Clock?.At(sceneFrame) ?? sceneFrame, 0, Controller!.DurationFrames);

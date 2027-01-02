@@ -44,7 +44,7 @@ internal sealed partial class PanelContactPlayback(PmxPanelCorrection right, Pmx
     public PanelContactPlayback Restart(Formats.PmxModel model)
     {
         var pair = CreatePair(model);
-        return new(pair.Right, pair.Left, consumers, normals) { version = version };
+        return new(pair.Right, pair.Left, consumers, normals) { version = version, displayVersion = displayVersion };
     }
 
     private (PmxPanelCorrection Right, PmxPanelCorrection Left) CreatePair(Formats.PmxModel model)
@@ -57,6 +57,7 @@ internal sealed partial class PanelContactPlayback(PmxPanelCorrection right, Pmx
 
     private void ClearHistory()
     {
+        cutDisplayHistory = true;
         right.Reset();
         left.Reset();
         committed = null;

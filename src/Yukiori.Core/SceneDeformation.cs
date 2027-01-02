@@ -159,11 +159,13 @@ public sealed class SceneDeformation
     {
         ArgumentNullException.ThrowIfNull(other);
         return ReferenceEquals(this, other) || ReferenceEquals(Model, other.Model) && ReferenceEquals(Morphs, other.Morphs)
-            && ReferenceEquals(Corrections, other.Corrections)
             && MemoryMarshal.AsBytes(skin.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(other.skin.AsSpan()))
             && MemoryMarshal.AsBytes(sdefRotations.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(other.sdefRotations.AsSpan()))
             && MemoryMarshal.AsBytes(qdefReal.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(other.qdefReal.AsSpan()))
-            && MemoryMarshal.AsBytes(qdefDual.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(other.qdefDual.AsSpan()));
+            && MemoryMarshal.AsBytes(qdefDual.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(other.qdefDual.AsSpan()))
+            && (ReferenceEquals(Corrections, other.Corrections)
+                || Corrections != null && other.Corrections != null
+                    && MemoryMarshal.AsBytes(Corrections.Changes).SequenceEqual(MemoryMarshal.AsBytes(other.Corrections.Changes)));
     }
 
     internal SceneVertex[] Materialize() => reference.Value;

@@ -38,7 +38,7 @@ internal sealed class D3D12GpuSkinning : IDisposable
         public uint HasSdef;
         public uint HasQdef;
         public uint HasWorld;
-        public uint Pad0;
+        public uint CorrectionCount;
         public uint Pad1;
         public Matrix4x4 World;
         public Matrix4x4 NormalWorld;
@@ -341,7 +341,7 @@ internal sealed class D3D12GpuSkinning : IDisposable
         commands.ResourceBarrierTransition(vb, ResourceStates.VertexAndConstantBuffer, ResourceStates.UnorderedAccess);
         commands.SetComputeRootSignature(skinPipeline!.Root);
         commands.SetPipelineState(skinPipeline.State);
-        commands.SetComputeRootUnorderedAccessView(11, vb.GPUVirtualAddress);
+        commands.SetComputeRootUnorderedAccessView(12, vb.GPUVirtualAddress);
 
         for (int i = 0; i < ranges.Count; i++)
         {
@@ -366,6 +366,9 @@ internal sealed class D3D12GpuSkinning : IDisposable
                 morphUvAddr = StageBytes(MemoryMarshal.AsBytes(morphs.Uvs)).GpuAddress;
             }
 
+            ReadOnlySpan<SceneVertexCorrection> changes = def.Corrections is { } corrections ? corrections.Changes : [];
+            ulong correctionsAddr = changes.IsEmpty ? dummyAddr : StageBytes(MemoryMarshal.AsBytes(changes)).GpuAddress;
+
             bool hasWorld = range.World != Matrix4x4.Identity;
             Matrix4x4 normalWorld = Matrix4x4.Identity;
             if (hasWorld)
@@ -380,6 +383,7 @@ internal sealed class D3D12GpuSkinning : IDisposable
                 RangeStart = (uint)range.Start,
                 VertexCount = (uint)range.Count,
                 MorphCount = morphCount,
+                CorrectionCount = (uint)changes.Length,
                 HasSdef = model.HasSdef ? 1u : 0u,
                 HasQdef = model.HasQdef ? 1u : 0u,
                 HasWorld = hasWorld ? 1u : 0u,
@@ -399,6 +403,7 @@ internal sealed class D3D12GpuSkinning : IDisposable
             commands.SetComputeRootShaderResourceView(8, morphIdxAddr);
             commands.SetComputeRootShaderResourceView(9, morphPosAddr);
             commands.SetComputeRootShaderResourceView(10, morphUvAddr);
+            commands.SetComputeRootShaderResourceView(11, correctionsAddr);
 
             int groups = (range.Count + ThreadsPerGroup - 1) / ThreadsPerGroup;
             commands.Dispatch(groups, 1, 1);
@@ -1042,6 +1047,7 @@ internal sealed class D3D12GpuSkinning : IDisposable
             new(RootParameterType.ShaderResourceView, new RootDescriptor(7, 0), ShaderVisibility.All),
             new(RootParameterType.ShaderResourceView, new RootDescriptor(8, 0), ShaderVisibility.All),
             new(RootParameterType.ShaderResourceView, new RootDescriptor(9, 0), ShaderVisibility.All),
+            new(RootParameterType.ShaderResourceView, new RootDescriptor(10, 0), ShaderVisibility.All),
             new(RootParameterType.UnorderedAccessView, new RootDescriptor(0, 0), ShaderVisibility.All),
         ];
         skinPipeline = CreateComputePipeline(SkinComputeSource, "CSSkinVertices", parameters);

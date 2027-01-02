@@ -333,6 +333,16 @@ public static class ModernDirectionalShadowProjection
         var bounds = restBoundsCache.GetValue(deformation.Model, static model => ComputeRestBounds(model));
         var skin = deformation.SkinMatrices;
         var world = range.World * sceneWorld;
+        // A post-skin replacement can extend beyond every bone's transformed box.
+        if (deformation.Corrections is { } corrections)
+        {
+            foreach (var change in corrections.Changes)
+            {
+                var position = Vector3.Transform(change.Position, world);
+                minimum = Vector3.Min(minimum, position);
+                maximum = Vector3.Max(maximum, position);
+            }
+        }
         foreach (var entry in bounds.BdefBones)
         {
             AccumulateTransformedBox(entry.Min - maxMorphAbs, entry.Max + maxMorphAbs, skin[entry.Bone] * world, ref minimum, ref maximum);

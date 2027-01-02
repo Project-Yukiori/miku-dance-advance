@@ -136,6 +136,12 @@ internal static class ProjectedContacts
         return hits;
     }
 
+    internal static bool OppositeFacing(Face first, Face second, Point3[] projected)
+    {
+        double a = new Triangle(projected, first).Det, b = new Triangle(projected, second).Det;
+        return Math.Min(a, b) < -MinArea && Math.Max(a, b) > MinArea;
+    }
+
     // A swept witness is a single material point, not a footprint covering
     // the whole triangle. Negative IDs cannot alias a support mesh triangle.
     internal static Hit PointHit(int index, int source, Point3 w, Side side, double depth)

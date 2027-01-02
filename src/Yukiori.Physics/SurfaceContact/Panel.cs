@@ -94,7 +94,19 @@ internal sealed class Panel
         }
         foreach (var hinge in Hinges)
         {
-            if (!hinge.Vertices.Any(i => Height(i) > 0) || !hinge.Vertices.Any(i => Height(i) < 0)) continue;
+            bool near = false, far = false;
+            foreach (int i in hinge.Vertices)
+            {
+                near |= Height(i) > 0;
+                far |= Height(i) < 0;
+            }
+            if (!near || !far) continue;
+
+            // A folded seam can sit off center. Neither side owns the
+            // common edge between two oppositely facing wings.
+            if (ProjectedContacts.OppositeFacing(hinge.Front, hinge.Back, projected))
+                caps[hinge.I] = caps[hinge.J] = 0;
+
             double angle = Math.Abs(hinge.Angle(p));
             double budget = Turn;
             if (angle >= Crease)

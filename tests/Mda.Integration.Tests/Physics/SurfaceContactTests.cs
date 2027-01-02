@@ -133,11 +133,12 @@ public sealed class SurfaceContactTests
             Assert.True(step.Witnesses[0] > 0);
             Assert.True(sign * (updates[sign > 0 ? 1 : 3].Z - shift) > width);
         }
-        if (shift == 0)
-        {
-            Assert.Equal(2, updates.Count);
-            Assert.Equal(updates[1].Z, -updates[3].Z);
-        }
+        // Even off center the shared ridge belongs to both wings.
+        // Letting either pass move it would drag the opposite wing along.
+        Assert.Equal(2, updates.Count);
+        Assert.DoesNotContain(0, updates.Keys);
+        Assert.DoesNotContain(2, updates.Keys);
+        if (shift == 0) Assert.Equal(updates[1].Z, -updates[3].Z);
         var mesh = new Panel(faces);
         Point3 Point(System.Numerics.Vector3 v) => new(v.X, v.Y, v.Z);
         var snapshot = new Panel.Snapshot(mesh, pose.Select(Point).ToArray());

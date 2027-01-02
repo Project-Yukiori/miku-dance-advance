@@ -143,6 +143,96 @@ public sealed class PmxContactContinuityTests
         }
     }
 
+    [Theory]
+    [InlineData(ContactMode.Standard)]
+    [InlineData(ContactMode.Enhanced)]
+    public void LimitedForearmHasNoTargetEvenWhenThePalmMovesTheHem(ContactMode mode)
+    {
+        var model = PmxPanelRecognitionTests.Grid(kind: "limitedArm", arm: true);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        var arm = Assert.Single(pass.Mapping.Contacts, c => c.Shape.Key == new LimbKey(LimbSide.Right, LimbPart.Forearm));
+        Assert.Equal(LimbConfidence.Limited, arm.Shape.Location.Confidence);
+        Assert.All(arm.Panels["0"], f => Assert.Empty(f.Targets));
+
+        var bones = model.Bones.Select(b => b.Position).ToArray();
+        var pose = Pose(Clear, 2 * Entry);
+        var full = PmxContacts.PrepareAutomatic(PmxPanelRecognitionTests.Grid(arm: true), LimbSide.Right, mode);
+        Assert.Equal(pose[40], CheckedStep(full, pose, bones).Positions[Hem]);
+        var alone = CheckedStep(pass, pose, bones);
+        Assert.Empty(alone.Positions);
+        Assert.DoesNotContain(LimbPart.Forearm, Assert.Single(alone.Panels).Witnesses.Keys);
+
+        // The two tips project to the same hem vertex. The palm can clear
+        // its own depth, leaving half the forearm penetration unresolved.
+        pass.Reset();
+        pose[41] = pose[38];
+        pose[42] = pose[39];
+        pose[43] = pose[Hem] - Entry * Outward;
+        var together = CheckedStep(pass, pose, bones);
+        var panel = Assert.Single(together.Panels);
+        Assert.DoesNotContain(LimbPart.Forearm, panel.Witnesses.Keys);
+        Assert.True(panel.Witnesses[LimbPart.Palm] > 0);
+        Assert.Equal(pose[43], together.Positions[Hem]);
+        Assert.Equal(Entry, pose[40].X - together.Positions[Hem].X);
+    }
+
+    [Theory]
+    [InlineData(ContactMode.Standard, true)]
+    [InlineData(ContactMode.Enhanced, true)]
+    [InlineData(ContactMode.Standard, false)]
+    [InlineData(ContactMode.Enhanced, false)]
+    public void SheetGeometryLimitsForearmSeparationBeforeTravelRunsOut(ContactMode mode, bool stretch)
+    {
+        var model = PmxPanelRecognitionTests.Grid(arm: true);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        var bones = model.Bones.Select(b => b.Position).ToArray();
+        const float depth = 1f / 8;
+        var pose = Pose(Clear, depth);
+        var flat = CheckedStep(pass, pose, bones);
+        Assert.InRange(flat.Positions[Hem].X - pose[Hem].X, .0599999, .06);
+
+        // Shorten an adjacent edge while keeping the same tip and depth.
+        // The tip still requests exactly the same translation along +X.
+        int neighbor = stretch ? Hem + 1 : Hem - 1;
+        pose[neighbor] = stretch
+            ? pose[Hem] - new Vector3(.125f, 0, 1f / 32)
+            : pose[Hem] + new Vector3(0, 0, .125f);
+        if (!stretch)
+        {
+            // Keep the narrowed cell rectangular and its supports aligned.
+            pose[23].Z = pose[35].Z = pose[39].Z = pose[neighbor].Z;
+        }
+        pass.Reset();
+        var limited = CheckedStep(pass, pose, bones);
+        var panel = Assert.Single(limited.Panels);
+        Assert.True(panel.Witnesses[LimbPart.Forearm] > 0);
+        Assert.DoesNotContain(neighbor, limited.Positions.Keys);
+
+        Assert.Equal(pose[Hem].Y, limited.Positions[Hem].Y);
+        Assert.Equal(pose[Hem].Z, limited.Positions[Hem].Z);
+        double travel = limited.Positions[Hem].X - pose[Hem].X;
+        double residual = pose[40].X - limited.Positions[Hem].X;
+        Assert.InRange(Math.Abs(residual - (depth - .06 * panel.Scale)), 0, 1e-7);
+        if (stretch)
+        {
+            // Independent bound from the original edge and the 15% stretch limit.
+            const double dx = .125, dz = 1d / 32;
+            double bound = Math.Sqrt(1.15 * 1.15 * (dx * dx + dz * dz) - dz * dz) - dx;
+            Assert.InRange(residual, depth - bound, depth - bound + 1e-7);
+        }
+        else
+        {
+            // Across the diagonal (23, 31) only the tip moves. The normals
+            // tilt in perpendicular directions over runs of .5 and .125.
+            Assert.DoesNotContain(23, limited.Positions.Keys);
+            Assert.DoesNotContain(24, limited.Positions.Keys);
+            double slopeY = travel / .5, slopeZ = travel / .125;
+            double cosine = 1 / Math.Sqrt((1 + slopeY * slopeY) * (1 + slopeZ * slopeZ));
+            double turn = Math.Acos(cosine) * 180 / Math.PI;
+            Assert.InRange(turn, 9.9999, 10);
+        }
+    }
+
     private static float[] TurnStep(PmxPanelCorrection pass, PmxModel model, LinedPanel lining,
         Vector3[] pose, int turn, out PanelCorrectionStep result)
     {

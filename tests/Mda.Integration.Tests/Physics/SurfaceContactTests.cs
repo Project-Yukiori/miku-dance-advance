@@ -54,8 +54,134 @@ public sealed class SurfaceContactTests
         Assert.InRange(sign * changes[0].Z, MathF.BitIncrement(.05f), .175f);
         changes.Clear();
         pose[2].Z = sign * -.02f;
-        Assert.Equal(0, Crossings(body));
+        Assert.Equal(0, Crossings(new(body.A, body.C, body.B)));
         Assert.Empty(changes);
+        Assert.Equal(4, Crossings(body));
+        Assert.Single(changes);
+        Assert.InRange(sign * changes[0].Z, MathF.BitIncrement(.05f), .175f);
+    }
+
+    [Theory]
+    [InlineData(.025f, true)]
+    [InlineData(0f, false)]
+    [InlineData(-.07f, false)]
+    public void MixedSheetRequiresAPositiveLengthIntersectionOnThisSide(float height, bool expected)
+    {
+        // Cloth height is .05 - .20 y. Both triangles straddle the other
+        // plane even when the actual intersection lies wholly beyond the hip.
+        System.Numerics.Vector3[] points =
+        [
+            new(0, 0, .05f), new(1, 0, .05f), new(0, 1, -.15f),
+            new(.02f, 0, height), new(.20f, 0, height), new(.02f, .9f, height)
+        ];
+        var panel = new LocalPanel(Triangle, [], .125, [new(Side.Inside, [new(3, 4, 5)], [0], [0, 1, 2])]);
+        Dictionary<int, System.Numerics.Vector3> updates = [];
+        var axis = new Segment(-1 * Y, 2 * Y);
+        var step = panel.Step(points, default, new(0, 0, 1), axis, updates);
+        Assert.False(step.Skipped);
+        Assert.Equal(expected, step.Witnesses[0] > 0);
+        Assert.Equal(expected, updates.Count > 0);
+        Assert.DoesNotContain(2, updates.Keys);
+        if (!expected) return;
+
+        // Move the previously displaced corners across the hip during release.
+        foreach (int i in updates.Keys) points[i].Z = -.01f;
+        updates.Clear();
+        Assert.False(panel.Step(points, default, new(0, 0, 1), axis, updates).Skipped);
+        Assert.Empty(updates);
+    }
+
+    [Theory]
+    [InlineData(.20f, true)]
+    [InlineData(.30f, false)]
+    public void OnlyTheSharedPartOfThePlaneCutsCounts(float start, bool expected)
+    {
+        // The infinite intersection x=.1 spans both sides of y=.25 on the
+        // cloth. The support truncates that line at y=start.
+        Point3 Body(double x, double y) => new(x, y, .05 - .2 * y + .1 * (x - .1));
+        Point3[] points =
+        [
+            new(0, 0, .05), new(1, 0, .05), new(0, 1, -.15),
+            Body(0, start), Body(.5, start), Body(0, .8)
+        ];
+        var hits = ProjectedContacts.CollectLocal(new(Triangle), points, [0], Inside, .125, []);
+        Assert.Equal(expected, hits.Any(h => h.Depth > ProjectedContacts.DepthTolerance));
+        Assert.All(hits, h => Assert.True(h.Weights.Z <= .25 + ProjectedContacts.ClipSlack));
+    }
+
+    [Theory]
+    [InlineData(.05f, .025f, 0f)]
+    [InlineData(.375f, .12f, 0f)]
+    [InlineData(.375f, .12f, .025f)]
+    [InlineData(.375f, .12f, -.025f)]
+    public void BothHipPassesRespectTheSharedSeamAndWriteDisjointCorners(float width, float height, float shift)
+    {
+        Face[] faces = [new(0, 1, 2), new(0, 2, 3)];
+        System.Numerics.Vector3[] pose =
+        [
+            new(0, 0, 0), new(1, 0, width), new(0, 1, 0), new(1, 0, -width),
+            new(.2f, .1f, height), new(.7f, .1f, height), new(.2f, .6f, height),
+            new(.2f, .1f, -height), new(.7f, .1f, -height), new(.2f, .6f, -height)
+        ];
+        for (int i = 0; i < pose.Length; i++) pose[i].Z += shift;
+        Dictionary<int, System.Numerics.Vector3> updates = [];
+        foreach (int sign in new[] { 1, -1 })
+        {
+            Face body = sign > 0 ? new(4, 5, 6) : new(7, 9, 8);
+            var panel = new LocalPanel(faces, [], .125, [new(Side.Inside, [body], [0, 1], [0, 1, 2, 3])]);
+            var step = panel.Step(pose, default, new(0, 0, sign), new(-1 * Y, 2 * Y), updates);
+            Assert.True(step.Witnesses[0] > 0);
+            Assert.True(sign * (updates[sign > 0 ? 1 : 3].Z - shift) > width);
+        }
+        // Even off center the shared ridge belongs to both wings.
+        // Letting either pass move it would drag the opposite wing along.
+        Assert.Equal(2, updates.Count);
+        Assert.DoesNotContain(0, updates.Keys);
+        Assert.DoesNotContain(2, updates.Keys);
+        if (shift == 0) Assert.Equal(updates[1].Z, -updates[3].Z);
+        var mesh = new Panel(faces);
+        Point3 Point(System.Numerics.Vector3 v) => new(v.X, v.Y, v.Z);
+        var snapshot = new Panel.Snapshot(mesh, pose.Select(Point).ToArray());
+        Assert.True(snapshot.Allows(pose.Select((p, i) => Point(updates.GetValueOrDefault(i, p))).ToArray()));
+    }
+
+    [Theory]
+    [InlineData(.125f, true)]
+    [InlineData(.28f, true)] // Nearest point is across the hip, but the ball spans it.
+    [InlineData(.375f, false)]
+    public void SweepUsesTheMaterialPointOnAMixedFace(float y, bool expected) =>
+        CheckMixedSweep(new(.1f, y, -.5f), new(.1f, y, .5f), expected);
+
+    [Theory]
+    [InlineData(false, -.30f, .22f, true)]
+    [InlineData(true, -.30f, .22f, true)]
+    [InlineData(false, -.55f, .22f, true)]
+    [InlineData(true, -.55f, .22f, true)]
+    [InlineData(false, -.30f, .12f, false)]
+    [InlineData(true, -.30f, .12f, false)]
+    public void OnlyLocalEndpointOverlapSuppressesASweep(bool reverse, float far, float near, bool expected)
+    {
+        // The far endpoint at z=-.30 overlaps the opposite half only.
+        // At t=.7 the forward path to z=.22 is within .07 of the near half.
+        System.Numerics.Vector3 start = new(.02f, .70f, far), end = new(.1f, .02f, near);
+        if (reverse) (start, end) = (end, start);
+        CheckMixedSweep(start, end, expected);
+    }
+
+    private static void CheckMixedSweep(System.Numerics.Vector3 start, System.Numerics.Vector3 end, bool expected)
+    {
+        var axis = new Segment(default, Y);
+        var sweep = new SweepBinding(0, 1, axis, [new(new(default, default), .07)]);
+        var panel = new LocalPanel(Triangle, [], .125, [new(Side.Inside, [], [0], [0, 1, 2], sweep)]);
+        System.Numerics.Vector3[] pose = [new(0, 0, .125f), new(1, 0, .125f), new(0, 1, -.375f)];
+        Dictionary<int, System.Numerics.Vector3> updates = [];
+        LocalStep Step(System.Numerics.Vector3 point) => panel.Step(pose, default, new(0, 0, 1), axis, updates,
+            [point, point + System.Numerics.Vector3.UnitY]);
+        Assert.Equal(0, Step(start).Witnesses[0]);
+        Assert.Empty(updates);
+        Assert.Equal(expected ? 1 : 0, Step(end).Witnesses[0]);
+        Assert.Equal(expected, updates.Count > 0);
+        Assert.DoesNotContain(2, updates.Keys);
     }
 
     [Theory]

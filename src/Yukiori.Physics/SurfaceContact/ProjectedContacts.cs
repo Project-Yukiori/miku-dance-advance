@@ -19,7 +19,7 @@ internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double D
 internal static class ProjectedContacts
 {
     public const double DepthTolerance = 1e-7;
-    private const int PanelPlanes = 3, MaxPlanes = PanelPlanes + 3 + 2;
+    private const int PanelPlanes = 3, MaxPlanes = PanelPlanes + 3 + 2 + 1;
     internal const double MinArea = 1e-14;
     public const double ClipSlack = 1e-11;
 
@@ -136,8 +136,11 @@ internal static class ProjectedContacts
         return hits;
     }
 
-    internal static bool OnSide(Face face, Point3[] projected) =>
-        projected[face.A].Z > 0 && projected[face.B].Z > 0 && projected[face.C].Z > 0;
+    internal static bool OppositeFacing(Face first, Face second, Point3[] projected)
+    {
+        double a = new Triangle(projected, first).Det, b = new Triangle(projected, second).Det;
+        return Math.Min(a, b) < -MinArea && Math.Max(a, b) > MinArea;
+    }
 
     // A swept witness is a single material point, not a footprint covering
     // the whole triangle. Negative IDs cannot alias a support mesh triangle.
@@ -151,26 +154,27 @@ internal static class ProjectedContacts
     // Local post-skin pass. A projected overlap alone can put a distant, already
     // separated surface on the wrong side. Require a strict mesh crossing first.
     internal static List<Hit> CollectLocal(Panel mesh, Point3[] projected, int[] allowed, Surface surface, double reach,
-        out bool crossing)
+        List<Hit> clearances)
     {
         var candidates = new List<(int Index, Triangle Triangle, Box Bounds)>();
         foreach (int index in allowed)
         {
             var cloth = new Triangle(projected, mesh.Faces[index]);
-            if (OnSide(mesh.Faces[index], projected) && cloth.Det > MinArea)
+            if (cloth.Heights.Max > 0 && cloth.Det > MinArea)
                 candidates.Add((index, cloth, cloth.Bounds));
         }
-        crossing = false;
         if (candidates.Count == 0) return [];
 
-        bool HasCrossing()
+        // Keep the existing whole-side support rule. A straddling pair must
+        // qualify independently and cannot activate unrelated projected overlaps.
+        bool HasWholeSideCrossing()
         {
             foreach (var face in surface.Faces)
             {
                 var body = new Triangle(projected, face);
                 var bounds = body.Bounds;
                 foreach (var (_, cloth, box) in candidates)
-                    if (bounds.Overlaps(box) && body.Heights.Min <= cloth.Heights.Max &&
+                    if (cloth.Heights.Min > 0 && bounds.Overlaps(box) && body.Heights.Min <= cloth.Heights.Max &&
                         body.Heights.Max >= cloth.Heights.Min && Crosses(cloth, body)) return true;
             }
             return false;
@@ -178,8 +182,8 @@ internal static class ProjectedContacts
 
         // Only a crossing may drive motion. A clear support can still limit a
         // push from the opposite side, or a previous offset during release.
-        crossing = HasCrossing();
-        List<Hit> hits = [];
+        bool crossing = HasWholeSideCrossing();
+        List<Hit> hits = [], separated = [];
         int sign = (int)surface.Side;
         foreach (var face in surface.Faces)
         {
@@ -190,12 +194,15 @@ internal static class ProjectedContacts
             foreach (var (index, cloth, box) in candidates)
             {
                 if (!bounds.Overlaps(box)) continue;
-                if (!crossing && (body.Heights.Min > cloth.Heights.Max + reach ||
+                bool mixed = cloth.Heights.Min <= 0;
+                bool active = mixed ? Crosses(cloth, body) : crossing;
+                if (!active && (body.Heights.Min > cloth.Heights.Max + reach ||
                     cloth.Heights.Min > body.Heights.Max + reach)) continue;
-                Intersect(index, cloth, face, body, det, sign, surface.Axis, hits);
+                Intersect(index, cloth, face, body, det, sign, surface.Axis, active ? hits : separated, mixed);
             }
         }
-        if (!crossing) hits.RemoveAll(h => h.Depth > 0 || h.Depth < -reach);
+        foreach (var hit in separated)
+            if (hit.Depth <= 0 && hit.Depth >= -reach) clearances.Add(hit);
         return hits;
     }
 
@@ -204,31 +211,42 @@ internal static class ProjectedContacts
         var na = (a.B - a.A).Cross(a.C - a.A);
         var nb = (b.B - b.A).Cross(b.C - b.A);
         var axis = na.Cross(nb);
-        return Interval(a, b.A, nb, axis, out var x) && Interval(b, a.A, na, axis, out var y) &&
+        return Interval(a, b.A, nb, axis, out var x, clipSide: a.Heights.Min <= 0) &&
+            Interval(b, a.A, na, axis, out var y) &&
             Math.Min(x.High, y.High) - Math.Max(x.Low, y.Low) > DepthTolerance * axis.Length();
     }
 
     // Intersect each triangle with the other plane and compare intervals along
     // the common line. Coplanar, tangent and degenerate triangles cannot activate.
     private static bool Interval(Triangle t, Point3 origin, Point3 normal, Point3 axis,
-        out (double Low, double High) interval)
+        out (double Low, double High) interval, bool clipSide = false)
     {
         interval = default;
         double a = (t.A - origin).Dot(normal), b = (t.B - origin).Dot(normal), c = (t.C - origin).Dot(normal);
         double epsilon = DepthTolerance * normal.Length();
         if (Math.Min(a, Math.Min(b, c)) >= -epsilon || Math.Max(a, Math.Max(b, c)) <= epsilon) return false;
-        double low = double.PositiveInfinity, high = double.NegativeInfinity;
+        // Strict straddling gives exactly two cuts, counting an on-plane
+        // corner once. Clip the sheet segment before intersecting intervals.
+        Point3 first = default, last = default;
         void Cut(Point3 p, Point3 q, double u, double v)
         {
             if ((u >= 0) == (v >= 0)) return;
-            double value = (p + (u / (u - v)) * (q - p)).Dot(axis);
-            low = Math.Min(low, value);
-            high = Math.Max(high, value);
+            var point = p + (u / (u - v)) * (q - p);
+            if (u < 0) first = point;
+            else last = point;
         }
         Cut(t.A, t.B, a, b);
         Cut(t.B, t.C, b, c);
         Cut(t.C, t.A, c, a);
-        interval = (low, high);
+        if (clipSide)
+        {
+            if (first.Z < last.Z) (first, last) = (last, first);
+            if (first.Z <= DepthTolerance) return false;
+            if (last.Z < DepthTolerance)
+                last += ((DepthTolerance - last.Z) / (first.Z - last.Z)) * (first - last);
+        }
+        double x = first.Dot(axis), y = last.Dot(axis);
+        interval = (Math.Min(x, y), Math.Max(x, y));
         return true;
     }
 
@@ -242,7 +260,7 @@ internal static class ProjectedContacts
     // In panel barycentrics the gap is affine. Its extrema lie at intersections of
     // two boundaries, including edge crossings missed by vertex and centroid tests.
     private static void Intersect(int face, Triangle cloth, Face source, Triangle body, double det, int sign,
-        Segment? axis, List<Hit> hits)
+        Segment? axis, List<Hit> hits, bool clipSide = false)
     {
         var a = body.Weights(cloth.A, det);
         var b = body.Weights(cloth.B, det);
@@ -257,16 +275,18 @@ internal static class ProjectedContacts
         lines[3] = Affine(a.X, b.X, c.X);
         lines[4] = Affine(a.Y, b.Y, c.Y);
         lines[5] = Affine(a.Z, b.Z, c.Z);
+        int count = 6;
         if (axis is Segment s)
         {
             Point3 d = s.End - s.Start;
             double sq = d.Dot(d);
             double Station(Point3 p, double h) => d.Dot(new Point3(p.X, p.Y, h) - s.Start) / sq;
             double x = Station(cloth.A, heights.X), y = Station(cloth.B, heights.Y), w = Station(cloth.C, heights.Z);
-            lines[6] = Affine(x, y, w);
-            lines[7] = Affine(1 - x, 1 - y, 1 - w);
+            lines[count++] = Affine(x, y, w);
+            lines[count++] = Affine(1 - x, 1 - y, 1 - w);
         }
-        else lines = lines[..6];
+        if (clipSide) lines[count++] = Affine(cloth.A.Z, cloth.B.Z, cloth.C.Z);
+        lines = lines[..count];
         Footprint? patch = null;
         for (int i = 0; i < lines.Length; i++)
             for (int j = i + 1; j < lines.Length; j++)

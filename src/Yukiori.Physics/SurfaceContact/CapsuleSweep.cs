@@ -41,6 +41,9 @@ internal static class CapsuleSweep
         public Sheet(Point3[] points, Face face, Point3 pivot)
             : this(points[face.A] - pivot, points[face.B] - pivot, points[face.C] - pivot) { }
 
+        public Point3 Blend(Point3 w) => w.X * A + w.Y * B + w.Z * C;
+        public Sheet Slice(Sheet weights) => new(Blend(weights.A), Blend(weights.B), Blend(weights.C));
+
         public Sheet At(Sheet end, double t) =>
             new(Lerp(A, end.A, t), Lerp(B, end.B, t), Lerp(C, end.C, t));
 
@@ -125,13 +128,71 @@ internal static class CapsuleSweep
         private double Error(Point3 a, Point3 b) =>
             Swing.Angle * (Swing.Angle * Math.Max(a.Length(), b.Length()) + 2 * (b - a).Length()) / 8;
 
-        public bool TryHit(Sheet from, Sheet to, out Approach hit)
+        // Clip in material coordinates at both ends. Linear cloth motion
+        // keeps every surviving point on this side throughout the step.
+        private static int Clip(ReadOnlySpan<Point3> polygon, Span<Point3> result, Point3 heights, double minimum)
+        {
+            int count = 0;
+            var previous = polygon[^1];
+            double a = heights.Dot(previous) - minimum;
+            foreach (var current in polygon)
+            {
+                double b = heights.Dot(current) - minimum;
+                if ((a < 0 && b > 0) || (a > 0 && b < 0))
+                    result[count++] = Lerp(previous, current, a / (a - b));
+                if (b >= 0) result[count++] = current;
+                previous = current;
+                a = b;
+            }
+            return count;
+        }
+
+        public bool TryHit(Sheet from, Sheet to, Point3 before, Point3 now, out Approach hit)
         {
             hit = default;
-            if (!from.Valid || !to.Valid || Radius <= Tolerance) return false;
+            if (!from.Valid || !to.Valid || Radius <= Tolerance || before.Max <= 0 || now.Max <= 0) return false;
             var end = At(1);
-            // Leave sustained/initial overlap to the skinned support pass.
-            if (Closest(Start, from).Distance <= Radius || Closest(end, to).Distance <= Radius) return false;
+            ReadOnlySpan<Point3> triangle = [new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)];
+            // Static contact owns overlap on this side at either endpoint.
+            // Check each endpoint's entire local polygon before triangulating
+            // the common region, so a fan diagonal cannot restart contact.
+            if (Overlaps(Start, from, before, triangle) || Overlaps(end, to, now, triangle)) return false;
+            if (before.Min > 0 && now.Min > 0) return SearchSheet(from, to, end, out hit);
+
+            // A capsule can reach this side even when its closest point on
+            // the uncut face lies across the hip. Emit at most one witness.
+            Span<Point3> first = stackalloc Point3[4], polygon = stackalloc Point3[5];
+            int n = Clip(triangle, first, before, Tolerance);
+            if (n < 3) return false;
+            n = Clip(first[..n], polygon, now, Tolerance);
+            for (int i = 2; i < n; i++)
+            {
+                var weights = new Sheet(polygon[0], polygon[i - 1], polygon[i]);
+                if (!SearchSheet(from.Slice(weights), to.Slice(weights), end, out var local)) continue;
+                hit = local with { Weights = weights.Blend(local.Weights) };
+                return true;
+            }
+            return false;
+        }
+
+        private bool Overlaps(Segment spine, Sheet sheet, Point3 heights, ReadOnlySpan<Point3> triangle)
+        {
+            if (Closest(spine, sheet).Distance > Radius) return false;
+            if (heights.Min >= 0) return true;
+            Span<Point3> polygon = stackalloc Point3[4];
+            int n = Clip(triangle, polygon, heights, 0);
+            for (int i = 2; i < n; i++)
+            {
+                var slice = sheet.Slice(new(polygon[0], polygon[i - 1], polygon[i]));
+                if (Closest(spine, slice).Distance <= Radius) return true;
+            }
+            return false;
+        }
+
+        private bool SearchSheet(Sheet from, Sheet to, Segment end, out Approach hit)
+        {
+            hit = default;
+            if (!from.Valid || !to.Valid) return false;
             double error = Math.Max(Error(Start.Start, End.Start), Error(Start.End, End.End));
             // Stop once the entire remaining relative travel is below the
             // same geometric tolerance. No fixed number of time samples.
@@ -200,8 +261,9 @@ internal static class CapsuleSweep
             foreach (int index in source.AllowedFaces)
             {
                 var face = mesh.Faces[index];
-                if (!ProjectedContacts.OnSide(face, before) || !ProjectedContacts.OnSide(face, now)) continue;
-                if (path.TryHit(new(before, face, oldAxis.Start), new(now, face, axis.Start), out var contact))
+                Point3 Heights(Point3[] points) => new(points[face.A].Z, points[face.B].Z, points[face.C].Z);
+                if (path.TryHit(new(before, face, oldAxis.Start), new(now, face, axis.Start),
+                    Heights(before), Heights(now), out var contact))
                     hits.Add(ProjectedContacts.PointHit(index, id, contact.Weights, source.Side,
                         capsule.Radius - contact.Distance));
             }

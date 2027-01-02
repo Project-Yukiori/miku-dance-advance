@@ -23,8 +23,10 @@ public sealed record PanelCorrectionStep(IReadOnlyDictionary<int, Vector3> Posit
 /// palm and thigh support meshes. One instance per character and continuous fixed-step stream.
 /// Selected capsules also test between-step contact against moving triangles.
 /// Assumes a short swing about the proximal joint, no twist, and linear
-/// cloth motion in the hip frame. Only tests outward triangles on this side
-/// clear of the capsule at both ends. Boxes use only skinned support.
+/// cloth motion in the hip frame. Sweeps require separation at both ends
+/// and a material witness that stays on this side. Boxes use only skinned support.
+/// Outward triangles spanning the hip plane use the local part of the
+/// intersection. Both sides read the original pose and leave the seam fixed.
 /// Uniformly reversed, isolated sheets may be reoriented once in bind space.
 /// Folds, conflicting normals and possible outer layers can prevent recovery.
 /// No body, joint or animation data is written.</summary>

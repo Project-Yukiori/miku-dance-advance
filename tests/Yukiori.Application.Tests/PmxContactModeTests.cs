@@ -95,6 +95,41 @@ public sealed class PmxContactModeTests
         });
     }
 
+    [Theory]
+    [InlineData(ContactMode.Off, true, false)]
+    [InlineData(ContactMode.Standard, false, false)]
+    [InlineData(ContactMode.Standard, true, true)]
+    [InlineData(ContactMode.Enhanced, false, true)]
+    [InlineData(ContactMode.Enhanced, true, true)]
+    public void OnlyTheNearColumnOfAStraddlingContactCanMove(ContactMode mode, bool allow, bool move)
+    {
+        var model = Grid(allow: allow);
+        var (skin, bones) = Pose(model);
+        for (int i = 0; i < 35; i++)
+            skin[i].X = i % 7 == 3 ? -.05f : .02f;
+        skin[^3].X = skin[^1].X = .02f;
+        skin[^2].X = -.10f;
+        var original = skin.ToArray();
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        var step = pass.Step(skin, bones);
+        Assert.Equal(original, skin);
+        Assert.Equal(move, step.Positions.Count > 0);
+        if (!move) return;
+
+        Assert.True(Assert.Single(step.Panels).Witnesses[LimbPart.Thigh] > 0);
+        Assert.All(step.Positions, pair =>
+        {
+            Assert.InRange(pair.Key, 7, 34);
+            Assert.Equal(3, pair.Key % 7);
+            Assert.True(pair.Value.X < skin[pair.Key].X);
+        });
+        // Compare signed penetration at the tip on the shared center edge.
+        var tip = skin[^2];
+        float t = (tip.Y - skin[24].Y) / (skin[31].Y - skin[24].Y);
+        float X(int v) => step.Positions.GetValueOrDefault(v, skin[v]).X;
+        Assert.True(X(24) + t * (X(31) - X(24)) - tip.X < skin[24].X - tip.X);
+    }
+
     [Fact]
     public void DefaultDoesNotInspectOrAdvanceAnything()
     {

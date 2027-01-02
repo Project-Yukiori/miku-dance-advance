@@ -168,7 +168,7 @@ public static class PmxLimbShapes
             links.Select(i => Body(i, model.RigidBodies[i])), points, faces, location.Confidence == LimbConfidence.High, across);
     }
 
-    private static SegmentBody Body(int index, PmxRigidBody body)
+    internal static SegmentBody Body(int index, PmxRigidBody body)
     {
         var transform = PhysicsMath.PmxBodyTransform(body.Translation, body.Rotation);
         return new(index, (PhysicsShapeKind)body.Shape, Point(body.ShapeSize), Point(body.Translation),

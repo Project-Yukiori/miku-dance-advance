@@ -20,7 +20,7 @@ internal static class ProjectedContacts
 {
     public const double DepthTolerance = 1e-7;
     private const int PanelPlanes = 3, MaxPlanes = PanelPlanes + 3 + 2;
-    private const double MinArea = 1e-14;
+    internal const double MinArea = 1e-14;
     public const double ClipSlack = 1e-11;
 
     private static double Orient(Point3 a, Point3 b, Point3 p) => (b.X - a.X) * (p.Y - a.Y) - (b.Y - a.Y) * (p.X - a.X);
@@ -77,6 +77,18 @@ internal static class ProjectedContacts
         return hits;
     }
 
+    internal static bool OnSide(Face face, Point3[] projected) =>
+        projected[face.A].Z > 0 && projected[face.B].Z > 0 && projected[face.C].Z > 0;
+
+    // A swept witness is a single material point, not a footprint covering
+    // the whole triangle. Negative IDs cannot alias a support mesh triangle.
+    internal static Hit PointHit(int index, int source, Point3 w, Side side, double depth)
+    {
+        Point3[] planes = [new(-1, -1, 1), new(1, 0, 0), new(0, 1, 0),
+            new(1, 0, -w.Y), new(-1, 0, w.Y), new(0, 1, -w.Z), new(0, -1, w.Z)];
+        return new(index, w, (int)side, depth, new(new(~source, index, 0), planes, new(depth, depth, depth)));
+    }
+
     // Local post-skin pass. A projected overlap alone can put a distant, already
     // separated surface on the wrong side. Require a strict mesh crossing first.
     internal static List<Hit> CollectLocal(Panel mesh, Point3[] projected, int[] allowed, Surface surface, double reach,
@@ -86,7 +98,7 @@ internal static class ProjectedContacts
         foreach (int index in allowed)
         {
             var cloth = new Triangle(projected, mesh.Faces[index]);
-            if (cloth.Heights.Min > 0 && cloth.Det > MinArea)
+            if (OnSide(mesh.Faces[index], projected) && cloth.Det > MinArea)
                 candidates.Add((index, cloth, cloth.Bounds));
         }
         crossing = false;

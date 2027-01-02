@@ -8,7 +8,17 @@ using System.Numerics;
 
 namespace Yukiori.Physics.SurfaceContact;
 
-internal sealed record LocalSurface(Side Side, Face[] Support, int[] AllowedFaces, int[] Targets);
+internal readonly record struct HipFrame(Point3 Center, Point3 Outward)
+{
+    public Point3 Project(Point3 p)
+    {
+        var relative = p - Center;
+        return new(Outward.Z * relative.X - Outward.X * relative.Z, p.Y, Outward.Dot(relative));
+    }
+}
+
+internal sealed record LocalSurface(Side Side, Face[] Support, int[] AllowedFaces, int[] Targets,
+    SweepBinding? Sweep = null);
 internal sealed record LocalStep(int[] Witnesses, double Scale, bool Releasing, bool Skipped = false);
 
 /// <summary>One side of an upright, already skinned sheet. All inputs use original indices
@@ -21,6 +31,8 @@ internal sealed class LocalPanel
     private readonly double reach;
     private readonly LocalSurface[] surfaces;
     private double[]? previous;
+    private Point3[]? previousSheet;
+    private readonly Segment?[] previousAxes;
 
     public LocalPanel(Face[] faces, IReadOnlyList<int> transition, double limit, LocalSurface[] sources)
     {
@@ -44,16 +56,22 @@ internal sealed class LocalPanel
             Support = Array.ConvertAll(s.Support, Map)
         }).ToArray();
         vertices = ids.ToArray();
+        previousAxes = new Segment?[surfaces.Length];
     }
 
-    public void Reset() => previous = null;
+    public void Reset()
+    {
+        previous = null;
+        previousSheet = null;
+        Array.Clear(previousAxes);
+    }
 
     public LocalStep Step(ReadOnlySpan<Vector3> pose, Point3 center, Point3 outward, Segment inside,
-        Dictionary<int, Vector3> updates)
+        Dictionary<int, Vector3> updates, ReadOnlySpan<Vector3> bones = default)
     {
         try
         {
-            return Correct(pose, center, outward, inside, updates);
+            return Correct(pose, center, outward, inside, updates, bones);
         }
         catch (InvalidDataException)
         {
@@ -64,11 +82,30 @@ internal sealed class LocalPanel
         }
     }
 
-    private LocalStep Correct(ReadOnlySpan<Vector3> pose, Point3 center, Point3 outward, Segment inside,
-        Dictionary<int, Vector3> updates)
+    private int AdvanceSweep(int i, HipFrame frame, ReadOnlySpan<Vector3> bones, Point3[] projected, List<Hit> hits)
     {
-        var tangent = new Point3(outward.Z, 0, -outward.X);
-        Point3 Project(Point3 p) => new(tangent.Dot(p - center), p.Y, outward.Dot(p - center));
+        var source = surfaces[i];
+        if (source.Sweep is not { } sweep) return 0;
+        Point3 Joint(Vector3 v) => frame.Project(new(v.X, v.Y, v.Z));
+        var current = new Segment(Joint(bones[sweep.Start]), Joint(bones[sweep.End]));
+        if (!current.Start.IsFinite || !current.End.IsFinite ||
+            (current.End - current.Start).Length() <= ProjectedContacts.DepthTolerance)
+        {
+            previousAxes[i] = null;
+            return 0;
+        }
+
+        int offset = hits.Count;
+        if (previousSheet != null && previousAxes[i] is { } old)
+            CapsuleSweep.Collect(mesh, source, i, previousSheet, projected, old, current, hits);
+        previousAxes[i] = current;
+        return hits.Count - offset;
+    }
+
+    private LocalStep Correct(ReadOnlySpan<Vector3> pose, Point3 center, Point3 outward, Segment inside,
+        Dictionary<int, Vector3> updates, ReadOnlySpan<Vector3> bones)
+    {
+        var frame = new HipFrame(center, outward);
         var points = new Point3[mesh.Count];
         var projected = new Point3[vertices.Length];
         for (int i = 0; i < vertices.Length; i++)
@@ -77,10 +114,13 @@ internal sealed class LocalPanel
             var p = new Point3(v.X, v.Y, v.Z);
             if (!p.IsFinite) throw new InvalidDataException("Nonfinite local pose.");
             if (i < mesh.Count) points[i] = p;
-            projected[i] = Project(p);
+            projected[i] = frame.Project(p);
         }
 
-        var axis = new Segment(Project(inside.Start), Project(inside.End));
+        // A collapsed sheet must not seed the next sweep, even when this
+        // step has no pressure and the limiter would otherwise be bypassed.
+        foreach (var face in mesh.Faces) _ = face.Normal(points);
+        var axis = new Segment(frame.Project(inside.Start), frame.Project(inside.End));
         var counts = new int[surfaces.Length];
         List<Hit> hits = [], clearances = [];
         HashSet<int>? common = null;
@@ -89,19 +129,21 @@ internal sealed class LocalPanel
             var source = surfaces[i];
             var surface = new Surface(source.Side, source.Support, source.Side == Side.Inside ? axis : null);
             var local = ProjectedContacts.CollectLocal(mesh, projected, source.AllowedFaces, surface, reach, out bool crossing);
-            if (!crossing)
+            if (crossing)
             {
-                clearances.AddRange(local);
-                continue;
+                counts[i] = local.Count(h => h.Depth > ProjectedContacts.DepthTolerance);
+                hits.AddRange(local);
             }
-            counts[i] = local.Count(h => h.Depth > ProjectedContacts.DepthTolerance);
-            hits.AddRange(local);
+            else clearances.AddRange(local);
+
+            counts[i] += AdvanceSweep(i, frame, bones, projected, hits);
             if (counts[i] == 0) continue;
             // Spread and fold preservation must never borrow a neighboring limb's permission.
             if (common == null) common = source.Targets.ToHashSet();
             else common.IntersectWith(source.Targets);
         }
 
+        previousSheet = projected;
         if (common == null && previous == null) return new(counts, 1, false);
         var caps = new double[mesh.Count];
         for (int i = 0; i < caps.Length; i++)

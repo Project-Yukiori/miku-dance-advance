@@ -109,16 +109,21 @@ public sealed class SurfaceContactTests
         Assert.All(hits, h => Assert.True(h.Weights.Z <= .25 + ProjectedContacts.ClipSlack));
     }
 
-    [Fact]
-    public void BothHipPassesShareAFixedSeamAndWriteDisjointCorners()
+    [Theory]
+    [InlineData(.05f, .025f, 0f)]
+    [InlineData(.375f, .12f, 0f)]
+    [InlineData(.375f, .12f, .025f)]
+    [InlineData(.375f, .12f, -.025f)]
+    public void BothHipPassesRespectTheSharedSeamAndWriteDisjointCorners(float width, float height, float shift)
     {
         Face[] faces = [new(0, 1, 2), new(0, 2, 3)];
         System.Numerics.Vector3[] pose =
         [
-            new(0, 0, 0), new(1, 0, .05f), new(0, 1, 0), new(1, 0, -.05f),
-            new(.2f, .1f, .025f), new(.7f, .1f, .025f), new(.2f, .6f, .025f),
-            new(.2f, .1f, -.025f), new(.7f, .1f, -.025f), new(.2f, .6f, -.025f)
+            new(0, 0, 0), new(1, 0, width), new(0, 1, 0), new(1, 0, -width),
+            new(.2f, .1f, height), new(.7f, .1f, height), new(.2f, .6f, height),
+            new(.2f, .1f, -height), new(.7f, .1f, -height), new(.2f, .6f, -height)
         ];
+        for (int i = 0; i < pose.Length; i++) pose[i].Z += shift;
         Dictionary<int, System.Numerics.Vector3> updates = [];
         foreach (int sign in new[] { 1, -1 })
         {
@@ -126,10 +131,13 @@ public sealed class SurfaceContactTests
             var panel = new LocalPanel(faces, [], .125, [new(Side.Inside, [body], [0, 1], [0, 1, 2, 3])]);
             var step = panel.Step(pose, default, new(0, 0, sign), new(-1 * Y, 2 * Y), updates);
             Assert.True(step.Witnesses[0] > 0);
-            Assert.True(sign * updates[sign > 0 ? 1 : 3].Z > .05f);
+            Assert.True(sign * (updates[sign > 0 ? 1 : 3].Z - shift) > width);
         }
-        Assert.Equal(2, updates.Count);
-        Assert.Equal(updates[1].Z, -updates[3].Z);
+        if (shift == 0)
+        {
+            Assert.Equal(2, updates.Count);
+            Assert.Equal(updates[1].Z, -updates[3].Z);
+        }
         var mesh = new Panel(faces);
         Point3 Point(System.Numerics.Vector3 v) => new(v.X, v.Y, v.Z);
         var snapshot = new Panel.Snapshot(mesh, pose.Select(Point).ToArray());
@@ -138,6 +146,7 @@ public sealed class SurfaceContactTests
 
     [Theory]
     [InlineData(.125f, true)]
+    [InlineData(.28f, true)] // Nearest point is across the hip, but the ball spans it.
     [InlineData(.375f, false)]
     public void SweepUsesTheMaterialPointOnAMixedFace(float y, bool expected)
     {

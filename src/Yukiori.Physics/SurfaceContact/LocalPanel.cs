@@ -108,6 +108,7 @@ internal sealed class LocalPanel
         var frame = new HipFrame(center, outward);
         var points = new Point3[mesh.Count];
         var projected = new Point3[vertices.Length];
+        bool hasFarSide = false;
         for (int i = 0; i < vertices.Length; i++)
         {
             var v = pose[vertices[i]];
@@ -115,6 +116,7 @@ internal sealed class LocalPanel
             if (!p.IsFinite) throw new InvalidDataException("Nonfinite local pose.");
             if (i < mesh.Count) points[i] = p;
             projected[i] = frame.Project(p);
+            hasFarSide |= i < mesh.Count && projected[i].Z < 0;
         }
 
         // A collapsed sheet must not seed the next sweep, even when this
@@ -142,11 +144,15 @@ internal sealed class LocalPanel
         previousSheet = projected;
         if (common == null && previous == null) return new(counts, 1, false);
         var caps = new double[mesh.Count];
+        // Both hip passes use the same original pose. Keep the center
+        // seam fixed even during spread and release of previous offsets.
         for (int i = 0; i < caps.Length; i++)
-            // Both hip passes use the same original pose. Keep the center
-            // seam fixed even during spread and release of previous offsets.
             if (projected[i].Z > 0 && (common?.Contains(i) ?? (previous![i] != 0))) caps[i] = limits[i];
-            else if (previous != null) previous[i] = 0;
+        if (hasFarSide)
+            mesh.LimitSeamTravel(points, projected, caps);
+        if (previous != null)
+            for (int i = 0; i < caps.Length; i++)
+                previous[i] = Math.Clamp(previous[i], -caps[i], caps[i]);
 
         var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true,
             writeback: new(mesh, caps, clearances));

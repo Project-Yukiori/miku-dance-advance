@@ -200,10 +200,13 @@ internal static class CapsuleSweep
             foreach (int index in source.AllowedFaces)
             {
                 var face = mesh.Faces[index];
-                if (!ProjectedContacts.OnSide(face, before) || !ProjectedContacts.OnSide(face, now)) continue;
-                if (path.TryHit(new(before, face, oldAxis.Start), new(now, face, axis.Start), out var contact))
-                    hits.Add(ProjectedContacts.PointHit(index, id, contact.Weights, source.Side,
-                        capsule.Radius - contact.Distance));
+                if (now[face.A].Z <= 0 && now[face.B].Z <= 0 && now[face.C].Z <= 0) continue;
+                if (!path.TryHit(new(before, face, oldAxis.Start), new(now, face, axis.Start), out var contact)) continue;
+                // The witness has fixed material weights. With linear cloth motion,
+                // positive endpoint heights keep it on this side for the full step.
+                var w = contact.Weights;
+                if (face.Blend(before, w).Z <= 0 || face.Blend(now, w).Z <= 0) continue;
+                hits.Add(ProjectedContacts.PointHit(index, id, w, source.Side, capsule.Radius - contact.Distance));
             }
         }
     }

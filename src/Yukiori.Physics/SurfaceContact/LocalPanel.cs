@@ -128,13 +128,9 @@ internal sealed class LocalPanel
         {
             var source = surfaces[i];
             var surface = new Surface(source.Side, source.Support, source.Side == Side.Inside ? axis : null);
-            var local = ProjectedContacts.CollectLocal(mesh, projected, source.AllowedFaces, surface, reach, out bool crossing);
-            if (crossing)
-            {
-                counts[i] = local.Count(h => h.Depth > ProjectedContacts.DepthTolerance);
-                hits.AddRange(local);
-            }
-            else clearances.AddRange(local);
+            var local = ProjectedContacts.CollectLocal(mesh, projected, source.AllowedFaces, surface, reach, clearances);
+            counts[i] = local.Count(h => h.Depth > ProjectedContacts.DepthTolerance);
+            hits.AddRange(local);
 
             counts[i] += AdvanceSweep(i, frame, bones, projected, hits);
             if (counts[i] == 0) continue;
@@ -147,7 +143,9 @@ internal sealed class LocalPanel
         if (common == null && previous == null) return new(counts, 1, false);
         var caps = new double[mesh.Count];
         for (int i = 0; i < caps.Length; i++)
-            if (common?.Contains(i) ?? (previous![i] != 0)) caps[i] = limits[i];
+            // Both hip passes use the same original pose. Keep the center
+            // seam fixed even during spread and release of previous offsets.
+            if (projected[i].Z > 0 && (common?.Contains(i) ?? (previous![i] != 0))) caps[i] = limits[i];
             else if (previous != null) previous[i] = 0;
 
         var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true,

@@ -130,14 +130,14 @@ internal static class CapsuleSweep
 
         // Clip in material coordinates at both ends. Linear cloth motion
         // keeps every surviving point on this side throughout the step.
-        private static int Clip(ReadOnlySpan<Point3> polygon, Span<Point3> result, Point3 heights)
+        private static int Clip(ReadOnlySpan<Point3> polygon, Span<Point3> result, Point3 heights, double minimum)
         {
             int count = 0;
             var previous = polygon[^1];
-            double a = heights.Dot(previous) - Tolerance;
+            double a = heights.Dot(previous) - minimum;
             foreach (var current in polygon)
             {
-                double b = heights.Dot(current) - Tolerance;
+                double b = heights.Dot(current) - minimum;
                 if ((a < 0 && b > 0) || (a > 0 && b < 0))
                     result[count++] = Lerp(previous, current, a / (a - b));
                 if (b >= 0) result[count++] = current;
@@ -152,23 +152,39 @@ internal static class CapsuleSweep
             hit = default;
             if (!from.Valid || !to.Valid || Radius <= Tolerance || before.Max <= 0 || now.Max <= 0) return false;
             var end = At(1);
-            // Leave sustained/initial overlap to the skinned support pass.
-            if (Closest(Start, from).Distance <= Radius || Closest(end, to).Distance <= Radius) return false;
+            ReadOnlySpan<Point3> triangle = [new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)];
+            // Static contact owns overlap on this side at either endpoint.
+            // Check each endpoint's entire local polygon before triangulating
+            // the common region, so a fan diagonal cannot restart contact.
+            if (Overlaps(Start, from, before, triangle) || Overlaps(end, to, now, triangle)) return false;
             if (before.Min > 0 && now.Min > 0) return SearchSheet(from, to, end, out hit);
 
             // A capsule can reach this side even when its closest point on
             // the uncut face lies across the hip. Emit at most one witness.
-            ReadOnlySpan<Point3> triangle = [new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)];
             Span<Point3> first = stackalloc Point3[4], polygon = stackalloc Point3[5];
-            int n = Clip(triangle, first, before);
+            int n = Clip(triangle, first, before, Tolerance);
             if (n < 3) return false;
-            n = Clip(first[..n], polygon, now);
+            n = Clip(first[..n], polygon, now, Tolerance);
             for (int i = 2; i < n; i++)
             {
                 var weights = new Sheet(polygon[0], polygon[i - 1], polygon[i]);
                 if (!SearchSheet(from.Slice(weights), to.Slice(weights), end, out var local)) continue;
                 hit = local with { Weights = weights.Blend(local.Weights) };
                 return true;
+            }
+            return false;
+        }
+
+        private bool Overlaps(Segment spine, Sheet sheet, Point3 heights, ReadOnlySpan<Point3> triangle)
+        {
+            if (Closest(spine, sheet).Distance > Radius) return false;
+            if (heights.Min >= 0) return true;
+            Span<Point3> polygon = stackalloc Point3[4];
+            int n = Clip(triangle, polygon, heights, 0);
+            for (int i = 2; i < n; i++)
+            {
+                var slice = sheet.Slice(new(polygon[0], polygon[i - 1], polygon[i]));
+                if (Closest(spine, slice).Distance <= Radius) return true;
             }
             return false;
         }

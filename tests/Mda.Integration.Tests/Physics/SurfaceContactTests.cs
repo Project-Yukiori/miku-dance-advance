@@ -149,18 +149,37 @@ public sealed class SurfaceContactTests
     [InlineData(.125f, true)]
     [InlineData(.28f, true)] // Nearest point is across the hip, but the ball spans it.
     [InlineData(.375f, false)]
-    public void SweepUsesTheMaterialPointOnAMixedFace(float y, bool expected)
+    public void SweepUsesTheMaterialPointOnAMixedFace(float y, bool expected) =>
+        CheckMixedSweep(new(.1f, y, -.5f), new(.1f, y, .5f), expected);
+
+    [Theory]
+    [InlineData(false, -.30f, .22f, true)]
+    [InlineData(true, -.30f, .22f, true)]
+    [InlineData(false, -.55f, .22f, true)]
+    [InlineData(true, -.55f, .22f, true)]
+    [InlineData(false, -.30f, .12f, false)]
+    [InlineData(true, -.30f, .12f, false)]
+    public void OnlyLocalEndpointOverlapSuppressesASweep(bool reverse, float far, float near, bool expected)
+    {
+        // The far endpoint at z=-.30 overlaps the opposite half only.
+        // At t=.7 the forward path to z=.22 is within .07 of the near half.
+        System.Numerics.Vector3 start = new(.02f, .70f, far), end = new(.1f, .02f, near);
+        if (reverse) (start, end) = (end, start);
+        CheckMixedSweep(start, end, expected);
+    }
+
+    private static void CheckMixedSweep(System.Numerics.Vector3 start, System.Numerics.Vector3 end, bool expected)
     {
         var axis = new Segment(default, Y);
         var sweep = new SweepBinding(0, 1, axis, [new(new(default, default), .07)]);
         var panel = new LocalPanel(Triangle, [], .125, [new(Side.Inside, [], [0], [0, 1, 2], sweep)]);
         System.Numerics.Vector3[] pose = [new(0, 0, .125f), new(1, 0, .125f), new(0, 1, -.375f)];
         Dictionary<int, System.Numerics.Vector3> updates = [];
-        LocalStep Step(float z) => panel.Step(pose, default, new(0, 0, 1), axis, updates,
-            [new(.1f, y, z), new(.1f, y + 1, z)]);
-        Assert.Equal(0, Step(-.5f).Witnesses[0]);
+        LocalStep Step(System.Numerics.Vector3 point) => panel.Step(pose, default, new(0, 0, 1), axis, updates,
+            [point, point + System.Numerics.Vector3.UnitY]);
+        Assert.Equal(0, Step(start).Witnesses[0]);
         Assert.Empty(updates);
-        Assert.Equal(expected ? 1 : 0, Step(.5f).Witnesses[0]);
+        Assert.Equal(expected ? 1 : 0, Step(end).Witnesses[0]);
         Assert.Equal(expected, updates.Count > 0);
         Assert.DoesNotContain(2, updates.Keys);
     }

@@ -144,22 +144,27 @@ internal sealed class Panel
             var sorted = lengths.Order().ToArray();
             Median = (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2;
         }
+        public bool AllowsEdge(int k, Point3[] q)
+        {
+            var (i, j) = mesh.Edges[k];
+            return AllowsLength((q[i] - q[j]).Length() / lengths[k]);
+        }
+
+        public bool AllowsHinge(int k, Point3[] q)
+        {
+            double angle = mesh.Hinges[k].Angle(q), before = Angles[k];
+            return Math.Abs(Math.IEEERemainder(angle - before, 360)) <= Turn &&
+                (Math.Abs(before) < Crease || angle / before >= Retain);
+        }
+
         public bool Allows(Point3[] q)
         {
             for (int k = 0; k < lengths.Length; k++)
-            {
-                var (i, j) = mesh.Edges[k];
-                double ratio = (q[i] - q[j]).Length() / lengths[k];
-                if (!AllowsLength(ratio)) return false;
-            }
+                if (!AllowsEdge(k, q)) return false;
             for (int k = 0; k < normals.Length; k++)
                 if (normals[k].Dot(mesh.Faces[k].Normal(q)) <= 0) return false;
             for (int k = 0; k < Angles.Length; k++)
-            {
-                double angle = mesh.Hinges[k].Angle(q), before = Angles[k];
-                if (Math.Abs(Math.IEEERemainder(angle - before, 360)) > Turn ||
-                    (Math.Abs(before) >= Crease && angle / before < Retain)) return false;
-            }
+                if (!AllowsHinge(k, q)) return false;
             return true;
         }
     }

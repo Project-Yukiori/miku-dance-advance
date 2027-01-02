@@ -199,11 +199,68 @@ internal static class PanelCorrection
         }
 
         if (offsets.Any(d => !double.IsFinite(d))) throw new InvalidDataException("Invalid offset.");
-        return Limit(original, p, normal, offsets);
+        var accepted = Limit(original, p, normal, offsets);
+        if (accepted.Scale == 1 || hits.Any(h => h.IsSwept || h.Sign != sign))
+            return accepted;
+        // Pinches and swept contacts keep their coupled solution. For static
+        // one-sided loads, recover only along the original signed displacements.
+        try
+        {
+            return RecoverContact(mesh, original, p, normal, offsets, accepted);
+        }
+        catch (InvalidDataException)
+        {
+            // The full proposal can collapse a hinge that the uniform search
+            // never visited because an earlier edge already failed.
+            return accepted;
+        }
     }
 
-    // Contact shrinks toward the current pose. Only the excess over this step's
-    // accepted contact may shrink during release. Scale describes contact alone.
+    // Bound each failed edge or hinge on the same ray as the uniform search.
+    // Taking minima against the untouched proposal keeps shared vertices
+    // independent of traversal order and never recruits an unloaded neighbor.
+    private static Correction RecoverContact(Panel mesh, Panel.Snapshot original, Point3[] p, Point3 normal,
+        double[] offsets, Correction accepted)
+    {
+        var trial = Shift(p, normal, offsets);
+        double[]? target = null;
+        void Constrain(ReadOnlySpan<int> vertices, int index, Func<int, Point3[], bool> allows)
+        {
+            double lo = accepted.Scale, hi = 1;
+            while (hi - lo > ScaleResolution)
+            {
+                double mid = (lo + hi) / 2;
+                foreach (int i in vertices) trial[i] = p[i] + (offsets[i] * mid) * normal;
+                if (allows(index, trial)) lo = mid;
+                else hi = mid;
+            }
+
+            target ??= offsets.ToArray();
+            foreach (int i in vertices)
+            {
+                trial[i] = p[i] + offsets[i] * normal;
+                double bound = offsets[i] * lo;
+                if (Math.Abs(bound) < Math.Abs(target[i])) target[i] = bound;
+            }
+        }
+
+        for (int k = 0; k < mesh.Edges.Length; k++)
+        {
+            var (a, b) = mesh.Edges[k];
+            if (offsets[a] != offsets[b] && !original.AllowsEdge(k, trial))
+                Constrain([a, b], k, original.AllowsEdge);
+        }
+        for (int k = 0; k < mesh.Hinges.Length; k++)
+            if (!original.AllowsHinge(k, trial))
+                Constrain(mesh.Hinges[k].Vertices, k, original.AllowsHinge);
+
+        // Different local factors can violate another constraint. Recheck the
+        // whole sheet, retaining the uniform solution as a feasible lower bound.
+        return target == null ? accepted : Limit(original, p, normal, target, accepted);
+    }
+
+    // Scale records the common contact factor before local recovery. Only
+    // excess over the accepted solution may shrink during recovery or release.
     private static Correction Limit(Panel.Snapshot original, Point3[] p, Point3 normal,
         double[] target, Correction? contact = null, LocalWriteback? writeback = null)
     {

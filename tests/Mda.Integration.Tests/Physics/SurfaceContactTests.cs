@@ -428,6 +428,55 @@ public sealed class SurfaceContactTests
         Assert.Equal(Y, q[2]);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void CompressedEdgeDoesNotScaleDownTheThirdCorner(int sign)
+    {
+        // The short edge rises toward its pinned end. The other two edges
+        // have room for the full correction at the opposite corner.
+        const double width = .125, rise = .25, depth = .125;
+        Point3[] pose = [default, new(width, 0, sign * rise), Y,
+            new(0, 0, sign * depth), new(width, 0, sign * depth), new(0, 1, sign * depth)];
+        var solver = new SurfaceContactSolver(Triangle, [depth, 0, depth]);
+        var q = solver.SolveWithRebound(pose, X, Y, [sign > 0 ? Inside : Outside]);
+        double limit = rise - Math.Sqrt(.85 * .85 * (width * width + rise * rise) - width * width);
+        Assert.InRange(sign * q.Offsets[0], limit - 1e-8, limit);
+        Assert.Equal(pose[1], q.Positions[1]);
+        Assert.Equal(pose[5], q.Positions[2]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void ShortHingeLeavesIndependentPressureIntactAfterWriteback(int sign)
+    {
+        // Two wings hinge on perpendicular edges of a pinned triangle.
+        // Only the short wing would turn by more than ten degrees.
+        Face[] sheet = [new(0, 1, 2), new(1, 0, 3), new(3, 0, 4)];
+        Face[] support = sign > 0 ? [new(5, 6, 7), new(8, 5, 9)] : [new(5, 7, 6), new(8, 9, 5)];
+        const float span = .25f, depth = .125f;
+        float tip = 1 + sign * depth, clear = 1 - sign * depth;
+        System.Numerics.Vector3[] pose =
+        [
+            new(0, 0, 1), new(1, 0, 1), new(0, span, 1), new(0, -1, 1), new(-2, 0, 1),
+            new(0, 0, clear), new(1, 0, clear), new(0, span, tip), new(0, -1, clear), new(-2, 0, tip)
+        ];
+        var surface = new LocalSurface(sign > 0 ? Side.Inside : Side.Outside, support, [0, 1, 2], [2, 4]);
+        var panel = new LocalPanel(sheet, [], depth, [surface]);
+        Dictionary<int, System.Numerics.Vector3> changes = [];
+        for (int step = 0; step < 2; step++)
+        {
+            changes.Clear();
+            var result = panel.Step(pose, default, new(0, 0, 1), new(new(0, -2, 0), new(0, 2, 0)), changes);
+            Assert.False(result.Skipped);
+            Assert.Equal(2, changes.Count);
+            double bound = span * Math.Tan(10 * Math.PI / 180);
+            Assert.InRange(sign * (changes[2].Z - 1), bound - 2e-7, bound);
+            Assert.InRange(sign * (changes[4].Z - 1), depth - 1e-6, depth);
+        }
+    }
+
     [Fact]
     public void WaistAndTransitionFollowCurrentPoseAndExcessStretchScalesBack()
     {

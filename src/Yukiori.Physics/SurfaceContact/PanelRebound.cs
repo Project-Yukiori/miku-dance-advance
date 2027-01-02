@@ -19,13 +19,14 @@ internal static class PanelRebound
         return remaining <= ReleaseEndpoint ? 0 : Math.CopySign(cap * remaining * remaining, previous);
     }
 
-    public static double[]? Target(Panel mesh, List<Hit> hits, double[] caps, double[] current, double[] previous)
+    public static double[]? Target(Panel mesh, List<Hit> hits, double[] caps, double[] current, double[] previous,
+        bool holdRelease = false)
     {
         double[]? target = null;
         for (int i = 0; i < current.Length; i++)
         {
             if (previous[i] == 0 || (current[i] != 0 && Math.Sign(previous[i]) != Math.Sign(current[i]))) continue;
-            double residual = Release(previous[i], caps[i]);
+            double residual = holdRelease ? previous[i] : Release(previous[i], caps[i]);
             if (Math.Abs(residual) <= Math.Abs(current[i])) continue;
             target ??= current.ToArray();
             target[i] = residual;

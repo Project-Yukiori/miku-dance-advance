@@ -121,6 +121,8 @@ internal readonly record struct BoundaryClock(double Frame, double Prior, Bounda
     public bool Reset => Action == BoundaryAction.Reset;
     public bool Step => Action == BoundaryAction.Step;
     public bool DisplayOnly => Action is BoundaryAction.Display or BoundaryAction.CompleteEnd;
+    // A zero-time gesture still runs the ordered joint reflection, without a solver tick.
+    public bool IsDraft { get; init; }
     public bool Intermediate { get; init; }
 
     // A display may have reached the end while a real tick still owes its last

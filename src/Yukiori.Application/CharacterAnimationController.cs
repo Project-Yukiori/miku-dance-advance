@@ -598,6 +598,7 @@ public sealed partial class CharacterAnimationController : IDisposable
             PanelContacts is { } contacts ? contacts.Step : null);
         var scene = Store(pose,local,enableIk,enableMorphs,physicalMorphs,elapsedSeconds);
         if (physics.LastStepCount > 0) PublishPanelContacts();
+        else RefreshPanelPreview();
         return scene;
     }
 
@@ -621,6 +622,7 @@ public sealed partial class CharacterAnimationController : IDisposable
         {
             prepared.Complete(worlds, softElapsed: tick.SoftElapsed);
             if (tick.Step) PublishPanelContacts();
+            else RefreshPanelPreview();
         }
         else if (suppliesParent || PanelContacts != null)
             prepared.CompleteRigidBoneWorlds(worlds, contactStep: tick.Step);
@@ -685,6 +687,7 @@ public sealed partial class CharacterAnimationController : IDisposable
         attachmentPose=pose.Attachments;
         StoreCompletedBones(frame,pose.BoneWorldMatrices);
         sampledPose=pose;
+        draftOrigin = null;
         if (pose.Deformation is null || ReferenceEquals(scene.Surface.Snapshot.WholeDeformation, pose.Deformation))
             displayedSkin = pose.Deformation is null ? null : pose;
         markerTracker.SetCursor(frame);

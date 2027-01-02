@@ -1033,9 +1033,12 @@ public sealed partial class SceneAnimationSession
         }
         using var fullCompletionMeasure = PoseEvaluationMetrics.Measure("boundary.physical.complete-full", entry.Object.Id);
         var softRigidWorlds = entry.Controller!.SoftBodiesEnabled ? SharedSoftRigidWorlds(entry, ActorWorld(entry, world)!) : [];
+        var origin = clock.IsDraft ? entry.Controller.CaptureDraftOrigin() : null;
         var pose = item.Pose.Complete(boneWorlds, softRigidWorlds, clock.SoftElapsed(item.Physics.Frozen), afterParents);
         if (clock.Reset) entry.Controller.ResetPanelContacts();
         else if (clock.Step && !item.Physics.Frozen) entry.Controller.PublishPanelContacts();
+        else if (clock.IsDraft) entry.Controller.PreviewPanelContacts(origin);
+        else entry.Controller.RefreshPanelPreview();
         return SharedLocalFrame(entry, pose);
     }
 

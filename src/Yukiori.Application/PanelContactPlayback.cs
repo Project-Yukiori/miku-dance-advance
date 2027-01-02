@@ -4,16 +4,22 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+using System.Numerics;
+using System.Runtime.InteropServices;
 using Yukiori.Animation;
 using Yukiori.Core;
 
 namespace Yukiori.Application;
 
-/// <summary>One actor-local physics boundary, before world placement or any vertex replacement.
+/// <summary>One actor-local sample, before world placement or any vertex replacement.
 /// Version increases within the binding, including at a fixed animation time. Deformation is
 /// available for deferred rendering. Both sides refer to the same unmodified input.</summary>
 public sealed record PanelContactFrame(long Version, SceneDeformation? Deformation,
-    PanelCorrectionStep Right, PanelCorrectionStep Left);
+    PanelCorrectionStep Right, PanelCorrectionStep Left)
+{
+    /// <summary>A temporary edit or its display refresh, never a simulation tick.</summary>
+    public bool IsPreview { get; init; }
+}
 
 /// <summary>Declare CPU reads before each boundary. Consume runs synchronously on the actor's
 /// evaluation thread, including intermediate steps. Vertices are empty for a deferred-only
@@ -29,12 +35,21 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
     IPanelContactConsumer[] consumers)
 {
     private long version;
+    private (Matrix4x4[] Bones, MorphPose? Morphs, PanelCorrectionStep Right, PanelCorrectionStep Left)? committed;
+    private (PmxPanelCorrection Right, PmxPanelCorrection Left)? draft;
+    public bool HasPreview { get; private set; }
 
     // Coupled seeks build a replacement graph before committing it. Its callbacks
     // must not reset the old actor's history if the candidate is later rejected.
     public PanelContactPlayback Restart(Formats.PmxModel model)
-        => new(new(model, LimbSide.Right, right.Mode, right.Mapping),
-            new(model, LimbSide.Left, left.Mode, left.Mapping), consumers) { version = version };
+    {
+        var pair = CreatePair(model);
+        return new(pair.Right, pair.Left, consumers) { version = version };
+    }
+
+    private (PmxPanelCorrection Right, PmxPanelCorrection Left) CreatePair(Formats.PmxModel model)
+        => (new(model, LimbSide.Right, right.Mode, right.Mapping),
+            new(model, LimbSide.Left, left.Mode, left.Mapping));
 
     public void Reset(CharacterSample pose)
     {
@@ -45,27 +60,78 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
 
     public void Step(CharacterSample pose)
     {
+        var vertices = ResolveVertices(pose);
+        Publish(pose, vertices, Commit(pose, vertices), preview: false);
+    }
+
+    private (PanelCorrectionStep Right, PanelCorrectionStep Left) Commit(CharacterSample pose, SceneVertex[]? vertices)
+    {
+        var result = Evaluate(pose, vertices, right, left);
+        committed = (pose.BoneWorldMatrices, pose.SkinMorphs, result.Right, result.Left);
+        return result;
+    }
+
+    private static bool SameInputs(CharacterSample pose, Matrix4x4[] bones, MorphPose? morphs)
+        => ReferenceEquals(morphs, pose.SkinMorphs)
+            && MemoryMarshal.AsBytes(bones.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(pose.BoneWorldMatrices.AsSpan()));
+
+    public void Preview(Formats.PmxModel model, CharacterSample pose, CharacterSample? origin, bool binding = false)
+    {
+        var vertices = ResolveVertices(pose);
+        // A new mode needs the same starting history it would have received before the
+        // edit. Only the visible draft is delivered. Never demand a full hidden skin.
+        if (binding && origin != null)
+            Commit(origin, origin.Deformation is { IsMaterialized: false } ? null
+                : origin.Deformation?.Materialize() ?? origin.Vertices);
+
+        if (committed is { } prior && SameInputs(pose, prior.Bones, prior.Morphs))
+        {
+            // Undoing the draft also restores any release in progress, at exactly its old age.
+            Publish(pose, vertices, (prior.Right, prior.Left), preview: true);
+            return;
+        }
+
+        // A draft is a replacement display, not another endpoint of the sweep. Evaluate it
+        // statically with the same permissions. Never decay or overwrite the live history.
+        var pair = draft ??= CreatePair(model);
+        // A fractional display can differ from the last tick even after undo. Hold
+        // release at its current age, but reapply limits on the actual displayed sheet.
+        if (origin == null || SameInputs(pose, origin.BoneWorldMatrices, origin.SkinMorphs))
+        {
+            pair.Right.HoldReleaseFrom(right);
+            pair.Left.HoldReleaseFrom(left);
+        }
+        var result = Evaluate(pose, vertices, pair.Right, pair.Left);
+        pair.Right.Reset();
+        pair.Left.Reset();
+        Publish(pose, vertices, result, preview: true);
+    }
+
+    private SceneVertex[]? ResolveVertices(CharacterSample pose)
+    {
         var deferred = pose.Deformation;
         bool full = deferred is null || deferred.IsMaterialized;
         foreach (var consumer in consumers) full |= consumer.RequiresCpuVertices;
 
         // Resolve demand before either side can touch a local vertex. Never expose the
         // caller-owned mutable copy of a deferred CPU reference.
-        var vertices = full ? deferred?.Materialize() ?? pose.Vertices : null;
-        PanelCorrectionStep a, b;
-        if (vertices != null && (right.HasPanels || left.HasPanels))
-        {
-            var positions = Array.ConvertAll(vertices, vertex => vertex.Position);
-            var bones = Array.ConvertAll(pose.BoneWorldMatrices, bone => bone.Translation);
-            a = right.Step(positions, bones);
-            b = left.Step(positions, bones);
-        }
-        else
-        {
-            a = right.Step(pose);
-            b = left.Step(pose);
-        }
-        var frame = new PanelContactFrame(++version, deferred, a, b);
+        return full ? deferred?.Materialize() ?? pose.Vertices : null;
+    }
+
+    private static (PanelCorrectionStep Right, PanelCorrectionStep Left) Evaluate(CharacterSample pose,
+        SceneVertex[]? vertices, PmxPanelCorrection right, PmxPanelCorrection left)
+    {
+        if (vertices == null || !(right.HasPanels || left.HasPanels)) return (right.Step(pose), left.Step(pose));
+        var positions = Array.ConvertAll(vertices, vertex => vertex.Position);
+        var bones = Array.ConvertAll(pose.BoneWorldMatrices, bone => bone.Translation);
+        return (right.Step(positions, bones), left.Step(positions, bones));
+    }
+
+    private void Publish(CharacterSample pose, SceneVertex[]? vertices,
+        (PanelCorrectionStep Right, PanelCorrectionStep Left) result, bool preview)
+    {
+        var frame = new PanelContactFrame(++version, pose.Deformation, result.Right, result.Left) { IsPreview = preview };
+        HasPreview = preview;
         foreach (var consumer in consumers) consumer.Consume(frame, vertices);
     }
 }
@@ -83,13 +149,36 @@ public sealed partial class CharacterAnimationController
         if (displayedSkin?.Deformation is not { } prior || sample.Deformation is not { } next
             || ReferenceEquals(prior, next) || !prior.HasSameInputs(next)) return sample;
         return new(prior, sample.BoneWorldMatrices, sample.SkinMatrices, displayedSkin.LocalSkin!)
-            { Attachments = sample.Attachments };
+            { Attachments = sample.Attachments, SkinMorphs = sample.SkinMorphs };
     }
 
     internal void BindPanelContacts(PanelContactPlayback? playback)
     {
-        playback?.Step(MatchDisplayedSkin(sampledPose ?? throw new InvalidOperationException("A completed pose is required.")));
+        if (playback != null)
+        {
+            var pose = MatchDisplayedSkin(sampledPose ?? throw new InvalidOperationException("A completed pose is required."));
+            if (draftOrigin != null) playback.Preview(model, pose, draftOrigin, binding: true);
+            else playback.Step(pose);
+        }
         PanelContacts = playback;
+    }
+
+    private CharacterSample? draftOrigin;
+
+    internal CharacterSample? CaptureDraftOrigin()
+        => draftOrigin ?? (sampledPose == null ? null : MatchDisplayedSkin(sampledPose));
+
+    internal void PreviewPanelContacts(CharacterSample? origin)
+    {
+        draftOrigin = origin;
+        PanelContacts?.Preview(model, MatchDisplayedSkin(sampledPose!), origin);
+    }
+
+    // Resuming with less than a tick can replace the draft before the next Step.
+    internal void RefreshPanelPreview()
+    {
+        if (PanelContacts is { HasPreview: true } contacts)
+            contacts.Preview(model, MatchDisplayedSkin(sampledPose!), origin: null);
     }
 
     internal void ResetPanelContacts() => PanelContacts?.Reset(MatchDisplayedSkin(sampledPose!));
@@ -99,7 +188,7 @@ public sealed partial class CharacterAnimationController
 public sealed partial class SceneAnimationSession
 {
     /// <summary>Opt in for the currently bound rigid actor. Supplies the current sample,
-    /// each seek seed and every executed physics step. An empty list disconnects the stream.
+    /// each seek seed, every executed physics step and temporary bone previews. An empty list disconnects the stream.
     /// Replace the motion to retire its binding. Change consumer demand between advances
     /// without rebinding to preserve history. This pass does not edit the rendered scene.</summary>
     public void SetPanelContactConsumers(Guid objectId, IEnumerable<IPanelContactConsumer> consumers,

@@ -32,6 +32,7 @@ internal sealed class LocalPanel
     private readonly LocalSurface[] surfaces;
     private double[]? previous, previousDemand;
     private PanelPose? previousSheet;
+    private double[]? heldRelease;
     private readonly Segment?[] previousAxes;
     private readonly HashSet<Wall>[] walls;
     private readonly PanelContactIndex contactIndex;
@@ -68,10 +69,15 @@ internal sealed class LocalPanel
     public IEnumerable<(int Source, int Support, int Sheet)> Candidates(bool current) =>
         contactIndex.Candidates(current);
 
+    // Only an already releasing sheet can lend its age to a display sample.
+    // No sweep endpoints, contacts or mutable history are shared with the display.
+    internal void HoldReleaseFrom(LocalPanel live)
+        => heldRelease = live.previousDemand == null ? live.previous?.ToArray() : null;
+
     public void Reset()
     {
         contactIndex.Reset();
-        previous = previousDemand = null;
+        previous = previousDemand = heldRelease = null;
         previousSheet = null;
         Array.Clear(previousAxes);
         foreach (var set in walls) set.Clear();
@@ -156,6 +162,9 @@ internal sealed class LocalPanel
         }
 
         previousSheet = current;
+        bool hold = common == null && heldRelease != null;
+        if (hold) previous = heldRelease;
+        heldRelease = null;
         if (common == null) previousDemand = null;
         else previousDemand ??= new double[mesh.Count];
         // Keep the entire constrained panel for spread, fold limits and release.
@@ -182,7 +191,7 @@ internal sealed class LocalPanel
                 previous[i] = Math.Clamp(previous[i], -caps[i], caps[i]);
 
         var writeback = new LocalWriteback(mesh, caps, clearances, previousDemand);
-        var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true, writeback);
+        var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true, writeback, holdRelease: hold);
         previous = result.Offsets.Any(x => x != 0) ? result.Offsets : null;
         for (int i = 0; i < mesh.Count; i++)
         {

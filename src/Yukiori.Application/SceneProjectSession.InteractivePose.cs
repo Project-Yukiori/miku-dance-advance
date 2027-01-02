@@ -11,6 +11,15 @@ namespace Yukiori.Application;
 
 public sealed partial class SceneProjectSession
 {
+    /// <summary>Bind to this session's current animation graph, including on a detached editing
+    /// owner. Rebind after replacing the graph. The binding is neither saved nor inherited.</summary>
+    public void SetPanelContactConsumers(Guid objectId, IEnumerable<IPanelContactConsumer> consumers,
+        ContactMode mode = ContactMode.Off, string? modelSha256 = null, LimbProfile? profile = null)
+    {
+        RequireIdle();
+        animation.SetPanelContactConsumers(objectId, consumers, mode, modelSha256, profile);
+    }
+
     // Only the detached-request factory grants this permission. The live project and ordinary
     // synchronous previews cannot bypass their transaction or complete-pose initialization paths.
     private bool isDetachedInteractivePoseOwner;

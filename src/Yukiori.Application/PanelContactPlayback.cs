@@ -161,18 +161,6 @@ public sealed partial class CharacterAnimationController
     internal void PublishPanelContacts() => PanelContacts?.Step(MatchDisplayedSkin(sampledPose!));
 }
 
-public sealed partial class SceneProjectSession
-{
-    /// <summary>Bind to this session's current animation graph, including on a detached editing
-    /// owner. Rebind after replacing the graph. The binding is neither saved nor inherited.</summary>
-    public void SetPanelContactConsumers(Guid objectId, IEnumerable<IPanelContactConsumer> consumers,
-        ContactMode mode = ContactMode.Off, string? modelSha256 = null, LimbProfile? profile = null)
-    {
-        RequireIdle();
-        animation.SetPanelContactConsumers(objectId, consumers, mode, modelSha256, profile);
-    }
-}
-
 public sealed partial class SceneAnimationSession
 {
     /// <summary>Opt in for the currently bound rigid actor. Supplies the current sample,

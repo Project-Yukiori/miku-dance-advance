@@ -29,6 +29,29 @@ public sealed class PmxContactModeTests
         return (skin, model.Bones.Select(b => b.Position).ToArray());
     }
 
+    [Theory]
+    [InlineData(ContactMode.Standard, true)]
+    [InlineData(ContactMode.Enhanced, false)]
+    public void ExcessDepthCannotSpendTheTravelOfDistantCorners(ContactMode mode, bool allow)
+    {
+        var model = Grid(allow: allow);
+        var (skin, bones) = Pose(model);
+        // The entire support projects into one triangle. Only its tip reaches
+        // the cloth, and the three free corners can all travel .06.
+        skin[^3] = new(-.55f, 5.66f, -.14f);
+        skin[^2] = new(-.72f, 5.50f, -.12f);
+        skin[^1] = new(-.55f, 5.66f, -.07f);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        var step = pass.Step(skin, bones);
+        Assert.Equal(1, Assert.Single(step.Panels).Witnesses[LimbPart.Thigh]);
+        pass.Reset();
+        skin[^2].X = -1.2f;
+        var deeper = pass.Step(skin, bones);
+        Assert.Equal(step.Positions, deeper.Positions);
+        foreach (int i in new[] { 24, 31, 32 })
+            Assert.InRange(skin[i].X - step.Positions[i].X, .05999f, .06f);
+    }
+
     private static LimbProfile Choice(bool allow) => new(Hash,
         new Dictionary<LimbKey, LimbOverride> { [Thigh] = new(null, new Dictionary<string, bool> { ["0"] = allow }) });
 

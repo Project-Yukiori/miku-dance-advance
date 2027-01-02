@@ -8,7 +8,7 @@ namespace Yukiori.Physics.SurfaceContact;
 
 // Separate surfaces do not participate in a pinch. Preserve their clearance
 // from the original pose even when two active contacts are incompatible.
-internal sealed record LocalWriteback(Panel Mesh, double[] Caps, List<Hit> Clearances)
+internal sealed record LocalWriteback(Panel Mesh, double[] Caps, List<Hit> Clearances, double[]? Demand)
 {
     public bool TryRound(Point3[] p, Point3[] q, Point3 normal)
     {
@@ -89,7 +89,11 @@ internal static class PanelCorrection
         foreach (var hit in ProjectedContacts.Ordered(mesh, hits.Where(h => h.Depth > ProjectedContacts.DepthTolerance)))
         {
             var face = mesh.Faces[hit.Face];
-            double rest = hit.Depth - hit.Weights.Dot(face.Sample(amount));
+            // Only the three contributing corners can close this gap. Feeding
+            // unreachable depth into the radial falloff bends distant edges
+            // and the subsequent geometric limit shrinks the entire sheet.
+            double depth = Math.Min(hit.Depth, hit.Weights.Dot(face.Sample(caps)));
+            double rest = depth - hit.Weights.Dot(face.Sample(amount));
             if (rest <= ProjectedContacts.DepthTolerance) continue;
             // A vertex witness has an exact local solution. Spreading it again would
             // overshoot a uniform gap and disturb vertices that already have clearance.
@@ -117,7 +121,7 @@ internal static class PanelCorrection
                 weights[face.B] = Math.Max(0, hit.Weights.Y);
                 weights[face.C] = Math.Max(0, hit.Weights.Z);
             }
-            Distribute(hit, face, rest, weights, caps, amount);
+            Distribute(hit with { Depth = depth }, face, rest, weights, caps, amount);
         }
         PreserveFolds(mesh, original, p, direction, amount, caps);
     }
@@ -153,6 +157,13 @@ internal static class PanelCorrection
         if (release && PanelRebound.Target(mesh, hits, caps, current.Offsets, previous!) is { } target)
             current = Limit(original, p, normal, target, current);
         if (writeback == null) return current;
+        if (writeback.Demand is { } demand)
+        {
+            // An exactly blocked load has zero accepted motion. Remember
+            // the demand separately without seeding release or pinch history.
+            PanelRebound.LimitRise(mesh, hits, caps, sign, demand, previous, current.Offsets);
+            current.Offsets.CopyTo(demand, 0);
+        }
         if (writeback.Clearances.Count != 0)
             PanelRebound.ReserveClearance(mesh, writeback.Clearances, new double[mesh.Count], current.Offsets);
 

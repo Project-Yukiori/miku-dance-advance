@@ -39,12 +39,7 @@ internal static class OpposingContacts
         var overlap = new double[mesh.Count];
         for (int i = 0; i < mesh.Count; i++)
             overlap[i] = Math.Max(0, lower[i] - upper[i]);
-        var budget = overlap.ToArray();
-        foreach (var (i, j) in mesh.Edges)
-        {
-            budget[i] = Math.Max(budget[i], overlap[j]);
-            budget[j] = Math.Max(budget[j], overlap[i]);
-        }
+        var budget = mesh.OneRingMaximum(overlap);
 
         // Vertex intervals can also conflict for disjoint footprints.
         // Reuse history only around an actual overlap, never merely because

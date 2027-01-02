@@ -30,9 +30,10 @@ internal sealed class LocalPanel
     private readonly double[] limits;
     private readonly double reach;
     private readonly LocalSurface[] surfaces;
-    private double[]? previous;
+    private double[]? previous, previousDemand;
     private Point3[]? previousSheet;
     private readonly Segment?[] previousAxes;
+    private readonly HashSet<Wall>[] walls;
 
     public LocalPanel(Face[] faces, IReadOnlyList<int> transition, double limit, LocalSurface[] sources)
     {
@@ -57,13 +58,15 @@ internal sealed class LocalPanel
         }).ToArray();
         vertices = ids.ToArray();
         previousAxes = new Segment?[surfaces.Length];
+        walls = Array.ConvertAll(surfaces, _ => new HashSet<Wall>());
     }
 
     public void Reset()
     {
-        previous = null;
+        previous = previousDemand = null;
         previousSheet = null;
         Array.Clear(previousAxes);
+        foreach (var set in walls) set.Clear();
     }
 
     public LocalStep Step(ReadOnlySpan<Vector3> pose, Point3 center, Point3 outward, Segment inside,
@@ -130,7 +133,7 @@ internal sealed class LocalPanel
         {
             var source = surfaces[i];
             var surface = new Surface(source.Side, source.Support, source.Side == Side.Inside ? axis : null);
-            var local = ProjectedContacts.CollectLocal(mesh, projected, source.AllowedFaces, surface, reach, clearances);
+            var local = ProjectedContacts.CollectLocal(mesh, projected, source.AllowedFaces, surface, reach, clearances, walls[i]);
             counts[i] = local.Count(h => h.Depth > ProjectedContacts.DepthTolerance);
             hits.AddRange(local);
 
@@ -142,6 +145,8 @@ internal sealed class LocalPanel
         }
 
         previousSheet = projected;
+        if (common == null) previousDemand = null;
+        else previousDemand ??= new double[mesh.Count];
         if (common == null && previous == null) return new(counts, 1, false);
         var caps = new double[mesh.Count];
         // Both hip passes use the same original pose. Keep the center
@@ -154,8 +159,8 @@ internal sealed class LocalPanel
             for (int i = 0; i < caps.Length; i++)
                 previous[i] = Math.Clamp(previous[i], -caps[i], caps[i]);
 
-        var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true,
-            writeback: new(mesh, caps, clearances));
+        var writeback = new LocalWriteback(mesh, caps, clearances, previousDemand);
+        var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true, writeback);
         previous = result.Offsets.Any(x => x != 0) ? result.Offsets : null;
         for (int i = 0; i < mesh.Count; i++)
         {

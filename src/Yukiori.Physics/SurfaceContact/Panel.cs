@@ -117,6 +117,17 @@ internal sealed class Panel
         }
     }
 
+    internal double[] OneRingMaximum(double[] values)
+    {
+        var result = values.ToArray();
+        foreach (var (i, j) in Edges)
+        {
+            result[i] = Math.Max(result[i], values[j]);
+            result[j] = Math.Max(result[j], values[i]);
+        }
+        return result;
+    }
+
     public sealed class Snapshot
     {
         private readonly Panel mesh;

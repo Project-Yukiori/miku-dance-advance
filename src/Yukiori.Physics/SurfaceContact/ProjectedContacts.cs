@@ -9,10 +9,12 @@ namespace Yukiori.Physics.SurfaceContact;
 internal enum Side { Inside = 1, Outside = -1 }
 internal readonly record struct Segment(Point3 Start, Point3 End);
 internal readonly record struct Surface(Side Side, Face[] Faces, Segment? Axis = null);
+internal readonly record struct Wall(int Sheet, Face Body);
 internal sealed record Footprint(Face Body, Point3[] Planes, Point3 Gaps);
 internal readonly record struct Witness(Hit First, Hit? Opposite, bool Crease);
 internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double Depth, Footprint Patch)
 {
+    public bool IsSwept => Patch.Body.A < 0;
     public bool IsVertex => Weights.Max >= 1 - ProjectedContacts.ClipSlack;
 }
 
@@ -154,7 +156,7 @@ internal static class ProjectedContacts
     // Local post-skin pass. A projected overlap alone can put a distant, already
     // separated surface on the wrong side. Require a strict mesh crossing first.
     internal static List<Hit> CollectLocal(Panel mesh, Point3[] projected, int[] allowed, Surface surface, double reach,
-        List<Hit> clearances)
+        List<Hit> clearances, HashSet<Wall>? previousWalls = null)
     {
         var candidates = new List<(int Index, Triangle Triangle, Box Bounds)>();
         foreach (int index in allowed)
@@ -163,7 +165,11 @@ internal static class ProjectedContacts
             if (cloth.Heights.Max > 0 && cloth.Det > MinArea)
                 candidates.Add((index, cloth, cloth.Bounds));
         }
-        if (candidates.Count == 0) return [];
+        if (candidates.Count == 0)
+        {
+            previousWalls?.Clear();
+            return [];
+        }
 
         // Keep the existing whole-side support rule. A straddling pair must
         // qualify independently and cannot activate unrelated projected overlaps.
@@ -189,20 +195,49 @@ internal static class ProjectedContacts
         {
             var body = new Triangle(projected, face);
             double det = body.Det;
-            if (sign * det <= MinArea) continue;
+            if (Math.Abs(det) <= MinArea) continue;
+            int facing = Math.Sign(det);
             var bounds = body.Bounds;
             foreach (var (index, cloth, box) in candidates)
             {
                 if (!bounds.Overlaps(box)) continue;
                 bool mixed = cloth.Heights.Min <= 0;
-                bool active = mixed ? Crosses(cloth, body) : crossing;
+                bool active = facing == sign && (mixed ? Crosses(cloth, body) : crossing);
+                // Only the expected side can drive motion. A separated
+                // limb behind the sheet can still block a push or a tail
+                // into its near wall, irrespective of the limb's role.
                 if (!active && (body.Heights.Min > cloth.Heights.Max + reach ||
                     cloth.Heights.Min > body.Heights.Max + reach)) continue;
-                Intersect(index, cloth, face, body, det, sign, surface.Axis, active ? hits : separated, mixed);
+                Intersect(index, cloth, face, body, det, facing, surface.Axis, active ? hits : separated, mixed);
             }
         }
+        // A strict crossing with only a back wall has no driving pressure.
+        // Keep its distance bound through tangency and changes in tilt. When
+        // this limb is driving, its own far wall must not stop the correction.
+        bool driving = hits.Any(h => h.Depth > DepthTolerance);
+        int start = clearances.Count;
         foreach (var hit in separated)
-            if (hit.Depth <= 0 && hit.Depth >= -reach) clearances.Add(hit);
+        {
+            if (hit.Sign == sign)
+            {
+                if (hit.Depth <= 0 && hit.Depth >= -reach) clearances.Add(hit);
+                continue;
+            }
+            if (driving || Math.Abs(hit.Depth) > reach) continue;
+            // On the departing side, only continue a barrier that was
+            // actually in the path of travel on the preceding step.
+            if (hit.Depth > 0 && previousWalls?.Contains(new(hit.Face, hit.Patch.Body)) != true) continue;
+            clearances.Add(hit with { Depth = -Math.Abs(hit.Depth) });
+        }
+        if (previousWalls != null)
+        {
+            previousWalls.Clear();
+            for (int i = start; i < clearances.Count; i++)
+            {
+                var hit = clearances[i];
+                if (hit.Sign != sign) previousWalls.Add(new(hit.Face, hit.Patch.Body));
+            }
+        }
         return hits;
     }
 

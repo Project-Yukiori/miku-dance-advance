@@ -99,7 +99,8 @@ internal readonly record struct ModernV2NativeShadowFace(
     int X,
     int Y,
     int Size,
-    Matrix4x4 Projection);
+    Matrix4x4 Projection,
+    bool OutsideEmitter = false);
 
 /// <summary>Contiguous same-material run inside the Modern V2 translucent pass.</summary>
 internal readonly record struct ModernV2TranslucentDraw(
@@ -362,12 +363,12 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         uint nativeLightCount = 0;
         uint nativeLightGpuCount = 0;
         uint nativeShadowMatricesSrv = uint.MaxValue;
-        var nativeShadowLayout = !scene.IsEmpty ? NativeLightShadowAtlasLayout.Create(frame.Lighting) : default;
         uint automaticCharacterLights = PackContributingNativeLights(
             frame.Lighting,
             scene.IsEmpty ? null : scene,
             nativeLightsScratch,
             out nativeLightCount,
+            out var nativeShadowLayout,
             nativeShadowMatricesScratch,
             nativeShadowFacesScratch);
         if (nativeLightsScratch.Count > 0)
@@ -1219,7 +1220,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
     internal static uint PackContributingNativeLights(
         SceneLightingSnapshot? lighting,
         List<ModernV2NativeLightGpu> scratch)
-        => PackContributingNativeLights(lighting, scene: null, scratch, out _, shadowMatrices: null, shadowFaces: null);
+        => PackContributingNativeLights(lighting, scene: null, scratch, out _, out _, shadowMatrices: null, shadowFaces: null);
 
     internal static uint PackContributingNativeLights(
         SceneLightingSnapshot? lighting,
@@ -1227,13 +1228,14 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         List<ModernV2NativeLightGpu> scratch,
         List<Matrix4x4>? shadowMatrices,
         List<ModernV2NativeShadowFace>? shadowFaces)
-        => PackContributingNativeLights(lighting, scene, scratch, out _, shadowMatrices, shadowFaces);
+        => PackContributingNativeLights(lighting, scene, scratch, out _, out _, shadowMatrices, shadowFaces);
 
     internal static uint PackContributingNativeLights(
         SceneLightingSnapshot? lighting,
         SceneSnapshot? scene,
         List<ModernV2NativeLightGpu> scratch,
         out uint logicalLightCount,
+        out NativeLightShadowAtlasLayout layout,
         List<Matrix4x4>? shadowMatrices,
         List<ModernV2NativeShadowFace>? shadowFaces)
     {
@@ -1241,12 +1243,12 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         shadowMatrices?.Clear();
         shadowFaces?.Clear();
         logicalLightCount = 0u;
+        layout = default;
         if (lighting is not { EffectiveLights.Count: > 0 })
             return 0u;
 
-        var layout = (scene is not null && !scene.IsEmpty && shadowMatrices is not null && shadowFaces is not null)
-            ? NativeLightShadowAtlasLayout.Create(lighting)
-            : default;
+        if (scene is not null && !scene.IsEmpty && shadowMatrices is not null && shadowFaces is not null)
+            layout = NativeLightShadowAtlasLayout.Create(lighting);
         int atlasTile = 0;
         uint automaticCharacterLights = 0u;
         int logicalIndex = 0;
@@ -1271,6 +1273,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
 
             int baseMatrixIndex = -1;
             int baseAtlasTile = 0;
+            int tileSize = 0;
             float worldBias = 0f;
             if (l.CastShadows && layout.FaceCount > 0 && scene is not null && !scene.IsEmpty && shadowMatrices is not null && shadowFaces is not null)
             {
@@ -1278,7 +1281,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 if (projections.Length > 0)
                 {
                     baseMatrixIndex = shadowMatrices.Count;
-                    baseAtlasTile = atlasTile;
+                    baseAtlasTile = layout.AtlasCell(atlasTile);
                     if (l.Kind == SceneLightKind.Directional)
                     {
                         var p0 = projections[0];
@@ -1290,11 +1293,11 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                     }
 
                     bool area = l.Kind == SceneLightKind.Area;
-                    int tileSize = area ? NativeLightShadowAtlasLayout.TileSize / 2 : NativeLightShadowAtlasLayout.TileSize;
+                    tileSize = area ? NativeLightShadowAtlasLayout.TileSize / 2 : layout.FaceSize(atlasTile);
                     for (int face = 0; face < projections.Length; face++)
                     {
                         shadowMatrices.Add(projections[face]);
-                        int cell = area ? baseAtlasTile + (face % 6) : baseAtlasTile + face;
+                        int cell = atlasTile + (area ? face % 6 : face);
                         var (x, y) = layout.TileOrigin(cell);
                         if (area)
                         {
@@ -1302,7 +1305,8 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                             x += (sample & 1) * tileSize;
                             y += (sample >> 1) * tileSize;
                         }
-                        shadowFaces.Add(new ModernV2NativeShadowFace(baseMatrixIndex + face, x, y, tileSize, projections[face]));
+                        shadowFaces.Add(new ModernV2NativeShadowFace(baseMatrixIndex + face, x, y, tileSize, projections[face],
+                            area && NativeAreaLight.OutsideEmitter(dir, face % 6)));
                     }
                     atlasTile += area ? projections.Length / NativeAreaLight.Samples : projections.Length;
                 }
@@ -1355,7 +1359,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                     DirectionAndRange = new Vector4(dir, range),
                     ColorAndIntensity = new Vector4(linearColor, renderIntensity),
                     ConeAndFlags = new Vector4(innerCos, outerCos, logicalIndex, isAutoChar ? 1f : 0f),
-                    ShadowMeta = baseMatrixIndex >= 0 ? new Vector4(baseMatrixIndex, baseAtlasTile, worldBias, 0f) : new Vector4(-1f, 0f, 0f, 0f),
+                    ShadowMeta = baseMatrixIndex >= 0 ? new Vector4(baseMatrixIndex, baseAtlasTile, worldBias, tileSize) : new Vector4(-1f, 0f, 0f, 0f),
                 });
             }
 

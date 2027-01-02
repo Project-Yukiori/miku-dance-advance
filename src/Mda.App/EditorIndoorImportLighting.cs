@@ -16,14 +16,18 @@ namespace Mda.App;
 /// <param name="PhysicalStageLightCount">Null enables geometry-based placement, zero opts out, and a positive count requests that many editable lights.</param>
 /// <param name="PhysicalStageLightIntensity">Per-light intensity used when <paramref name="PhysicalStageLightCount"/> requests a positive manual count.</param>
 /// <param name="AddCharacterFillLight">When <see langword="true"/> for a character in Modern mode, adds an editable directional fill light.</param>
-/// <param name="AddStageOverheadLights">When <see langword="true"/> for an eligible indoor or physical stage in Modern mode, generates editable overhead area lights via <c>CreatePhysicalStageLights</c>. Mutually exclusive with <paramref name="AddIndoorBasicLight"/>.</param>
+/// <param name="AddStageOverheadLights">When <see langword="true"/> for an eligible indoor or physical stage in Modern mode, generates editable stage lighting via <c>CreatePhysicalStageLights</c>. Mutually exclusive with <paramref name="AddIndoorBasicLight"/>.</param>
 public sealed record EditorModelImportOptions(
     ModelPurpose Purpose,
     bool AddIndoorBasicLight = false,
     int? PhysicalStageLightCount = null,
     float PhysicalStageLightIntensity = EditorIndoorImportLighting.DefaultPhysicalStageIntensity,
     bool AddCharacterFillLight = true,
-    bool AddStageOverheadLights = false);
+    bool AddStageOverheadLights = false)
+{
+    /// <summary>Use an angled key for automatic placement in enclosed spaces. Explicit counts still request panels.</summary>
+    public bool UseAngledStageKey { get; init; }
+}
 
 /// <summary>Builds editable import lights for indoor MMD scenes and Modern physical stages.</summary>
 internal static class EditorIndoorImportLighting
@@ -103,7 +107,7 @@ internal static class EditorIndoorImportLighting
 
     internal static IReadOnlyList<NativeSceneLight> CreatePhysicalStageLights(OriginalFrameScene source, Guid objectId,
         Vector3? workingFocus, SceneLightingSnapshot existing, int? requestedCount, float intensity,
-        bool forceRegenerate = false)
+        bool forceRegenerate = false, bool useAngledKey = false)
     {
         if (requestedCount < 0 || requestedCount > SceneLightingSnapshot.MaxActiveLights)
             throw new ArgumentOutOfRangeException(nameof(requestedCount));
@@ -169,8 +173,11 @@ internal static class EditorIndoorImportLighting
             // With no roof to mount panels on, a broad open ground can use wider, higher lights.
             float clearance = centreLight.Position.Y > max.Y
                 ? MathF.Max(outdoorRise, MathF.Min(span.X, span.Z) * .5f) : outdoorRise;
-            return EditorIndoorLightLayout.TryArrange(picker, focus, span, centreLight, count, automatic: true,
+            var panels = EditorIndoorLightLayout.TryArrange(picker, focus, span, centreLight, count, automatic: true,
                 openGroundClearance: clearance) ?? [centreLight];
+            return useAngledKey
+                ? EditorIndoorLightLayout.WithAngledKey(picker, focus, far, centreLight, panels, count)
+                : panels;
         }
         if (count == 1) return [centreLight];
         if (centreLight.Position.Y <= max.Y && EditorIndoorLightLayout.TryArrange(picker, focus, span, centreLight, count) is { } indoor) return indoor;

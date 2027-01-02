@@ -164,6 +164,7 @@ internal sealed partial class ModernV2GeometryPasses(ModernV2ShaderLibrary shade
         for (int f = 0; f < prepared.NativeShadowFaces.Count; f++)
         {
             var face = prepared.NativeShadowFaces[f];
+            if (face.OutsideEmitter) continue;
             bool faceFcc = (scene.World * face.Projection).GetDeterminant() < 0f;
             var facePsoSingle = faceFcc ? psoSingleCcw : psoSingleCw;
             var facePsoDouble = faceFcc ? psoDoubleCcw : psoDoubleCw;

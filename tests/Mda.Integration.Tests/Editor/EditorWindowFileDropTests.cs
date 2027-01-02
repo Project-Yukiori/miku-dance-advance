@@ -537,9 +537,9 @@ public sealed class EditorWindowFileDropTests : IAsyncDisposable
                     == EditorLocalization.Text("Mda.Text.Context.Room.PhysicalStageChoice"));
                 stage.IsChecked = true;
                 var autoLighting = Assert.Single(controls.OfType<RadioButton>(), b =>
-                    Equals(b.Content, EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLights")));
+                    Equals(b.Content, EditorLocalization.Text("Mda.Text.Context.Room.AngledLighting")));
                 Assert.True(autoLighting.IsChecked);
-                Assert.Equal(EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLightsHelp"), AutomationProperties.GetHelpText(autoLighting));
+                Assert.Equal(EditorLocalization.Text("Mda.Text.Context.Room.AngledLightingHelp"), AutomationProperties.GetHelpText(autoLighting));
                 Assert.DoesNotContain(controls.OfType<EditorNumericUpDown>(), field => field.IsEffectivelyVisible);
                 if (existingCount == 1 && !existingLightsAffectStage)
                 {

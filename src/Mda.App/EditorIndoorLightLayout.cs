@@ -51,6 +51,88 @@ internal static class EditorIndoorLightLayout
         return SelectLights(pick, cells, scores, positions, span, step, prototype, count, automatic);
     }
 
+    internal static IReadOnlyList<NativeSceneLight> WithAngledKey(SceneSurfacePicker pick, Vector3 focus,
+        float far, NativeSceneLight centre, IReadOnlyList<NativeSceneLight> panels, int budget)
+    {
+        // Uncovered ground and spaces without a safe line of sight retain their surveyed panels.
+        if (!TrySection(pick, far, null, focus, 0, 0, out var room)
+            || !TryKeyPosition(pick, room, focus, out var target, out var source)) return panels;
+
+        var key = SceneLightAim.AimAt(centre with
+        {
+            Name = EditorLocalization.Text("Mda.Text.Context.Room.AngledKeyName"),
+            Kind = SceneLightKind.Spot, AreaSize = null, Position = source,
+            Range = room.Height * 2.5f, Intensity = centre.Intensity * .75f,
+            InnerConeRadians = .48f, OuterConeRadians = .82f
+        }, target);
+        if (budget == 1) return [key];
+
+        // The local panel supplies broad bounce, without four competing cube shadows.
+        var fill = centre with
+        {
+            Id = Guid.NewGuid(), Name = EditorLocalization.Text("Mda.Text.Context.Room.SoftFillName"),
+            AreaSize = Vector2.Min(centre.AreaSize!.Value, new(room.Height * .8f)),
+            Range = room.Height * 3, Intensity = centre.Intensity * .22f, CastShadows = false
+        };
+        var result = new List<NativeSceneLight>(budget) { key, fill };
+        // Preserve the survey's order (including stairs and landings). Each secondary
+        // ceiling pool uses one wide shadow cone, not 24 separate projections.
+        foreach (var panel in panels)
+        {
+            if (result.Count == budget) break;
+            var delta = panel.Position - target;
+            float lateral = float.Hypot(delta.X, delta.Z) / room.Height;
+            float distance = delta.Length();
+            bool overlaps = lateral < 1.75f && delta.Y > 0 && delta.Y < room.Height
+                && distance > Near * 2 && float.IsFinite(distance)
+                && !pick.TryPickSurfaceDepth(target, delta / distance, Near, distance - Near, out _);
+            if (overlaps && lateral < .5f) continue;
+            float weight = overlaps ? Math.Clamp((lateral - .5f) / 1.25f, .18f, 1f) : 1f;
+            result.Add(panel with
+            {
+                Kind = SceneLightKind.Spot, AreaSize = null,
+                InnerConeRadians = .62f, OuterConeRadians = 1.23f,
+                Intensity = panel.Intensity * weight
+            });
+        }
+        return result;
+    }
+
+    private static bool TryKeyPosition(SceneSurfacePicker pick, Cell room, Vector3 focus,
+        out Vector3 target, out Vector3 source)
+    {
+        float height = room.Height;
+        target = focus with { Y = Math.Clamp(focus.Y, room.Floor + height * .2f, room.Floor + height * .48f) };
+        source = default;
+        // Prefer front-left in stage coordinates. Shorten the throw before giving up in
+        // narrow rooms. Test the whole light path as well as clearance at the mount.
+        ReadOnlySpan<Vector3> directions = [new(-.8f, 0, -.6f), new(.8f, 0, -.6f), -Vector3.UnitZ,
+            -Vector3.UnitX, Vector3.UnitX, new(-.8f, 0, .6f), new(.8f, 0, .6f), Vector3.UnitZ];
+        ReadOnlySpan<float> reaches = [.75f, .5f, .3f, .15f];
+        float margin = height * .04f;
+        if (margin <= Near) return false;
+        foreach (float reach in reaches)
+        foreach (var direction in directions)
+        {
+            var at = target + direction * (reach * height);
+            var candidate = at with { Y = room.Floor + height * .78f };
+            var ray = candidate - target;
+            float distance = ray.Length();
+            if (!float.IsFinite(distance) || distance <= Near
+                || pick.TryPickSurfaceDepth(target, ray / distance, Near, distance + margin, out _)
+                || pick.TryPickSurfaceDepth(target, direction, Near, reach * height + margin, out _)
+                || !TrySection(pick, height, null, candidate, 0, 0, out var section)
+                || section.Ceiling - candidate.Y < margin || candidate.Y - section.Floor < margin) continue;
+            bool clear = true;
+            foreach (var (x, z) in Neighbours)
+                if (pick.TryPickSurfaceDepth(candidate, new(x, 0, z), Near, margin, out _)) { clear = false; break; }
+            if (!clear) continue;
+            source = candidate;
+            return true;
+        }
+        return false;
+    }
+
     private static bool TrySection(SceneSurfacePicker pick, float far, float? openGroundClearance, Vector3 point, int x, int z, out Cell cell)
     {
         cell = default;

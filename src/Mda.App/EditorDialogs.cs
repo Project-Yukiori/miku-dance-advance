@@ -92,9 +92,13 @@ internal static class EditorDialogs
             AutomationProperties.SetName(input, label);
             return new StackPanel { Spacing = 4, Children = { new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }, input } };
         }
+        var angledLighting = new RadioButton
+        {
+            GroupName = "StageLightingMode", Content = EditorLocalization.Text("Mda.Text.Context.Room.AngledLighting"), IsChecked = true
+        };
         var autoLighting = new RadioButton
         {
-            GroupName = "StageLightingMode", Content = EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLights"), IsChecked = true
+            GroupName = "StageLightingMode", Content = EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLights")
         };
         var manualLighting = new RadioButton
         {
@@ -107,9 +111,11 @@ internal static class EditorDialogs
             Content = EditorLocalization.Text("Mda.Text.Context.Room.NoOverheadLights")
         };
         string autoHelpText = EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLightsHelp");
+        string angledHelp = EditorLocalization.Text("Mda.Text.Context.Room.AngledLightingHelp");
+        AutomationProperties.SetHelpText(angledLighting, angledHelp);
         var autoHelp = new TextBlock
         {
-            Text = autoHelpText, TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18
+            Text = angledHelp, TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18
         };
         autoHelp.Bind(TextBlock.ForegroundProperty, dialog.GetResourceObservable("EditorMuted"));
         AutomationProperties.SetHelpText(autoLighting, autoHelpText);
@@ -140,7 +146,7 @@ internal static class EditorDialogs
             Children =
             {
                 stageLightingCaption,
-                new WrapPanel { ItemSpacing = 12, LineSpacing = 6, Children = { autoLighting, manualLighting, noLighting } },
+                new WrapPanel { ItemSpacing = 12, LineSpacing = 6, Children = { angledLighting, autoLighting, manualLighting, noLighting } },
                 autoHelp,
                 noLightingHelp,
                 manualFields
@@ -175,6 +181,7 @@ internal static class EditorDialogs
             bool auto = !manual && !none;
             manualFields.IsVisible = manual;
             autoHelp.IsVisible = auto;
+            autoHelp.Text = angledLighting.IsChecked == true ? angledHelp : autoHelpText;
             noLightingHelp.IsVisible = none;
             intensityField.IsEnabled = count.Value > 0;
             apply.IsEnabled = hasSelection && (!usesStageOverheadControls || !manual || (count.IsInputValid && count.Value.HasValue
@@ -186,6 +193,7 @@ internal static class EditorDialogs
         {
             if (change.Property == RadioButton.IsCheckedProperty) RefreshChoice();
         }
+        angledLighting.PropertyChanged += OnStageLightingModeChanged;
         autoLighting.PropertyChanged += OnStageLightingModeChanged;
         manualLighting.PropertyChanged += OnStageLightingModeChanged;
         noLighting.PropertyChanged += OnStageLightingModeChanged;
@@ -256,7 +264,7 @@ internal static class EditorDialogs
                     PhysicalStageLightCount: manualCount,
                     PhysicalStageLightIntensity: manualCount > 0
                         ? (float)intensity.Value!.Value : EditorIndoorImportLighting.DefaultPhysicalStageIntensity,
-                    AddStageOverheadLights: addOverhead));
+                    AddStageOverheadLights: addOverhead) { UseAngledStageKey = angledLighting.IsChecked == true });
                 return;
             }
             dialog.Close(new EditorModelImportOptions(purpose, purpose.EnvironmentIndoor == true && !lightsFull,

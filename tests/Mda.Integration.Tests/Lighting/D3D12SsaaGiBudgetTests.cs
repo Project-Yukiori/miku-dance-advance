@@ -143,6 +143,9 @@ public sealed class D3D12SsaaGiBudgetTests
         Assert.Equal(packed,filteredAtlas);
         var allPoints=Frame(Enumerable.Range(0,32).Select(_=>Light(true)).ToArray());
         Assert.Equal(Atlas(14,14),Measure(runtime,allPoints,2).PerFrameBytes-noShadow.PerFrameBytes);
+        var key=Light(true) with {Kind=SceneLightKind.Spot};
+        Assert.Equal(Atlas(2,2),Measure(runtime,Frame(key,Light(false)),2).PerFrameBytes-noShadow.PerFrameBytes);
+        Assert.Equal(Atlas(3,2),Measure(runtime,Frame(key,Light(true) with {Kind=SceneLightKind.Spot}),2).PerFrameBytes-noShadow.PerFrameBytes);
         var allSpots=Frame(Enumerable.Range(0,32).Select(_=>Light(true) with {Kind=SceneLightKind.Spot}).ToArray());
         Assert.Equal(Atlas(6,6),Measure(runtime,allSpots,2).PerFrameBytes-noShadow.PerFrameBytes);
         // A disabled caster does not create an atlas for the remaining active nonshadow light.

@@ -285,9 +285,10 @@ internal sealed class ModernV2FrameConstantsBuilder
         return !frameCtx.EmptyScene && (prepared.NativeLightCount > 0 || OriginalStyleHelpers.HasNativeLights(frame))
             ? new D3D12NativeLightStatistics(
                 (int)prepared.NativeLightCount, prepared.NativeShadowFaces.Count,
-                nativeShadowDraws, NativeLightShadowAtlasLayout.TileSize, hasRayGi)
+                nativeShadowDraws, prepared.NativeShadowAtlasLayout.LargestTileSize, hasRayGi)
             {
                 ShadowCasterDraws = prepared.NativeShadowFaces.Count * prepared.NativeShadowCasters.Count,
+                ShadowCulledDraws = prepared.NativeShadowFaces.Count(face => face.OutsideEmitter) * prepared.NativeShadowCasters.Count,
             }
             : null;
     }

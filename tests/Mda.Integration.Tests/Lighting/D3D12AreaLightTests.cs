@@ -14,6 +14,16 @@ namespace Mda.Integration.Tests;
 public sealed class NativeAreaLightContractTests
 {
     [Fact]
+    public void OneSidedEmitterKeepsAnyCubeFaceThatCanReachItsFrontHemisphere()
+    {
+        Assert.Equal([2], Enumerable.Range(0, 6).Where(f => NativeAreaLight.OutsideEmitter(-Vector3.UnitY, f)).ToArray());
+        var diagonal = Vector3.Normalize(new Vector3(1, 1, 1));
+        Assert.DoesNotContain(Enumerable.Range(0, 6), f => NativeAreaLight.OutsideEmitter(diagonal, f));
+        var seam = Vector3.Normalize(new Vector3(1, 1, 0));
+        Assert.DoesNotContain(Enumerable.Range(0, 6), f => NativeAreaLight.OutsideEmitter(seam, f));
+    }
+
+    [Fact]
     public void RectangularSamplesFollowFullOrientationAndShareThePointLightAtlasBudget()
     {
         var area = D3D12NativeLightTests.Light(SceneLightKind.Area) with { AreaSize = new(4, 2),
@@ -68,6 +78,10 @@ public sealed class D3D12AreaLightTests
         var area=Area with {AreaSize=new(.05f,.05f)};
         RenderedFrame Capture(NativeSceneLight light,bool alpha=false)=>session.Capture(D3D12NativeLightTests.WithLight(D3D12NativeLightTests.Fixture(alpha,nativeShadowsOnly:true),[light]),129,97);
         var hard=Capture(area); Assert.Equal(24,session.NativeLightStatistics!.ShadowFaces);
+        var shadows = session.NativeLightStatistics;
+        Assert.True(shadows.ShadowCulledDraws > 0);
+        Assert.Equal(shadows.ShadowCasterDraws, shadows.ShadowDrawCalls + shadows.ShadowCulledDraws);
+        Assert.Equal(shadows.ShadowCasterDraws / 6, shadows.ShadowCulledDraws);
         area=area with {AreaSize=new(2,2)}; var soft=Capture(area);
         var lit=Capture(area with {CastShadows=false}); Assert.NotEqual(hard.Rgba,soft.Rgba); Assert.NotEqual(soft.Rgba,lit.Rgba);
         Assert.Equal(lit.Rgba,Capture(area,true).Rgba);

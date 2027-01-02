@@ -31,7 +31,7 @@ internal sealed class LocalPanel
     private readonly double reach;
     private readonly LocalSurface[] surfaces;
     private double[]? previous, previousDemand;
-    private Point3[]? previousSheet;
+    private PanelPose? previousSheet;
     private readonly Segment?[] previousAxes;
     private readonly HashSet<Wall>[] walls;
     private readonly PanelContactIndex contactIndex;
@@ -78,11 +78,11 @@ internal sealed class LocalPanel
     }
 
     public LocalStep Step(ReadOnlySpan<Vector3> pose, Point3 center, Point3 outward, Segment inside,
-        Dictionary<int, Vector3> updates, ReadOnlySpan<Vector3> bones = default)
+        Dictionary<int, Vector3> updates, ReadOnlySpan<Vector3> bones = default, IPanelSkin? skin = null)
     {
         try
         {
-            return Correct(pose, center, outward, inside, updates, bones);
+            return Correct(pose, center, outward, inside, updates, bones, skin);
         }
         catch (InvalidDataException)
         {
@@ -93,7 +93,7 @@ internal sealed class LocalPanel
         }
     }
 
-    private int AdvanceSweep(int i, HipFrame frame, ReadOnlySpan<Vector3> bones, Point3[] projected, List<Hit> hits)
+    private int AdvanceSweep(int i, HipFrame frame, ReadOnlySpan<Vector3> bones, PanelPose pose, List<Hit> hits)
     {
         var source = surfaces[i];
         if (source.Sweep is not { } sweep) return 0;
@@ -108,32 +108,32 @@ internal sealed class LocalPanel
 
         int offset = hits.Count;
         if (previousSheet != null && previousAxes[i] is { } old)
-            CapsuleSweep.Collect(mesh, source, i, previousSheet, projected, old, current, hits);
+        {
+            CapsuleSweep.Collect(mesh, source, i, previousSheet, pose, old, current, hits);
+            if (hits.Count != offset)
+            {
+                // The old sheet may have been entirely outside the last broad phase.
+                // A collapsed endpoint cannot seed a sweep, but the new pose is valid.
+                try { previousSheet.ValidateSheet(); }
+                catch (InvalidDataException)
+                {
+                    hits.RemoveRange(offset, hits.Count - offset);
+                    previousSheet = null;
+                }
+            }
+        }
         previousAxes[i] = current;
         return hits.Count - offset;
     }
 
     private LocalStep Correct(ReadOnlySpan<Vector3> pose, Point3 center, Point3 outward, Segment inside,
-        Dictionary<int, Vector3> updates, ReadOnlySpan<Vector3> bones)
+        Dictionary<int, Vector3> updates, ReadOnlySpan<Vector3> bones, IPanelSkin? skin)
     {
         var frame = new HipFrame(center, outward);
-        var points = new Point3[mesh.Count];
-        var projected = new Point3[vertices.Length];
-        bool hasFarSide = false;
-        for (int i = 0; i < vertices.Length; i++)
-        {
-            var v = pose[vertices[i]];
-            var p = new Point3(v.X, v.Y, v.Z);
-            if (!p.IsFinite) throw new InvalidDataException("Nonfinite local pose.");
-            if (i < mesh.Count) points[i] = p;
-            projected[i] = frame.Project(p);
-            hasFarSide |= i < mesh.Count && projected[i].Z < 0;
-        }
-
-        // A collapsed sheet must not seed the next sweep, even when this
-        // step has no pressure and the limiter would otherwise be bypassed.
-        foreach (var face in mesh.Faces) _ = face.Normal(points);
-        contactIndex.Update(projected);
+        var current = new PanelPose(mesh, vertices, frame, pose, skin);
+        var projected = current.Projected;
+        if (skin == null) contactIndex.Update(projected);
+        else contactIndex.Update(current);
         var axis = new Segment(frame.Project(inside.Start), frame.Project(inside.End));
         var counts = new int[surfaces.Length];
         List<Hit> hits = [], clearances = [];
@@ -148,23 +148,33 @@ internal sealed class LocalPanel
             hits.AddRange(local);
 
             // An empty endpoint projection cannot rule out a swing between steps.
-            counts[i] += AdvanceSweep(i, frame, bones, projected, hits);
+            counts[i] += AdvanceSweep(i, frame, bones, current, hits);
             if (counts[i] == 0) continue;
             // Spread and fold preservation must never borrow a neighboring limb's permission.
             if (common == null) common = source.Targets.ToHashSet();
             else common.IntersectWith(source.Targets);
         }
 
-        previousSheet = projected;
+        previousSheet = current;
         if (common == null) previousDemand = null;
         else previousDemand ??= new double[mesh.Count];
         // Keep the entire constrained panel for spread, fold limits and release.
-        if (common == null && previous == null) return new(counts, 1, false);
+        if (common == null && previous == null)
+        {
+            if (walls.Any(set => set.Count != 0)) current.ValidateSheet();
+            return new(counts, 1, false);
+        }
+        current.ValidateSheet();
+        var points = current.Points;
+        bool hasFarSide = false;
         var caps = new double[mesh.Count];
         // Both hip passes use the same original pose. Keep the center
         // seam fixed even during spread and release of previous offsets.
         for (int i = 0; i < caps.Length; i++)
+        {
+            hasFarSide |= projected[i].Z < 0;
             if (projected[i].Z > 0 && (common?.Contains(i) ?? (previous![i] != 0))) caps[i] = limits[i];
+        }
         if (hasFarSide)
             mesh.LimitSeamTravel(points, projected, caps);
         if (previous != null)
@@ -178,7 +188,9 @@ internal sealed class LocalPanel
         {
             var p = result.Positions[i];
             var value = new Vector3((float)p.X, (float)p.Y, (float)p.Z);
-            if (value != pose[vertices[i]]) updates.Add(vertices[i], value);
+            var original = points[i];
+            if (value != new Vector3((float)original.X, (float)original.Y, (float)original.Z))
+                updates.Add(vertices[i], value);
         }
         return new(counts, result.Scale, common == null && previous != null);
     }

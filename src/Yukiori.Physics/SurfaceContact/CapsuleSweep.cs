@@ -168,6 +168,13 @@ internal static class CapsuleSweep
             return count;
         }
 
+        public bool Overlaps(PanelPose before, PanelPose now, Face face, Point3 oldPivot, Point3 pivot)
+        {
+            static ProjectedContacts.Box Relative(ProjectedContacts.Box box, Point3 p) =>
+                new(box.Left - p.X, box.Right - p.X, box.Bottom - p.Y, box.Top - p.Y);
+            return bounds.Overlaps(Relative(before.Bounds(face), oldPivot).Union(Relative(now.Bounds(face), pivot)));
+        }
+
         public bool TryHit(Sheet from, Sheet to, Point3 before, Point3 now, out Approach hit)
         {
             hit = default;
@@ -252,7 +259,7 @@ internal static class CapsuleSweep
         }
     }
 
-    internal static void Collect(Panel mesh, LocalSurface source, int id, Point3[] before, Point3[] now,
+    internal static void Collect(Panel mesh, LocalSurface source, int id, PanelPose before, PanelPose now,
         Segment oldAxis, Segment axis, List<Hit> hits)
     {
         var binding = source.Sweep!;
@@ -282,9 +289,12 @@ internal static class CapsuleSweep
             foreach (int index in source.AllowedFaces)
             {
                 var face = mesh.Faces[index];
+                if (!path.Overlaps(before, now, face, oldAxis.Start, axis.Start)) continue;
+                before.Load(face);
+                now.Load(face);
                 Point3 Heights(Point3[] points) => new(points[face.A].Z, points[face.B].Z, points[face.C].Z);
-                if (path.TryHit(new(before, face, oldAxis.Start), new(now, face, axis.Start),
-                    Heights(before), Heights(now), out var contact))
+                if (path.TryHit(new(before.Projected, face, oldAxis.Start), new(now.Projected, face, axis.Start),
+                    Heights(before.Projected), Heights(now.Projected), out var contact))
                     hits.Add(ProjectedContacts.PointHit(index, id, contact.Weights, source.Side,
                         capsule.Radius - contact.Distance));
             }

@@ -27,10 +27,15 @@ public sealed record CharacterSample
     public Matrix4x4[] SkinMatrices { get; }
     /// <summary>Deferred skinning input. Vertices then lazily copies the deformation's exact CPU reference.</summary>
     public SceneDeformation? Deformation { get; }
+    /// <summary>Distinct vertices evaluated locally on this sample, excluding full CPU skinning.</summary>
+    public int SparseVertexCount => LocalSkin?.Count ?? 0;
+    internal CharacterAnimator.SparseSkin? LocalSkin { get; }
     public CharacterSample(SceneVertex[] Vertices, Matrix4x4[] BoneWorldMatrices, Matrix4x4[] SkinMatrices)
     { vertices = Vertices; this.BoneWorldMatrices = BoneWorldMatrices; this.SkinMatrices = SkinMatrices; }
-    internal CharacterSample(SceneDeformation deformation, Matrix4x4[] boneWorldMatrices, Matrix4x4[] skinMatrices)
+    internal CharacterSample(SceneDeformation deformation, Matrix4x4[] boneWorldMatrices, Matrix4x4[] skinMatrices,
+        CharacterAnimator.SparseSkin localSkin)
     {
+        LocalSkin = localSkin;
         Deformation = deformation; BoneWorldMatrices = boneWorldMatrices; SkinMatrices = skinMatrices;
         deferredVertices = new(deformation.CopyReferenceVertices, LazyThreadSafetyMode.ExecutionAndPublication);
     }
@@ -212,6 +217,15 @@ public sealed class CharacterAnimator
             matrix.M14 = matrix.M24 = matrix.M34 = 0; matrix.M44 = 1; result[i] = matrix;
         }
         return result;
+    }
+
+    /// <summary>Like SkinWorldPose, but leave vertex work to consumers of the completed pose.
+    /// Use one sample per fixed step and share it between local passes.</summary>
+    public CharacterSample DeferWorldPose(ReadOnlySpan<Matrix4x4> boneWorldMatrices, MorphPose? morphs = null)
+    {
+        morphs?.ValidateRig(rig);
+        var (world, skin) = SkinPalette(boneWorldMatrices);
+        return Defer(world, skin, morphs);
     }
 
     private (Matrix4x4[] World, Matrix4x4[] Skin) SkinPalette(ReadOnlySpan<Matrix4x4> boneWorldMatrices)
@@ -425,9 +439,35 @@ public sealed class CharacterAnimator
         // Sample matrices are caller-owned. Only SDEF needs world orientations for the lazy CPU read.
         var ownedSkin = skin.ToArray();
         var rotations = model.HasSdef ? SdefWorldRotations(world) : [];
-        var deformation = new SceneDeformation(model, skin, rotations, real, dual, deltas,
-            () => SkinVertices(ownedSkin, rotations, morphs));
-        return new(deformation, world, skin);
+        var local = new SparseSkin(this, ownedSkin, rotations, morphs);
+        var deformation = new SceneDeformation(model, skin, rotations, real, dual, deltas, local.Full);
+        return new(deformation, world, skin, local);
+    }
+
+    // Scoped to the same private palette as the lazy full reference. Adjacent panels
+    // and both sides can revisit a corner, including during the next step's sweep.
+    internal sealed class SparseSkin(CharacterAnimator owner, Matrix4x4[] skin, Quaternion[] rotations, MorphPose? morphs)
+    {
+        private Dictionary<int, SceneVertex>? evaluated;
+        private QdefSkinning? qdef;
+
+        internal SceneVertex[] Full() => owner.SkinVertices(skin, rotations, morphs);
+
+        internal int Count { get { lock (this) return evaluated?.Count ?? 0; } }
+
+        internal SceneVertex Read(int index)
+        {
+            lock (this)
+            {
+                evaluated ??= [];
+                if (evaluated.TryGetValue(index, out var value)) return value;
+                Span<SceneVertex> result = stackalloc SceneVertex[1];
+                if (owner.rig.HasQdef) qdef ??= new QdefSkinning(skin);
+                owner.SkinBlock(skin, morphs, rotations, result, qdef, 0, index);
+                evaluated.Add(index, result[0]);
+                return result[0];
+            }
+        }
     }
 
     private static SceneMorphDeltas BuildMorphDeltas(MorphPose morphs)
@@ -472,7 +512,7 @@ public sealed class CharacterAnimator
     private SceneVertex[] SkinVertices(Matrix4x4[] skin, Quaternion[] worldRotations, MorphPose? morphs)
     {
         var vertices = new SceneVertex[rig.VertexArray.Length];
-        SkinRanges(skin, morphs, worldRotations, vertices, compactBdef: rig.HasCompactBdefBindings);
+        SkinRanges(skin, morphs, worldRotations, vertices);
         return vertices;
     }
 
@@ -488,8 +528,17 @@ public sealed class CharacterAnimator
         return Math.Clamp(requested, 1, maximum);
     }
 
-    private void SkinRanges(Matrix4x4[] skin, MorphPose? morphs, Quaternion[] worldRotations,
-        SceneVertex[] vertices, bool compactBdef)
+    // The destination is local to the block. Bindings and morphs use absolute model indices.
+    private void SkinBlock(Matrix4x4[] skin, MorphPose? morphs, Quaternion[] worldRotations,
+        Span<SceneVertex> vertices, QdefSkinning? qdef, int worker, int start)
+    {
+        int end = start + vertices.Length;
+        skinningRangeObserverForTesting?.Invoke(worker, start, end);
+        if (rig.HasCompactBdefBindings) SkinBdefRange(skin, morphs, vertices, start, end);
+        else SkinRange(skin, morphs, worldRotations, vertices, qdef, start, end);
+    }
+
+    private void SkinRanges(Matrix4x4[] skin, MorphPose? morphs, Quaternion[] worldRotations, SceneVertex[] vertices)
     {
         int degree = SkinningDegree(vertices.Length);
         if (degree > 1 && rig.HasQdef)
@@ -502,9 +551,7 @@ public sealed class CharacterAnimator
         }
         if (degree == 1)
         {
-            skinningRangeObserverForTesting?.Invoke(0, 0, vertices.Length);
-            if (compactBdef) SkinBdefRange(skin, morphs, vertices, 0, vertices.Length);
-            else SkinRange(skin, morphs, worldRotations, vertices, rig.HasQdef ? new QdefSkinning(skin) : null, 0, vertices.Length);
+            SkinBlock(skin, morphs, worldRotations, vertices, rig.HasQdef ? new QdefSkinning(skin) : null, 0, 0);
             return;
         }
 
@@ -528,9 +575,7 @@ public sealed class CharacterAnimator
                 int end = start + Math.Min(SkinningBlockSize, vertices.Length - start);
                 try
                 {
-                    skinningRangeObserverForTesting?.Invoke(worker, start, end);
-                    if (compactBdef) SkinBdefRange(skin, morphs, vertices, start, end);
-                    else SkinRange(skin, morphs, worldRotations, vertices, qdef, start, end);
+                    SkinBlock(skin, morphs, worldRotations, vertices.AsSpan(start, end - start), qdef, worker, start);
                 }
                 catch (Exception error)
                 {
@@ -545,7 +590,7 @@ public sealed class CharacterAnimator
     }
 
     private void SkinRange(Matrix4x4[] skin, MorphPose? morphs, Quaternion[] worldRotations,
-        SceneVertex[] vertices, QdefSkinning? qdef, int start, int end)
+        Span<SceneVertex> vertices, QdefSkinning? qdef, int start, int end)
     {
         var source = rig.VertexArray; var bindings = rig.FullBindings;
         // Acquire spans inside each range; no ref-struct crosses the worker lambda.
@@ -603,11 +648,11 @@ public sealed class CharacterAnimator
             // Equal opposing rotations can cancel the blended normal. Keep a finite fallback.
             normal = normal.LengthSquared() > 1e-12f ? Vector3.Normalize(normal)
                 : vertex.Normal.LengthSquared() > 1e-12f ? Vector3.Normalize(vertex.Normal) : Vector3.Zero;
-            vertices[i] = vertex with { Position = position, Normal = normal };
+            vertices[i - start] = vertex with { Position = position, Normal = normal };
         }
     }
 
-    private void SkinBdefRange(Matrix4x4[] skin, MorphPose? morphs, SceneVertex[] vertices, int start, int end)
+    private void SkinBdefRange(Matrix4x4[] skin, MorphPose? morphs, Span<SceneVertex> vertices, int start, int end)
     {
         var source = rig.VertexArray; var bindings = rig.CompactBdefBindings;
         ReadOnlySpan<Vector3> vertexDeltas = morphs is { HasVertexEffects: true } && start < morphs.ActiveVertexEnd && end > morphs.ActiveVertexStart
@@ -645,7 +690,7 @@ public sealed class CharacterAnimator
             }
             normal = normal.LengthSquared() > 1e-12f ? Vector3.Normalize(normal)
                 : vertex.Normal.LengthSquared() > 1e-12f ? Vector3.Normalize(vertex.Normal) : Vector3.Zero;
-            vertices[i] = vertex with { Position = position, Normal = normal };
+            vertices[i - start] = vertex with { Position = position, Normal = normal };
         }
     }
 

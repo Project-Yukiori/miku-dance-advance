@@ -6,6 +6,7 @@
 
 using System.Globalization;
 using System.Numerics;
+using Yukiori.Animation;
 using Yukiori.Formats;
 using Yukiori.Physics.SurfaceContact;
 using static Yukiori.Application.PmxLimbSkeleton;
@@ -41,6 +42,7 @@ public sealed class PmxPanelCorrection
     private sealed record Binding(LocalPanel Panel, LimbPart[] Parts, int[] Faces, int[][] Support);
 
     private readonly List<Binding> panels = [];
+    private readonly int vertexCount, boneCount;
     private readonly int hip, otherHip, start, end;
 
     public ContactMode Mode { get; }
@@ -48,6 +50,8 @@ public sealed class PmxPanelCorrection
 
     internal PmxPanelCorrection(PmxModel model, LimbSide side, ContactMode mode, AutomaticContacts mapping)
     {
+        vertexCount = model.Vertices.Count;
+        boneCount = model.Bones.Count;
         Mode = mode;
         Mapping = mapping;
         if (mapping.Hips is not { } hips) return;
@@ -150,9 +154,33 @@ public sealed class PmxPanelCorrection
         foreach (var item in panels) item.Panel.Reset();
     }
 
+    /// <summary>Advance once with a completed sample of the bound character. Pass the same
+    /// unmodified sample to both sides. A deferred sample evaluates only conservative
+    /// candidates, sweep endpoints and the sheet needed for constraints or release.
+    /// SDEF and QDEF faces bypass linear box rejection. Existing CPU results
+    /// are reused. Geometry outside this set is not inspected
+    /// for collapse until needed. Call Reset on discontinuities.</summary>
+    public PanelCorrectionStep Step(CharacterSample sample)
+    {
+        if (panels.Count == 0) return Empty;
+        ArgumentNullException.ThrowIfNull(sample);
+        var deformation = sample.Deformation;
+        if (sample.BoneWorldMatrices.Length != boneCount ||
+            (deformation?.Model.VertexCount ?? sample.Vertices.Length) != vertexCount)
+            throw new ArgumentException("Pose dimensions must match the bound character.", nameof(sample));
+        var bones = Array.ConvertAll(sample.BoneWorldMatrices, m => m.Translation);
+        if (deformation is { IsMaterialized: false })
+            return Advance(default, bones, new PanelSkin(deformation, sample.LocalSkin!));
+        var full = deformation?.Materialize() ?? sample.Vertices;
+        return Step(Array.ConvertAll(full, v => v.Position), bones);
+    }
+
     /// <summary>Supply uncorrected skinned positions and bone origins in the same upright,
     /// +Y model space, once per fixed step. Call Reset on discontinuities. Off reads neither span.</summary>
     public PanelCorrectionStep Step(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> bones)
+        => Advance(positions, bones, null);
+
+    private PanelCorrectionStep Advance(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> bones, IPanelSkin? skin)
     {
         if (panels.Count == 0) return Empty;
         var a = Point(bones[hip]);
@@ -171,7 +199,7 @@ public sealed class PmxPanelCorrection
         var normal = outward.Unit();
         foreach (var item in panels)
         {
-            var step = item.Panel.Step(positions, .5 * (a + b), normal, axis, updates, bones);
+            var step = item.Panel.Step(positions, .5 * (a + b), normal, axis, updates, bones, skin);
             diagnostics.Add(new(item.Faces[0], item.Parts.Zip(step.Witnesses).ToDictionary(),
                 step.Scale, step.Releasing, step.Skipped));
         }

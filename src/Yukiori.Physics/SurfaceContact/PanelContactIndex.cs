@@ -43,7 +43,7 @@ internal sealed class PanelContactIndex
         if (projected == null) return;
         bind = Allocate();
         if (!direct) BuildTree(Array.ConvertAll(sheet, f => ProjectedBox(f, projected)));
-        Refit(bind, projected);
+        Refit(bind, f => ProjectedBox(f, projected));
     }
 
     private void BuildTree(Box[] boxes)
@@ -94,31 +94,47 @@ internal sealed class PanelContactIndex
 
     // Topology and permissions are fixed at import. Children precede their
     // parent, so a single forward pass replaces all bounds even after a jump.
-    private void Refit(Bounds bounds, Point3[] projected)
+    private void Refit(Bounds bounds, Func<Face, Box> box)
     {
         var panel = bounds.Panel;
         if (tree.Length == 0)
         {
-            for (int i = 0; i < sheet.Length; i++) panel[i] = ProjectedBox(sheet[i], projected);
+            for (int i = 0; i < sheet.Length; i++) panel[i] = box(sheet[i]);
         }
         for (int i = 0; i < tree.Length; i++)
         {
             ref readonly var node = ref tree[i];
-            panel[i] = node.Face >= 0 ? ProjectedBox(sheet[node.Face], projected)
+            panel[i] = node.Face >= 0 ? box(sheet[node.Face])
                 : panel[node.Left].Union(panel[node.Right]);
         }
         for (int i = 0; i < sources.Length; i++)
         {
             var support = sources[i].Support;
             for (int j = 0; j < support.Length; j++)
-                bounds.Support[i][j] = ProjectedBox(support[j], projected);
+                bounds.Support[i][j] = box(support[j]);
         }
     }
 
     public void Update(Point3[] projected)
     {
-        Refit(current, projected);
+        Refit(current, f => ProjectedBox(f, projected));
         hasPose = true;
+    }
+
+    public void Update(PanelPose pose)
+    {
+        Refit(current, pose.Bounds);
+        hasPose = true;
+        bool any = false;
+        foreach (var (source, support, face) in Candidates(current: true))
+        {
+            pose.Load(sources[source].Support[support]);
+            pose.Load(sheet[face]);
+            any = true;
+        }
+        // Every permitted overlap now has exact corners. Tightening boxes
+        // cannot introduce pairs that were absent from the conservative pass.
+        if (any) Refit(current, pose.Bounds);
     }
 
     public void Reset() => hasPose = false;

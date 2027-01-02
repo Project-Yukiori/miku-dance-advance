@@ -155,6 +155,31 @@ public sealed class CharacterSkinningFastPathTests
         Assert.Throws<NotSupportedException>(() => animator.SkinWorldPose([Matrix4x4.CreateScale(2, 1, 1)]));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SparseReadsUseOnlyRequestedIndicesAndMatchFullVertexBytes(bool mixed)
+    {
+        var rig = mixed ? MixedRig() : BdefRig();
+        var worlds = Worlds(rigid: mixed);
+        var morphs = Pose(rig, 4);
+        var expected = new CharacterAnimator(rig, new([])).SkinWorldPose(worlds, morphs).Vertices;
+        List<int> calls = [];
+        var animator = new CharacterAnimator(rig, new([]), 1, (_, start, end) =>
+        {
+            Assert.Equal(start + 1, end);
+            calls.Add(start);
+        });
+        var sample = animator.DeferWorldPose(worlds, morphs);
+        Array.Clear(sample.SkinMatrices);
+        Array.Clear(sample.BoneWorldMatrices);
+        int[] indices = [1, 9, 23, expected.Length - 1, expected.Length - 4, 9];
+        Exact(indices.Select(i => expected[i]).ToArray(), indices.Select(i => sample.LocalSkin!.Read(i)).ToArray());
+        Assert.Equal(indices.Distinct(), calls);
+        Assert.Equal(calls.Count, sample.SparseVertexCount);
+        Assert.False(sample.Deformation!.IsMaterialized);
+    }
+
     private static CharacterRig BdefRig()
     {
         SkinBinding[] bindings = [

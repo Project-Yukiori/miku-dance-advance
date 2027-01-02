@@ -403,11 +403,11 @@ public sealed class CharacterAnimator
     // The palette is the caller-owned result of CompletePhysicsBoneWorlds, whose options
     // already validated the morph rig. Match the ordinary physics completion's arithmetic
     // without SkinWorldPose's extra invertibility/affine checks on the final palette.
-    internal CharacterSample SkinCompletedPhysicsWorlds(Matrix4x4[] world, MorphPose? morphs)
+    internal CharacterSample SkinCompletedPhysicsWorlds(Matrix4x4[] world, MorphPose? morphs, bool intermediate = false)
     {
         var skin = new Matrix4x4[world.Length];
         for (int i = 0; i < skin.Length; i++) skin[i] = rig.InverseBindMatrices[i] * world[i];
-        return Skin(world, skin, morphs);
+        return intermediate ? Defer(world, skin, morphs) : Skin(world, skin, morphs);
     }
 
     internal Matrix4x4[] CompletePhysicsBoneWorlds(MmdConstraintEvaluator evaluator, Matrix4x4[] world,
@@ -451,7 +451,27 @@ public sealed class CharacterAnimator
         private Dictionary<int, SceneVertex>? evaluated;
         private QdefSkinning? qdef;
 
-        internal SceneVertex[] Full() => owner.SkinVertices(skin, rotations, morphs);
+        private SceneVertex[]? full;
+
+        internal SceneVertex[] Full()
+        {
+            lock (this)
+            {
+                // A late compatibility read can race a sweep of this retained pose.
+                // Fill just the gaps. Declared full consumers still use the normal parallel path.
+                if (evaluated is null) return full = owner.SkinVertices(skin, rotations, morphs);
+                var result = new SceneVertex[owner.rig.VertexArray.Length];
+                int start = 0;
+                foreach (int i in evaluated.Keys.Order())
+                {
+                    if (start < i) owner.SkinBlock(skin, morphs, rotations, result.AsSpan(start, i - start), qdef, 0, start);
+                    result[i] = evaluated[i];
+                    start = i + 1;
+                }
+                if (start < result.Length) owner.SkinBlock(skin, morphs, rotations, result.AsSpan(start), qdef, 0, start);
+                return full = result;
+            }
+        }
 
         internal int Count { get { lock (this) return evaluated?.Count ?? 0; } }
 
@@ -459,6 +479,7 @@ public sealed class CharacterAnimator
         {
             lock (this)
             {
+                if (full != null) return full[index];
                 evaluated ??= [];
                 if (evaluated.TryGetValue(index, out var value)) return value;
                 Span<SceneVertex> result = stackalloc SceneVertex[1];

@@ -307,7 +307,7 @@ public sealed partial class SharedRigidPlaybackTests
         });
     }
 
-    private static void WithPhysicalPreview(Action action, bool enabled = true)
+    internal static void WithPhysicalPreview(Action action, bool enabled = true)
     {
         AppContext.TryGetSwitch(PhysicalPreviewSwitch, out bool old);
         AppContext.SetSwitch(PhysicalPreviewSwitch, enabled);

@@ -45,6 +45,7 @@ public sealed class PmxPanelCorrection
     private readonly int vertexCount, boneCount;
     private readonly int hip, otherHip, start, end;
 
+    internal bool HasPanels => panels.Count != 0;
     public ContactMode Mode { get; }
     public AutomaticContacts Mapping { get; }
 
@@ -200,9 +201,9 @@ public sealed class PmxPanelCorrection
         foreach (var item in panels)
         {
             var step = item.Panel.Step(positions, .5 * (a + b), normal, axis, updates, bones, skin);
-            diagnostics.Add(new(item.Faces[0], item.Parts.Zip(step.Witnesses).ToDictionary(),
+            diagnostics.Add(new(item.Faces[0], item.Parts.Zip(step.Witnesses).ToDictionary().AsReadOnly(),
                 step.Scale, step.Releasing, step.Skipped));
         }
-        return new(updates, diagnostics);
+        return new(updates.AsReadOnly(), diagnostics.AsReadOnly());
     }
 }

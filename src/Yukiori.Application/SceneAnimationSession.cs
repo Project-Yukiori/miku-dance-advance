@@ -654,7 +654,11 @@ public sealed partial class SceneAnimationSession : IDisposable
         var motion = entry.Motion!;
         (OriginalStyleScene Surface, OriginalOutlineData Outline) pose;
         if (entry.Clock is not null) pose = controller.SampleAt(local, motion.IkEnabled, motion.MorphsEnabled);
-        else if (reset) pose = controller.ResetPhysics((uint)local, motion.IkEnabled, motion.MorphsEnabled);
+        else if (reset)
+        {
+            pose = controller.ResetPhysics((uint)local, motion.IkEnabled, motion.MorphsEnabled);
+            controller.ResetPanelContacts();
+        }
         else if (frozenAttachment) pose = controller.RefreshFrozenOutsideParents(parents!);
         else if (ContinueAfterMotionEnd && entry.Backend is not null)
         {

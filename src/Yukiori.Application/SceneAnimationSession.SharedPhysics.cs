@@ -1022,18 +1022,21 @@ public sealed partial class SceneAnimationSession
         if (deferRigidSkinning)
         {
             using var completionMeasure = PoseEvaluationMetrics.Measure("boundary.physical.complete-bones", entry.Object.Id);
-            item.Pose.CompleteRigidBoneWorlds(boneWorlds, afterParents);
+            item.Pose.CompleteRigidBoneWorlds(boneWorlds, afterParents, clock.Step);
             return null;
         }
         if (item.DeferPreview)
         {
             using var completionMeasure = PoseEvaluationMetrics.Measure("boundary.physical.complete-deferred-bones", entry.Object.Id);
-            item.Pose.CompleteRigidBoneWorldsAndDefer(boneWorlds, afterParents);
+            item.Pose.CompleteRigidBoneWorldsAndDefer(boneWorlds, afterParents, clock.Step);
             return null;
         }
         using var fullCompletionMeasure = PoseEvaluationMetrics.Measure("boundary.physical.complete-full", entry.Object.Id);
         var softRigidWorlds = entry.Controller!.SoftBodiesEnabled ? SharedSoftRigidWorlds(entry, ActorWorld(entry, world)!) : [];
-        return SharedLocalFrame(entry, item.Pose.Complete(boneWorlds, softRigidWorlds, clock.SoftElapsed(item.Physics.Frozen), afterParents));
+        var pose = item.Pose.Complete(boneWorlds, softRigidWorlds, clock.SoftElapsed(item.Physics.Frozen), afterParents);
+        if (clock.Reset) entry.Controller.ResetPanelContacts();
+        else if (clock.Step && !item.Physics.Frozen) entry.Controller.PublishPanelContacts();
+        return SharedLocalFrame(entry, pose);
     }
 
     private void AnchorStoppedActor(Entry entry, SharedCharacterPhysicsSession? candidate = null)

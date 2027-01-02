@@ -130,7 +130,8 @@ public sealed class CharacterPhysicsPlayback : IDisposable
     /// the clamped animation evaluation frame (e.g. when a motion transition is cancelled or shortened).
     /// </summary>
     internal CharacterSample Advance(double timelineFrame, double animationFrame, double elapsedSeconds,
-        CharacterEvaluationOptions? options = null, ReadOnlySpan<CharacterBodyImpulse> impulses = default)
+        CharacterEvaluationOptions? options = null, ReadOnlySpan<CharacterBodyImpulse> impulses = default,
+        Action<CharacterSample>? intermediate = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ValidateFrame(timelineFrame);
@@ -152,7 +153,8 @@ public sealed class CharacterPhysicsPlayback : IDisposable
                 var targets = soft.PrepareTargets(before.Vertices);
                 publishSoftTargets = () => soft.PublishTargets(targets, frozen: false);
             }
-            var worlds = session.Advance(elapsedSeconds, evaluation.BeforePhysicsBoneWorldMatrices, impulses, publishSoftTargets);
+            var worlds = session.Advance(elapsedSeconds, evaluation.BeforePhysicsBoneWorldMatrices, impulses, publishSoftTargets,
+                intermediate is null ? null : solved => intermediate(IntermediatePose(animationFrame, options, solved)));
             ValidatePose(worlds);
             var sample = evaluation.Complete(worlds, reflectedBoneIndices);
             CurrentFrame = timelineFrame;
@@ -163,6 +165,15 @@ public sealed class CharacterPhysicsPlayback : IDisposable
             IsFaulted = true;
             throw;
         }
+    }
+
+    // Editor catch-up uses one authored input for the whole interval. Complete a private
+    // evaluator for each nonterminal reflection without consuming the display evaluation.
+    private CharacterSample IntermediatePose(double frame, CharacterEvaluationOptions? options, Matrix4x4[] solved)
+    {
+        using var sample = animator.BeginPhysicsSample(frame, WithPhysicsState(options));
+        var bones = sample.CompleteBoneWorldMatrices(solved, reflectedBoneIndices);
+        return animator.SkinCompletedPhysicsWorlds(bones, options?.Morphs, intermediate: true);
     }
 
     // An actor can be rebound at a fractional scene clock. Its tick origin follows that reset, not
@@ -198,7 +209,8 @@ public sealed class CharacterPhysicsPlayback : IDisposable
 
     /// <summary>Settles an independent rigid solver at its current fixed pose, completing and skinning only once.</summary>
     internal CharacterSample StabilizeAt(double timelineFrame, double animationFrame, int substeps,
-        CharacterEvaluationOptions? options = null, CancellationToken cancellationToken = default)
+        CharacterEvaluationOptions? options = null, CancellationToken cancellationToken = default,
+        Action<CharacterSample>? intermediate = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ValidateFrame(timelineFrame);
@@ -221,6 +233,7 @@ public sealed class CharacterPhysicsPlayback : IDisposable
                 // backend after stepping. A single large delta would also hit MaximumSubsteps.
                 worlds = session.Advance(CharacterPhysicsSession.FixedStepSeconds, evaluation.BeforePhysicsBoneWorldMatrices);
                 ValidatePose(worlds);
+                if (step + 1 < substeps) intermediate?.Invoke(IntermediatePose(animationFrame, options, worlds));
             }
             cancellationToken.ThrowIfCancellationRequested();
             return evaluation.Complete(worlds, reflectedBoneIndices);

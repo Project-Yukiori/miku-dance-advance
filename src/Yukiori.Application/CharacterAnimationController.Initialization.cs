@@ -25,8 +25,10 @@ public sealed partial class CharacterAnimationController
         double local = Math.Min(sourceFrame, DurationFrames);
         var prepared = PrepareMorphs(local, enableMorphs);
         var evaluation = Evaluation(local, enableIk, enableMorphs);
-        var pose = physics.StabilizeAt(sourceFrame, local, substeps, evaluation, cancellationToken);
+        var pose = physics.StabilizeAt(sourceFrame, local, substeps, evaluation, cancellationToken,
+            PanelContacts is { } contacts ? contacts.Step : null);
         var scene = Store(pose, local, enableIk, enableMorphs, prepared);
+        PublishPanelContacts();
         markerTracker.SetCursor(sourceFrame);
         return scene;
     }

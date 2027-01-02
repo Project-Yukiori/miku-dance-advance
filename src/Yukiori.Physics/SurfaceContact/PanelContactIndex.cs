@@ -20,10 +20,11 @@ internal sealed class PanelContactIndex
     private readonly LocalSurface[] sources;
     private readonly bool[][] allowed;
     private readonly Node[] tree;
-    private readonly Bounds bind, current;
+    private readonly Bounds? bind;
+    private readonly Bounds current;
     private bool hasPose;
 
-    public PanelContactIndex(Face[] sheet, LocalSurface[] surfaces, Point3[] projected)
+    public PanelContactIndex(Face[] sheet, LocalSurface[] surfaces, Point3[]? projected)
     {
         this.sheet = sheet;
         sources = surfaces;
@@ -34,12 +35,13 @@ internal sealed class PanelContactIndex
             return mask;
         });
 
-        bool direct = sheet.Length <= 1 || sources.Sum(s => s.Support.Length) <= 1;
+        bool direct = projected == null || sheet.Length <= 1 || sources.Sum(s => s.Support.Length) <= 1;
         tree = direct ? [] : new Node[checked(2 * sheet.Length - 1)];
         Bounds Allocate() => new(new Box[direct ? sheet.Length : tree.Length],
             Array.ConvertAll(surfaces, s => new Box[s.Support.Length]));
-        bind = Allocate();
         current = Allocate();
+        if (projected == null) return;
+        bind = Allocate();
         if (!direct) BuildTree(Array.ConvertAll(sheet, f => ProjectedBox(f, projected)));
         Refit(bind, projected);
     }
@@ -123,28 +125,33 @@ internal sealed class PanelContactIndex
 
     public IEnumerable<(int Source, int Support, int Sheet)> Candidates(bool current)
     {
-        if (current && !hasPose) yield break;
+        for (int i = 0; i < sources.Length; i++)
+            foreach (var (support, face) in Pairs(i, current))
+                yield return (i, support, face);
+    }
+
+    public IEnumerable<(int Support, int Sheet)> Pairs(int source, bool current)
+    {
         var bounds = current ? this.current : bind;
+        if (bounds == null || (current && !hasPose)) yield break;
         // Scratch belongs to the enumeration. Queries can be nested or stopped early.
         List<int> matches = [];
-        for (int i = 0; i < sources.Length; i++)
+        var support = bounds.Support[source];
+        var mask = allowed[source];
+        for (int j = 0; j < support.Length; j++)
         {
-            var support = bounds.Support[i];
-            for (int j = 0; j < support.Length; j++)
+            var body = support[j];
+            if (tree.Length == 0)
             {
-                var body = support[j];
-                if (tree.Length == 0)
-                {
-                    for (int k = 0; k < sheet.Length; k++)
-                        if (allowed[i][k] && body.Overlaps(bounds.Panel[k])) yield return (i, j, k);
-                    continue;
-                }
-
-                matches.Clear();
-                Visit(tree.Length - 1, bounds.Panel, body, allowed[i], matches);
-                matches.Sort();
-                foreach (int face in matches) yield return (i, j, face);
+                for (int k = 0; k < sheet.Length; k++)
+                    if (mask[k] && body.Overlaps(bounds.Panel[k])) yield return (j, k);
+                continue;
             }
+
+            matches.Clear();
+            Visit(tree.Length - 1, bounds.Panel, body, mask, matches);
+            matches.Sort();
+            foreach (int face in matches) yield return (j, face);
         }
     }
 

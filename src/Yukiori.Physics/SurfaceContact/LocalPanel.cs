@@ -34,7 +34,7 @@ internal sealed class LocalPanel
     private Point3[]? previousSheet;
     private readonly Segment?[] previousAxes;
     private readonly HashSet<Wall>[] walls;
-    private readonly PanelContactIndex? contactIndex;
+    private readonly PanelContactIndex contactIndex;
 
     public LocalPanel(Face[] faces, IReadOnlyList<int> transition, double limit, LocalSurface[] sources,
         Func<int, Point3>? bindProjection = null)
@@ -59,18 +59,18 @@ internal sealed class LocalPanel
             Support = Array.ConvertAll(s.Support, Map)
         }).ToArray();
         vertices = ids.ToArray();
-        if (bindProjection != null)
-            contactIndex = new(mesh.Faces, surfaces, Array.ConvertAll(vertices, i => bindProjection(i)));
+        contactIndex = new(mesh.Faces, surfaces,
+            bindProjection == null ? null : Array.ConvertAll(vertices, i => bindProjection(i)));
         previousAxes = new Segment?[surfaces.Length];
         walls = Array.ConvertAll(surfaces, _ => new HashSet<Wall>());
     }
 
     public IEnumerable<(int Source, int Support, int Sheet)> Candidates(bool current) =>
-        contactIndex?.Candidates(current) ?? [];
+        contactIndex.Candidates(current);
 
     public void Reset()
     {
-        contactIndex?.Reset();
+        contactIndex.Reset();
         previous = previousDemand = null;
         previousSheet = null;
         Array.Clear(previousAxes);
@@ -133,7 +133,7 @@ internal sealed class LocalPanel
         // A collapsed sheet must not seed the next sweep, even when this
         // step has no pressure and the limiter would otherwise be bypassed.
         foreach (var face in mesh.Faces) _ = face.Normal(points);
-        contactIndex?.Update(projected);
+        contactIndex.Update(projected);
         var axis = new Segment(frame.Project(inside.Start), frame.Project(inside.End));
         var counts = new int[surfaces.Length];
         List<Hit> hits = [], clearances = [];
@@ -142,10 +142,12 @@ internal sealed class LocalPanel
         {
             var source = surfaces[i];
             var surface = new Surface(source.Side, source.Support, source.Side == Side.Inside ? axis : null);
-            var local = ProjectedContacts.CollectLocal(mesh, projected, source.AllowedFaces, surface, reach, clearances, walls[i]);
+            var pairs = contactIndex.Pairs(i, current: true);
+            var local = ProjectedContacts.CollectLocal(mesh, projected, pairs, surface, reach, clearances, walls[i]);
             counts[i] = local.Count(h => h.Depth > ProjectedContacts.DepthTolerance);
             hits.AddRange(local);
 
+            // An empty endpoint projection cannot rule out a swing between steps.
             counts[i] += AdvanceSweep(i, frame, bones, projected, hits);
             if (counts[i] == 0) continue;
             // Spread and fold preservation must never borrow a neighboring limb's permission.
@@ -156,6 +158,7 @@ internal sealed class LocalPanel
         previousSheet = projected;
         if (common == null) previousDemand = null;
         else previousDemand ??= new double[mesh.Count];
+        // Keep the entire constrained panel for spread, fold limits and release.
         if (common == null && previous == null) return new(counts, 1, false);
         var caps = new double[mesh.Count];
         // Both hip passes use the same original pose. Keep the center

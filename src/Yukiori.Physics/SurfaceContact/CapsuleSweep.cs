@@ -118,15 +118,36 @@ internal static class CapsuleSweep
         return best;
     }
 
-    private sealed record Motion(Segment Start, Segment End, Turn Swing, double Radius)
+    private sealed class Motion
     {
-        private Segment At(double t) => new(Swing.Rotate(Lerp(Start.Start, End.Start, t), t),
-            Swing.Rotate(Lerp(Start.End, End.End, t), t));
+        private readonly Segment start, end, finish;
+        private readonly Turn swing;
+        private readonly double radius, chordError;
+        private readonly ProjectedContacts.Box bounds;
+
+        public Motion(Segment start, Segment end, Turn swing, double radius)
+        {
+            this.start = start;
+            this.end = end;
+            this.swing = swing;
+            this.radius = radius;
+            finish = At(1);
+            chordError = Math.Max(Error(start.Start, end.Start), Error(start.End, end.End));
+
+            // Relative to the moving pivot, the cloth is linear but the capsule
+            // can bow beyond both endpoint boxes. Include its entire curved path.
+            var box = new ProjectedContacts.Box(start).Union(new(finish));
+            double margin = radius + chordError + Tolerance;
+            bounds = new(box.Left - margin, box.Right + margin, box.Bottom - margin, box.Top + margin);
+        }
+
+        private Segment At(double t) => new(swing.Rotate(Lerp(start.Start, end.Start, t), t),
+            swing.Rotate(Lerp(start.End, end.End, t), t));
 
         // For a rotated linear vector R(t)v(t), |p''| <= angle² |v| + 2 angle |v'|.
         // On any interval of width h the chord error is at most max|p''| h²/8.
         private double Error(Point3 a, Point3 b) =>
-            Swing.Angle * (Swing.Angle * Math.Max(a.Length(), b.Length()) + 2 * (b - a).Length()) / 8;
+            swing.Angle * (swing.Angle * Math.Max(a.Length(), b.Length()) + 2 * (b - a).Length()) / 8;
 
         // Clip in material coordinates at both ends. Linear cloth motion
         // keeps every surviving point on this side throughout the step.
@@ -150,14 +171,15 @@ internal static class CapsuleSweep
         public bool TryHit(Sheet from, Sheet to, Point3 before, Point3 now, out Approach hit)
         {
             hit = default;
-            if (!from.Valid || !to.Valid || Radius <= Tolerance || before.Max <= 0 || now.Max <= 0) return false;
-            var end = At(1);
+            if (!from.Valid || !to.Valid || radius <= Tolerance || before.Max <= 0 || now.Max <= 0) return false;
+            var cloth = new ProjectedContacts.Box(from.A, from.B, from.C).Union(new(to.A, to.B, to.C));
+            if (!bounds.Overlaps(cloth)) return false;
             ReadOnlySpan<Point3> triangle = [new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)];
             // Static contact owns overlap on this side at either endpoint.
             // Check each endpoint's entire local polygon before triangulating
             // the common region, so a fan diagonal cannot restart contact.
-            if (Overlaps(Start, from, before, triangle) || Overlaps(end, to, now, triangle)) return false;
-            if (before.Min > 0 && now.Min > 0) return SearchSheet(from, to, end, out hit);
+            if (Overlaps(start, from, before, triangle) || Overlaps(finish, to, now, triangle)) return false;
+            if (before.Min > 0 && now.Min > 0) return SearchSheet(from, to, out hit);
 
             // A capsule can reach this side even when its closest point on
             // the uncut face lies across the hip. Emit at most one witness.
@@ -168,7 +190,7 @@ internal static class CapsuleSweep
             for (int i = 2; i < n; i++)
             {
                 var weights = new Sheet(polygon[0], polygon[i - 1], polygon[i]);
-                if (!SearchSheet(from.Slice(weights), to.Slice(weights), end, out var local)) continue;
+                if (!SearchSheet(from.Slice(weights), to.Slice(weights), out var local)) continue;
                 hit = local with { Weights = weights.Blend(local.Weights) };
                 return true;
             }
@@ -177,30 +199,29 @@ internal static class CapsuleSweep
 
         private bool Overlaps(Segment spine, Sheet sheet, Point3 heights, ReadOnlySpan<Point3> triangle)
         {
-            if (Closest(spine, sheet).Distance > Radius) return false;
+            if (Closest(spine, sheet).Distance > radius) return false;
             if (heights.Min >= 0) return true;
             Span<Point3> polygon = stackalloc Point3[4];
             int n = Clip(triangle, polygon, heights, 0);
             for (int i = 2; i < n; i++)
             {
                 var slice = sheet.Slice(new(polygon[0], polygon[i - 1], polygon[i]));
-                if (Closest(spine, slice).Distance <= Radius) return true;
+                if (Closest(spine, slice).Distance <= radius) return true;
             }
             return false;
         }
 
-        private bool SearchSheet(Sheet from, Sheet to, Segment end, out Approach hit)
+        private bool SearchSheet(Sheet from, Sheet to, out Approach hit)
         {
             hit = default;
             if (!from.Valid || !to.Valid) return false;
-            double error = Math.Max(Error(Start.Start, End.Start), Error(Start.End, End.End));
             // Stop once the entire remaining relative travel is below the
             // same geometric tolerance. No fixed number of time samples.
-            double travel = Math.Max((Start.Start - End.Start).Length(), (Start.End - End.End).Length())
-                + Swing.Angle * Math.Max(Math.Max(Start.Start.Length(), End.Start.Length()),
-                    Math.Max(End.End.Length(), Start.End.Length()))
+            double travel = Math.Max((start.Start - end.Start).Length(), (start.End - end.End).Length())
+                + swing.Angle * Math.Max(Math.Max(start.Start.Length(), end.Start.Length()),
+                    Math.Max(end.End.Length(), start.End.Length()))
                 + Math.Max((to.A - from.A).Length(), Math.Max((to.B - from.B).Length(), (to.C - from.C).Length()));
-            return Search(0, 1, Start, end, out hit);
+            return Search(0, 1, start, finish, out hit);
 
             bool Search(double lo, double hi, Segment left, Segment right, out Approach contact)
             {
@@ -209,7 +230,7 @@ internal static class CapsuleSweep
                 var spine = At(mid);
                 contact = Closest(spine, sheet);
                 double distance = contact.Distance;
-                if (sheet.Valid && distance < Radius - Tolerance) return true;
+                if (sheet.Valid && distance < radius - Tolerance) return true;
                 if ((hi - lo) * travel <= Tolerance || mid == lo || mid == hi) return false;
 
                 var first = from.At(to, lo);
@@ -224,7 +245,7 @@ internal static class CapsuleSweep
                     // the curvature bound, excludes the entire time interval.
                     var axis = (1 / distance) * contact.Delta;
                     double gap = Math.Min(first.Gap(left, axis), last.Gap(right, axis));
-                    if (gap - error * (hi - lo) * (hi - lo) >= Radius - 2 * Tolerance) return false;
+                    if (gap - chordError * (hi - lo) * (hi - lo) >= radius - 2 * Tolerance) return false;
                 }
                 return Search(lo, mid, left, spine, out contact) || Search(mid, hi, spine, right, out contact);
             }

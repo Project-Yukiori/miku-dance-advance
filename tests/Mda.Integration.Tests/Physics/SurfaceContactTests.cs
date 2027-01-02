@@ -104,7 +104,7 @@ public sealed class SurfaceContactTests
             new(0, 0, .05), new(1, 0, .05), new(0, 1, -.15),
             Body(0, start), Body(.5, start), Body(0, .8)
         ];
-        var hits = ProjectedContacts.CollectLocal(new(Triangle), points, [0], Inside, .125, []);
+        var hits = ProjectedContacts.CollectLocal(new(Triangle), points, [(0, 0)], Inside, .125, []);
         Assert.Equal(expected, hits.Any(h => h.Depth > ProjectedContacts.DepthTolerance));
         Assert.All(hits, h => Assert.True(h.Weights.Z <= .25 + ProjectedContacts.ClipSlack));
     }

@@ -32,6 +32,69 @@ public sealed class PmxContactModeTests
     private static LimbProfile Choice(bool allow) => new(Hash,
         new Dictionary<LimbKey, LimbOverride> { [Thigh] = new(null, new Dictionary<string, bool> { ["0"] = allow }) });
 
+    [Theory]
+    [InlineData(ContactMode.Off, true, false)]
+    [InlineData(ContactMode.Standard, false, false)]
+    [InlineData(ContactMode.Standard, true, true)]
+    [InlineData(ContactMode.Enhanced, false, true)]
+    [InlineData(ContactMode.Enhanced, true, true)]
+    public void ReversedSheetReducesTheSameThighPenetration(ContactMode mode, bool allow, bool move)
+    {
+        var model = Grid(allow: allow, sheetNormal: -Vector3.UnitZ, reverseSheet: true);
+        var original = model.Faces.ToArray();
+        var (skin, bones) = Pose(model);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        var step = pass.Step(skin, bones);
+        Assert.Equal(original, model.Faces);
+        if (mode != ContactMode.Off)
+            Assert.All(pass.Mapping.Contacts.Single(c => c.Shape.Key == Thigh).Panels["0"],
+                f => Assert.Equal(allow ? ContactPermission.Mutual : ContactPermission.Masked, f.Permission));
+        if (!move)
+        {
+            Assert.Empty(step.Positions);
+            return;
+        }
+
+        var control = PmxContacts.PrepareAutomatic(Grid(allow: allow, sheetNormal: -Vector3.UnitZ),
+            LimbSide.Right, mode).Step(skin, bones);
+        Assert.True(Assert.Single(step.Panels).Witnesses[LimbPart.Thigh] > 0);
+        Assert.Equal(control.Positions, step.Positions);
+        // At the thigh tip (z=0) the surface lies on the center column's last edge.
+        const int top = 24, bottom = 31;
+        var tip = skin[^2];
+        float t = (tip.Y - skin[top].Y) / (skin[bottom].Y - skin[top].Y);
+        float X(int v) => step.Positions.GetValueOrDefault(v, skin[v]).X;
+        float residual = X(top) + t * (X(bottom) - X(top)) - tip.X;
+        Assert.True(residual >= 0 && residual < skin[top].X - tip.X);
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void ReversedSweepStillRejectsBacksAndPoseInversions(bool inwardNormals, bool flip, bool expected)
+    {
+        var model = Grid(sheetNormal: inwardNormals ? Vector3.UnitZ : -Vector3.UnitZ, reverseSheet: true);
+        var (skin, bones) = Pose(model);
+        if (flip)
+            for (int i = 0; i < 35; i++) skin[i].Z *= -1;
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, ContactMode.Standard);
+        Assert.Equal(expected, pass.Step(skin, bones).Positions.Count > 0);
+        pass.Reset();
+        for (int i = 0; i < 35; i++) skin[i].X = -1.8f;
+        bones[5] = new(-2, 6, -MathF.Sqrt(6.75f));
+        Assert.Empty(pass.Step(skin, bones).Positions);
+        bones[5].Z *= -1;
+        var step = pass.Step(skin, bones);
+        Assert.Equal(expected, Assert.Single(step.Panels).Witnesses[LimbPart.Thigh] > 0);
+        Assert.Equal(expected, step.Positions.Count > 0);
+        Assert.All(step.Positions, pair =>
+        {
+            Assert.InRange(pair.Key, 7, 34);
+            Assert.True(pair.Value.X < skin[pair.Key].X);
+        });
+    }
+
     [Fact]
     public void DefaultDoesNotInspectOrAdvanceAnything()
     {

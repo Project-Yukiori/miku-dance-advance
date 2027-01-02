@@ -157,18 +157,25 @@ internal static class PanelCorrection
         if (release && PanelRebound.Target(mesh, hits, caps, current.Offsets, previous!) is { } target)
             current = Limit(original, p, normal, target, current);
         if (writeback == null) return current;
+        bool changed = false;
         if (writeback.Demand is { } demand)
         {
             // An exactly blocked load has zero accepted motion. Remember
             // the demand separately without seeding release or pinch history.
-            PanelRebound.LimitRise(mesh, hits, caps, sign, demand, previous, current.Offsets);
+            changed = PanelRebound.LimitRise(mesh, hits, caps, sign, demand, previous, current.Offsets);
             current.Offsets.CopyTo(demand, 0);
         }
         if (writeback.Clearances.Count != 0)
-            PanelRebound.ReserveClearance(mesh, writeback.Clearances, new double[mesh.Count], current.Offsets);
+            changed |= PanelRebound.ReserveClearance(mesh, writeback.Clearances, new double[mesh.Count], current.Offsets);
 
-        // Rounding an accepted boundary point can violate a hinge, length or travel
-        // limit. Reuse the same search and keep history on the accepted ray.
+        // Growth and clearance can change relative travel at a hinge.
+        // Repair it in double precision before searching for a rounded result.
+        if (changed && sign != 0 && CanRecover(hits, sign, current.Offsets))
+        {
+            var limited = LimitContact(mesh, original, p, normal, current.Offsets);
+            current = limited with { Scale = limited.Scale * current.Scale };
+        }
+
         var rounded = Limit(original, p, normal, current.Offsets, writeback: writeback);
         return rounded with { Scale = rounded.Scale * current.Scale };
     }
@@ -199,11 +206,95 @@ internal static class PanelCorrection
         }
 
         if (offsets.Any(d => !double.IsFinite(d))) throw new InvalidDataException("Invalid offset.");
-        return Limit(original, p, normal, offsets);
+        return CanRecover(hits, sign, offsets)
+            ? LimitContact(mesh, original, p, normal, offsets)
+            : Limit(original, p, normal, offsets);
     }
 
-    // Contact shrinks toward the current pose. Only the excess over this step's
-    // accepted contact may shrink during release. Scale describes contact alone.
+    // Preserve the coupled solution for pinches, sweeps and opposing tails.
+    private static bool CanRecover(List<Hit> hits, int sign, double[] offsets) =>
+        !hits.Any(h => h.IsSwept || h.Sign != sign) && !offsets.Any(d => sign * d < 0);
+
+    private static Correction LimitContact(Panel mesh, Panel.Snapshot original, Point3[] p, Point3 normal,
+        double[] offsets)
+    {
+        var accepted = Limit(original, p, normal, offsets);
+        if (accepted.Scale == 1) return accepted;
+
+        try
+        {
+            return RecoverContact(mesh, original, p, normal, offsets, accepted);
+        }
+        catch (InvalidDataException)
+        {
+            // The full proposal can collapse a hinge that the uniform search
+            // never visited because an earlier edge already failed.
+            return accepted;
+        }
+    }
+
+    private static Correction RecoverContact(Panel mesh, Panel.Snapshot original, Point3[] p, Point3 normal,
+        double[] offsets, Correction accepted)
+    {
+        var trial = Shift(p, normal, offsets);
+        var target = offsets.ToArray();
+        var next = new double[offsets.Length];
+
+        // Rigid translation preserves lengths and angles. Keep the smallest
+        // shared displacement and shrink only the differences from it.
+        void Constrain(ReadOnlySpan<int> vertices, int index, Func<int, Point3[], bool> allows)
+        {
+            double anchor = target[vertices[0]];
+            foreach (int v in vertices)
+                if (Math.Abs(target[v]) < Math.Abs(anchor)) anchor = target[v];
+            double Blend(int i, double scale) => anchor + (target[i] - anchor) * scale;
+            double lo = 0, hi = 1;
+            while (hi - lo > ScaleResolution)
+            {
+                double mid = (lo + hi) / 2;
+                foreach (int i in vertices)
+                    trial[i] = p[i] + Blend(i, mid) * normal;
+                if (allows(index, trial)) lo = mid;
+                else hi = mid;
+            }
+            foreach (int i in vertices)
+            {
+                trial[i] = p[i] + target[i] * normal;
+                double bound = Blend(i, lo);
+                if (Math.Abs(bound) < Math.Abs(accepted.Offsets[i])) bound = accepted.Offsets[i];
+                if (Math.Abs(bound) < Math.Abs(next[i])) next[i] = bound;
+            }
+        }
+
+        // Neighboring constraints can share a corner. Merge bounds against
+        // the same proposal, then propagate at most one pass per moving point.
+        int passes = offsets.Count(d => d != 0);
+        for (int pass = 0; pass < passes; pass++)
+        {
+            target.CopyTo(next, 0);
+            for (int k = 0; k < mesh.Edges.Length; k++)
+            {
+                var (a, b) = mesh.Edges[k];
+                if (target[a] == target[b] || original.AllowsEdge(k, trial)) continue;
+                Constrain([a, b], k, original.AllowsEdge);
+            }
+            for (int k = 0; k < mesh.Hinges.Length; k++)
+            {
+                if (original.AllowsHinge(k, trial)) continue;
+                Constrain(mesh.Hinges[k].Vertices, k, original.AllowsHinge);
+            }
+            if (target.AsSpan().SequenceEqual(next)) break;
+            (target, next) = (next, target);
+            for (int i = 0; i < target.Length; i++) trial[i] = p[i] + target[i] * normal;
+        }
+
+        // Recheck all constraints, including face orientation. If the local
+        // iterations did not converge, retain at least the uniform solution.
+        return Limit(original, p, normal, target, accepted);
+    }
+
+    // Scale records the common contact factor before local recovery. Only
+    // excess over the accepted solution may shrink during recovery or release.
     private static Correction Limit(Panel.Snapshot original, Point3[] p, Point3 normal,
         double[] target, Correction? contact = null, LocalWriteback? writeback = null)
     {

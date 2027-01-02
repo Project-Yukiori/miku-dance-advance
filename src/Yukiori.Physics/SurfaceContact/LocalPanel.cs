@@ -30,7 +30,7 @@ internal sealed class LocalPanel
     private readonly double[] limits;
     private readonly double reach;
     private readonly LocalSurface[] surfaces;
-    private double[]? previous;
+    private double[]? previous, previousDemand;
     private Point3[]? previousSheet;
     private readonly Segment?[] previousAxes;
 
@@ -61,7 +61,7 @@ internal sealed class LocalPanel
 
     public void Reset()
     {
-        previous = null;
+        previous = previousDemand = null;
         previousSheet = null;
         Array.Clear(previousAxes);
     }
@@ -142,6 +142,8 @@ internal sealed class LocalPanel
         }
 
         previousSheet = projected;
+        if (common == null) previousDemand = null;
+        else previousDemand ??= new double[mesh.Count];
         if (common == null && previous == null) return new(counts, 1, false);
         var caps = new double[mesh.Count];
         // Both hip passes use the same original pose. Keep the center
@@ -154,8 +156,8 @@ internal sealed class LocalPanel
             for (int i = 0; i < caps.Length; i++)
                 previous[i] = Math.Clamp(previous[i], -caps[i], caps[i]);
 
-        var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true,
-            writeback: new(mesh, caps, clearances));
+        var writeback = new LocalWriteback(mesh, caps, clearances, previousDemand);
+        var result = PanelCorrection.Solve(mesh, points, outward, hits, caps, previous, rebound: true, writeback);
         previous = result.Offsets.Any(x => x != 0) ? result.Offsets : null;
         for (int i = 0; i < mesh.Count; i++)
         {

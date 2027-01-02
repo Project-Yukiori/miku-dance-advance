@@ -208,7 +208,13 @@ internal static class ProjectedContacts
             }
         }
         foreach (var hit in separated)
-            if (hit.Depth <= 0 && hit.Depth >= -reach) clearances.Add(hit);
+        {
+            // A back wall can pass through zero gap without an activating
+            // crossing. Bound the push by its distance on either side of
+            // tangency so a tiny oscillation cannot toggle the entire load.
+            double depth = hit.Sign == sign ? hit.Depth : -Math.Abs(hit.Depth);
+            if (depth <= 0 && depth >= -reach) clearances.Add(hit with { Depth = depth });
+        }
         return hits;
     }
 

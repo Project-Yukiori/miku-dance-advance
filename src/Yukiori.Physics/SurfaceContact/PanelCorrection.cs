@@ -8,7 +8,7 @@ namespace Yukiori.Physics.SurfaceContact;
 
 // Separate surfaces do not participate in a pinch. Preserve their clearance
 // from the original pose even when two active contacts are incompatible.
-internal sealed record LocalWriteback(Panel Mesh, double[] Caps, List<Hit> Clearances)
+internal sealed record LocalWriteback(Panel Mesh, double[] Caps, List<Hit> Clearances, double[]? Demand)
 {
     public bool TryRound(Point3[] p, Point3[] q, Point3 normal)
     {
@@ -157,8 +157,13 @@ internal static class PanelCorrection
         if (release && PanelRebound.Target(mesh, hits, caps, current.Offsets, previous!) is { } target)
             current = Limit(original, p, normal, target, current);
         if (writeback == null) return current;
-        if (release && sign != 0)
-            PanelRebound.LimitRise(mesh, hits, caps, sign, previous!, current.Offsets);
+        if (writeback.Demand is { } demand)
+        {
+            // An exactly blocked load has zero accepted motion. Remember
+            // the demand separately without seeding release or pinch history.
+            PanelRebound.LimitRise(mesh, hits, caps, sign, demand, previous, current.Offsets);
+            current.Offsets.CopyTo(demand, 0);
+        }
         if (writeback.Clearances.Count != 0)
             PanelRebound.ReserveClearance(mesh, writeback.Clearances, new double[mesh.Count], current.Offsets);
 

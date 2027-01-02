@@ -38,7 +38,7 @@ internal static class PanelRebound
     // when a blocking limb moves away. Limit only the rise under continued
     // one-sided pressure, leaving release, pinches and sweeps to their solvers.
     internal static void LimitRise(Panel mesh, List<Hit> hits, double[] caps, int sign,
-        double[] previous, double[] current)
+        double[] demand, double[]? previous, double[] current)
     {
         double[]? excess = null;
         foreach (var hit in hits)
@@ -49,7 +49,7 @@ internal static class PanelRebound
             double remaining = hit.Depth - reach;
             if (reach <= 0 || remaining <= ProjectedContacts.DepthTolerance) continue;
             // History elsewhere on the panel must not delay a new impact.
-            if ((sign * face.Sample(previous)).Max <= 0) continue;
+            if ((sign * face.Sample(demand)).Max <= 0) continue;
             excess ??= new double[mesh.Count];
             excess[face.A] = Math.Max(excess[face.A], remaining);
             excess[face.B] = Math.Max(excess[face.B], remaining);
@@ -62,10 +62,11 @@ internal static class PanelRebound
         var near = mesh.OneRingMaximum(excess);
         for (int i = 0; i < current.Length; i++)
         {
-            if (near[i] == 0 || sign * previous[i] < 0) continue;
+            double start = previous?[i] ?? 0;
+            if (near[i] == 0 || sign * start < 0) continue;
             double rise = caps[i] * (caps[i] / (caps[i] + near[i]));
-            if (sign * (current[i] - previous[i]) > rise)
-                current[i] = previous[i] + sign * rise;
+            if (sign * (current[i] - start) > rise)
+                current[i] = start + sign * rise;
         }
     }
 

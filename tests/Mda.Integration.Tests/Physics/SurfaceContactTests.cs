@@ -355,8 +355,17 @@ public sealed class SurfaceContactTests
             var step = panel.Step(pose, default, new(0, 0, 1), axis, changes);
             Assert.True(step.Witnesses[0] > 0);
             Assert.Equal(0, step.Witnesses[1]);
-            return sign * (changes[0].Z - 1);
+            return sign * (changes.GetValueOrDefault(0, pose[0]).Z - 1);
         }
+        // A non-driving wall passing to either side of the sheet by
+        // one representable gap must not switch on a full-budget push.
+        const float tiny = 1f / 65536;
+        for (int i = 0; i < 8; i++)
+            Assert.InRange(Step(i % 2 == 0 ? tiny : -tiny), 0, tiny);
+        Assert.Equal(0, Step(0));
+        Assert.InRange(Step(1), MathF.BitIncrement(0), MathF.BitDecrement(.125f));
+
+        panel.Reset();
         Assert.Equal(.03125f, Step(.03125f));
         float next = Step(1);
         Assert.InRange(next, MathF.BitIncrement(.03125f), MathF.BitDecrement(.125f));

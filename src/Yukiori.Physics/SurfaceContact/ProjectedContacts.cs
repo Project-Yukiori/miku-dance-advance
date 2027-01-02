@@ -9,6 +9,7 @@ namespace Yukiori.Physics.SurfaceContact;
 internal enum Side { Inside = 1, Outside = -1 }
 internal readonly record struct Segment(Point3 Start, Point3 End);
 internal readonly record struct Surface(Side Side, Face[] Faces, Segment? Axis = null);
+internal readonly record struct Wall(int Sheet, Face Body);
 internal sealed record Footprint(Face Body, Point3[] Planes, Point3 Gaps);
 internal readonly record struct Witness(Hit First, Hit? Opposite, bool Crease);
 internal readonly record struct Hit(int Face, Point3 Weights, int Sign, double Depth, Footprint Patch)
@@ -155,7 +156,7 @@ internal static class ProjectedContacts
     // Local post-skin pass. A projected overlap alone can put a distant, already
     // separated surface on the wrong side. Require a strict mesh crossing first.
     internal static List<Hit> CollectLocal(Panel mesh, Point3[] projected, int[] allowed, Surface surface, double reach,
-        List<Hit> clearances)
+        List<Hit> clearances, HashSet<Wall>? previousWalls = null)
     {
         var candidates = new List<(int Index, Triangle Triangle, Box Bounds)>();
         foreach (int index in allowed)
@@ -164,7 +165,11 @@ internal static class ProjectedContacts
             if (cloth.Heights.Max > 0 && cloth.Det > MinArea)
                 candidates.Add((index, cloth, cloth.Bounds));
         }
-        if (candidates.Count == 0) return [];
+        if (candidates.Count == 0)
+        {
+            previousWalls?.Clear();
+            return [];
+        }
 
         // Keep the existing whole-side support rule. A straddling pair must
         // qualify independently and cannot activate unrelated projected overlaps.
@@ -210,11 +215,28 @@ internal static class ProjectedContacts
         // Keep its distance bound through tangency and changes in tilt. When
         // this limb is driving, its own far wall must not stop the correction.
         bool driving = hits.Any(h => h.Depth > DepthTolerance);
+        int start = clearances.Count;
         foreach (var hit in separated)
         {
-            if (hit.Sign != sign && driving) continue;
-            double depth = hit.Sign == sign ? hit.Depth : -Math.Abs(hit.Depth);
-            if (depth <= 0 && depth >= -reach) clearances.Add(hit with { Depth = depth });
+            if (hit.Sign == sign)
+            {
+                if (hit.Depth <= 0 && hit.Depth >= -reach) clearances.Add(hit);
+                continue;
+            }
+            if (driving || Math.Abs(hit.Depth) > reach) continue;
+            // On the departing side, only continue a barrier that was
+            // actually in the path of travel on the preceding step.
+            if (hit.Depth > 0 && previousWalls?.Contains(new(hit.Face, hit.Patch.Body)) != true) continue;
+            clearances.Add(hit with { Depth = -Math.Abs(hit.Depth) });
+        }
+        if (previousWalls != null)
+        {
+            previousWalls.Clear();
+            for (int i = start; i < clearances.Count; i++)
+            {
+                var hit = clearances[i];
+                if (hit.Sign != sign) previousWalls.Add(new(hit.Face, hit.Patch.Body));
+            }
         }
         return hits;
     }

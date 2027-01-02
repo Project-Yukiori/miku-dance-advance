@@ -361,6 +361,10 @@ public sealed class SurfaceContactTests
         // A non-driving wall passing to either side of the sheet by
         // one representable gap must not switch on a full-budget push.
         const float tiny = 1f / 65536;
+        // Starting on the departing side is not a prior obstruction.
+        // A near but receding surface must leave full travel available.
+        Assert.Equal(.125f, Step(-tiny));
+        panel.Reset();
         for (int i = 0; i < 8; i++)
             Assert.InRange(Step(i % 2 == 0 ? tiny : -tiny), 0, tiny);
         // Tilting one corner across the cloth creates a strict crossing,
@@ -381,6 +385,7 @@ public sealed class SurfaceContactTests
             Assert.InRange(next, prior, .125f);
         }
         Assert.Equal(.125f, next);
+        Assert.Equal(.125f, Step(-tiny));
         panel.Reset();
         Assert.Equal(.125f, Step(1));
 

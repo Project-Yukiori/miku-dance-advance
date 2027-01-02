@@ -173,7 +173,7 @@ internal sealed class TrackingSharedBackend : ICharacterPhysicsMutableBackend
     { internal readonly PhysicsBodyDefinition Definition = definition; internal Matrix4x4 Transform = transform;
       internal Vector3 Velocity; internal bool Kinematic = definition.Mode == PhysicsBodyMode.Kinematic; internal bool Removed; }
     internal readonly List<Body> Bodies = [];
-    internal int Initializations, Steps, Disposals;
+    internal int Initializations, Steps, Disposals, ImpulseCount;
     internal Action<string>? OnAccess { get; init; }
     internal Action<Matrix4x4>? OnTarget { get; init; }
     internal int ActiveCount => Bodies.Count(body => !body.Removed);
@@ -205,7 +205,11 @@ internal sealed class TrackingSharedBackend : ICharacterPhysicsMutableBackend
     }
     public Matrix4x4 GetBodyWorldTransform(int index) => Bodies[index].Removed ? throw new ArgumentOutOfRangeException(nameof(index)) : Bodies[index].Transform;
     public void SetGravity(Vector3 gravity) { Gravity = gravity; OnAccess?.Invoke(nameof(SetGravity)); }
-    public void ApplyImpulse(int index, Vector3 linear, Vector3 angular) { if (!Bodies[index].Kinematic) Bodies[index].Velocity += linear / Bodies[index].Definition.Mass; }
+    public void ApplyImpulse(int index, Vector3 linear, Vector3 angular)
+    {
+        ImpulseCount++;
+        if (!Bodies[index].Kinematic) Bodies[index].Velocity += linear / Bodies[index].Definition.Mass;
+    }
     public void Step(float seconds)
     {
         Steps++;

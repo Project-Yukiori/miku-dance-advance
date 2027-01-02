@@ -220,4 +220,111 @@ public sealed class PmxContactIndexTests
         Assert.True(Assert.Single(pass.Step(invalid, bones).Panels).Skipped);
         Recover();
     }
+
+    [Theory]
+    [InlineData(ContactMode.Off, false, false)]
+    [InlineData(ContactMode.Standard, false, false)]
+    [InlineData(ContactMode.Standard, true, true)]
+    [InlineData(ContactMode.Enhanced, false, true)]
+    public void ActivePatchKeepsItsNeighborsAndReleasesAfterAllPairsLeave(ContactMode mode, bool allow, bool moves)
+    {
+        var model = PmxPanelRecognitionTests.Grid(allow: allow, arm: true);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        var bones = model.Bones.Select(b => b.Position).ToArray();
+        var pose = model.Vertices.Select(v => new Vector3(v.Position.Z, v.Position.Y, -v.Position.X)).ToArray();
+        var (a, b, c) = model.Faces[Thigh];
+        pose[a] = new(-.55f, 5.66f, -.14f);
+        pose[b] = new(-.72f, 5.50f, -.12f);
+        pose[c] = new(-.55f, 5.66f, -.07f);
+
+        // A single tip pierces the rotated sheet. Compare the tree with the
+        // direct single-support path, including spread beyond all candidate faces.
+        var direct = PmxContacts.PrepareAutomatic(PmxPanelRecognitionTests.Grid(), LimbSide.Right, ContactMode.Standard);
+        for (int tick = 0; tick <= 32; tick++)
+        {
+            if (tick == 1)
+                foreach (int i in new[] { a, b, c }) pose[i].Y += 10;
+            var reference = direct.Step(pose, bones);
+            var step = pass.Step(pose, bones);
+            var pairs = pass.QueryCurrentCandidates();
+            Assert.Equal(Scan(model, moves, mode != ContactMode.Off, pose), pairs);
+            if (!moves)
+            {
+                Assert.Empty(step.Positions);
+                continue;
+            }
+            var panel = Assert.Single(step.Panels);
+            Assert.False(panel.Skipped);
+            Assert.Equal(reference.Positions, step.Positions);
+            Assert.Equal(Assert.Single(reference.Panels).Scale, panel.Scale);
+            Assert.Equal(tick == 0 ? 1 : 0, panel.Witnesses[LimbPart.Thigh]);
+            Assert.Equal(tick is > 0 and < 32, panel.Releasing);
+            if (tick == 0)
+            {
+                var corners = pairs.SelectMany(pair =>
+                {
+                    var f = model.Faces[pair.PanelFace];
+                    return new[] { f.A, f.B, f.C };
+                }).ToHashSet();
+                Assert.Contains(step.Positions.Keys, v => !corners.Contains(v));
+                Assert.All(step.Positions.Keys, v => Assert.InRange(v, 7, 34));
+            }
+            else Assert.Empty(pairs);
+            if (tick == 1) Assert.NotEmpty(step.Positions);
+            if (tick == 32) Assert.Empty(step.Positions);
+        }
+    }
+
+    [Theory]
+    [InlineData(ContactMode.Off, false, false)]
+    [InlineData(ContactMode.Standard, false, false)]
+    [InlineData(ContactMode.Standard, true, true)]
+    [InlineData(ContactMode.Enhanced, false, true)]
+    public void SwingBetweenEmptyEndpointQueriesKeepsIndependentPermissions(ContactMode mode, bool allow, bool moves)
+    {
+        var model = PmxPanelRecognitionTests.Grid(allow: allow, arm: true);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        var bones = model.Bones.Select(b => b.Position).ToArray();
+        var pose = model.Vertices.Select(v => v.Position).ToArray();
+        int firstSupport = model.Faces[Thigh].A;
+        for (int i = 0; i < firstSupport; i++) pose[i] = new(-1.8f, pose[i].Y, -pose[i].X);
+        for (int i = firstSupport; i < pose.Length; i++) pose[i].Y += 10;
+        bones[5] = new(-2, 6, -MathF.Sqrt(6.75f));
+        Assert.Empty(pass.Step(pose, bones).Positions);
+        Assert.Empty(pass.QueryCurrentCandidates());
+        bones[5].Z *= -1;
+        var step = pass.Step(pose, bones);
+        Assert.Empty(pass.QueryCurrentCandidates());
+        Assert.Equal(moves, step.Positions.Count > 0);
+        if (moves) Assert.True(Assert.Single(step.Panels).Witnesses[LimbPart.Thigh] > 0);
+        pass.Reset();
+        Assert.Empty(pass.Step(pose, bones).Positions);
+    }
+
+    [Fact]
+    public void CurvedForearmReachesBeyondBothProjectedEndpointBoxes()
+    {
+        var model = PmxPanelRecognitionTests.Grid(arm: true);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, ContactMode.Standard);
+        var bones = model.Bones.Select(b => b.Position).ToArray();
+        var pose = model.Vertices.Select(v => v.Position).ToArray();
+        for (int i = 0; i < model.Faces[Thigh].A; i++) pose[i] = new(-2.32f, pose[i].Y, -pose[i].X);
+
+        // At both endpoints even the radius ends below z = -1. The sheet
+        // begins at -.9, but halfway around the elbow the wrist reaches -.3.
+        void Bend(float dx)
+        {
+            bones[^3] = new(-2.32f, 5.7f, -2.3f);
+            bones[^2] = bones[^3] + new Vector3(dx, 0, 1);
+            bones[^1] = bones[^2] + Vector3.UnitY;
+        }
+        Bend(-MathF.Sqrt(3));
+        Assert.Empty(pass.Step(pose, bones).Positions);
+        Bend(MathF.Sqrt(3));
+        var step = pass.Step(pose, bones);
+        Assert.True(Assert.Single(step.Panels).Witnesses[LimbPart.Forearm] > 0);
+        Assert.NotEmpty(step.Positions);
+        pass.Reset();
+        Assert.Empty(pass.Step(pose, bones).Positions);
+    }
 }

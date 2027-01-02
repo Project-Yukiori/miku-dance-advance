@@ -37,6 +37,8 @@ internal static class ProjectedContacts
     }
     internal readonly record struct Box(double Left, double Right, double Bottom, double Top)
     {
+        public Box(Segment edge) : this(Math.Min(edge.Start.X, edge.End.X), Math.Max(edge.Start.X, edge.End.X),
+            Math.Min(edge.Start.Y, edge.End.Y), Math.Max(edge.Start.Y, edge.End.Y)) { }
         public Box(Point3 a, Point3 b, Point3 c) : this(new(a.X, b.X, c.X), new(a.Y, b.Y, c.Y)) { }
         private Box(Point3 x, Point3 y) : this(x.Min, x.Max, y.Min, y.Max) { }
         public Box Union(Box other) => new(Math.Min(Left, other.Left), Math.Max(Right, other.Right),
@@ -156,33 +158,22 @@ internal static class ProjectedContacts
 
     // Local post-skin pass. A projected overlap alone can put a distant, already
     // separated surface on the wrong side. Require a strict mesh crossing first.
-    internal static List<Hit> CollectLocal(Panel mesh, Point3[] projected, int[] allowed, Surface surface, double reach,
+    internal static List<Hit> CollectLocal(Panel mesh, Point3[] projected,
+        IEnumerable<(int Support, int Sheet)> pairs, Surface surface, double reach,
         List<Hit> clearances, HashSet<Wall>? previousWalls = null)
     {
-        var candidates = new List<(int Index, Triangle Triangle, Box Bounds)>();
-        foreach (int index in allowed)
-        {
-            var cloth = new Triangle(projected, mesh.Faces[index]);
-            if (cloth.Heights.Max > 0 && cloth.Det > MinArea)
-                candidates.Add((index, cloth, cloth.Bounds));
-        }
-        if (candidates.Count == 0)
-        {
-            previousWalls?.Clear();
-            return [];
-        }
-
-        // Keep the existing whole-side support rule. A straddling pair must
-        // qualify independently and cannot activate unrelated projected overlaps.
+        // A crossing anywhere on this support can activate another patch.
+        // Revisit the ordered overlaps after that decision instead of buffering
+        // the Cartesian product. Even an edge-on body can establish a crossing.
         bool HasWholeSideCrossing()
         {
-            foreach (var face in surface.Faces)
+            foreach (var (support, index) in pairs)
             {
-                var body = new Triangle(projected, face);
-                var bounds = body.Bounds;
-                foreach (var (_, cloth, box) in candidates)
-                    if (cloth.Heights.Min > 0 && bounds.Overlaps(box) && body.Heights.Min <= cloth.Heights.Max &&
-                        body.Heights.Max >= cloth.Heights.Min && Crosses(cloth, body)) return true;
+                var cloth = new Triangle(projected, mesh.Faces[index]);
+                if (cloth.Heights.Min <= 0 || cloth.Det <= MinArea) continue;
+                var body = new Triangle(projected, surface.Faces[support]);
+                if (body.Heights.Min <= cloth.Heights.Max && body.Heights.Max >= cloth.Heights.Min &&
+                    Crosses(cloth, body)) return true;
             }
             return false;
         }
@@ -192,25 +183,23 @@ internal static class ProjectedContacts
         bool crossing = HasWholeSideCrossing();
         List<Hit> hits = [], separated = [];
         int sign = (int)surface.Side;
-        foreach (var face in surface.Faces)
+        foreach (var (support, index) in pairs)
         {
+            var cloth = new Triangle(projected, mesh.Faces[index]);
+            if (cloth.Heights.Max <= 0 || cloth.Det <= MinArea) continue;
+            var face = surface.Faces[support];
             var body = new Triangle(projected, face);
             double det = body.Det;
             if (Math.Abs(det) <= MinArea) continue;
             int facing = Math.Sign(det);
-            var bounds = body.Bounds;
-            foreach (var (index, cloth, box) in candidates)
-            {
-                if (!bounds.Overlaps(box)) continue;
-                bool mixed = cloth.Heights.Min <= 0;
-                bool active = facing == sign && (mixed ? Crosses(cloth, body) : crossing);
-                // Only the expected side can drive motion. A separated
-                // limb behind the sheet can still block a push or a tail
-                // into its near wall, irrespective of the limb's role.
-                if (!active && (body.Heights.Min > cloth.Heights.Max + reach ||
-                    cloth.Heights.Min > body.Heights.Max + reach)) continue;
-                Intersect(index, cloth, face, body, det, facing, surface.Axis, active ? hits : separated, mixed);
-            }
+            bool mixed = cloth.Heights.Min <= 0;
+            bool active = facing == sign && (mixed ? Crosses(cloth, body) : crossing);
+            // Only the expected side can drive motion. A separated
+            // limb behind the sheet can still block a push or a tail
+            // into its near wall, irrespective of the limb's role.
+            if (!active && (body.Heights.Min > cloth.Heights.Max + reach ||
+                cloth.Heights.Min > body.Heights.Max + reach)) continue;
+            Intersect(index, cloth, face, body, det, facing, surface.Axis, active ? hits : separated, mixed);
         }
         // A strict crossing with only a back wall has no driving pressure.
         // Keep its distance bound through tangency and changes in tilt. When

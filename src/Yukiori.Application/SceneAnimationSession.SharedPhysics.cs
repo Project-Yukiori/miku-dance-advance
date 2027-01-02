@@ -46,6 +46,22 @@ public sealed partial class SceneAnimationSession
 
             // Reduce before rounding. Even a finite speed can overflow a double product,
             // and rounding a point just inside the end to the seam would select the wrong pose.
+            var (start, phase, _) = Reduce(frame, anchor);
+            double local = FrameRemainder.Round(start + phase, -FrameRemainder.UnitExponent);
+            return local == End ? Math.BitDecrement(End) : local;
+        }
+
+        public bool CrossesSeam(double from, double to, ActorClock anchor)
+        {
+            if (anchor.Speed == 0 || to <= from) return false;
+            // Comparing wrapped frame numbers misses whole periods and rounded endpoints.
+            var (_, phase, period) = Reduce(from, anchor);
+            var delta = FrameRemainder.Units(to) - FrameRemainder.Units(from);
+            return delta * FrameRemainder.Units(anchor.Speed) >= period - phase;
+        }
+
+        private (BigInteger Start, BigInteger Phase, BigInteger Period) Reduce(double frame, ActorClock anchor)
+        {
             const int scale = -FrameRemainder.UnitExponent;
             BigInteger start = FrameRemainder.Units(Start);
             BigInteger period = (FrameRemainder.Units(End) - start) << scale;
@@ -54,8 +70,7 @@ public sealed partial class SceneAnimationSession
                 + delta * FrameRemainder.Units(anchor.Speed);
             BigInteger phase = offset % period;
             if (phase.Sign < 0) phase += period;
-            double local = FrameRemainder.Round((start << scale) + phase, scale);
-            return local == End ? Math.BitDecrement(End) : local;
+            return (start << scale, phase, period);
         }
     }
 
@@ -1019,6 +1034,12 @@ public sealed partial class SceneAnimationSession
         PendingPhysicsPose item,
         Matrix4x4[] boneWorlds, BoundaryClock clock, bool deferRigidSkinning, Dictionary<int, Matrix4x4>? afterParents = null)
     {
+        if (!clock.Reset && entry.Controller!.PanelContacts is { } contacts && entry.Clock is { Loop: { } loop } anchor
+            && loop.CrossesSeam(Math.Max(clock.Prior, CurrentFrame), clock.Frame, anchor))
+        {
+            if (clock.Step) contacts.MarkTeleport();
+            else contacts.BeginLoopPreview();
+        }
         if (deferRigidSkinning)
         {
             using var completionMeasure = PoseEvaluationMetrics.Measure("boundary.physical.complete-bones", entry.Object.Id);
@@ -1035,7 +1056,12 @@ public sealed partial class SceneAnimationSession
         var softRigidWorlds = entry.Controller!.SoftBodiesEnabled ? SharedSoftRigidWorlds(entry, ActorWorld(entry, world)!) : [];
         var origin = clock.IsDraft ? entry.Controller.CaptureDraftOrigin() : null;
         var pose = item.Pose.Complete(boneWorlds, softRigidWorlds, clock.SoftElapsed(item.Physics.Frozen), afterParents);
-        if (clock.Reset) entry.Controller.ResetPanelContacts();
+        // A clock edit reflects the new pose without a tick. Speed-only edits
+        // preserve the release, even when the display is between physics samples.
+        bool jumped = clock.DisplayOnly && entry.Controller.PanelContacts != null
+            && entry.Clock != entries[item.Index].Clock
+            && entry.MotionFrame(clock.Frame) != entries[item.Index].MotionFrame(clock.Frame);
+        if (clock.Reset || jumped) entry.Controller.ResetPanelContacts();
         else if (clock.Step && !item.Physics.Frozen) entry.Controller.PublishPanelContacts();
         else if (clock.IsDraft) entry.Controller.PreviewPanelContacts(origin);
         else entry.Controller.RefreshPanelPreview();

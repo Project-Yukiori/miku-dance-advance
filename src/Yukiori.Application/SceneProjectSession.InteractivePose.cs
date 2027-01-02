@@ -20,6 +20,13 @@ public sealed partial class SceneProjectSession
         animation.SetPanelContactConsumers(objectId, consumers, mode, modelSha256, profile);
     }
 
+    /// <inheritdoc cref="SceneAnimationSession.MarkPanelContactTeleport"/>
+    public void MarkPanelContactTeleport(Guid objectId)
+    {
+        RequireIdle();
+        animation.MarkPanelContactTeleport(objectId);
+    }
+
     // Only the detached-request factory grants this permission. The live project and ordinary
     // synchronous previews cannot bypass their transaction or complete-pose initialization paths.
     private bool isDetachedInteractivePoseOwner;

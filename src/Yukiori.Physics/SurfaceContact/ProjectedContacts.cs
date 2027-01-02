@@ -33,11 +33,12 @@ internal static class ProjectedContacts
         public double Det => Orient(A, B, C);
         public Point3 Heights => new(A.Z, B.Z, C.Z);
         public Point3 Weights(Point3 p, double det) => new(Orient(B, C, p) / det, Orient(C, A, p) / det, Orient(A, B, p) / det);
-        public Box Bounds => new(new(A.X, B.X, C.X), new(A.Y, B.Y, C.Y));
+        public Box Bounds => new(A, B, C);
     }
-    private readonly record struct Box(double Left, double Right, double Bottom, double Top)
+    internal readonly record struct Box(double Left, double Right, double Bottom, double Top)
     {
-        public Box(Point3 x, Point3 y) : this(x.Min, x.Max, y.Min, y.Max) { }
+        public Box(Point3 a, Point3 b, Point3 c) : this(new(a.X, b.X, c.X), new(a.Y, b.Y, c.Y)) { }
+        private Box(Point3 x, Point3 y) : this(x.Min, x.Max, y.Min, y.Max) { }
         public Box Union(Box other) => new(Math.Min(Left, other.Left), Math.Max(Right, other.Right),
             Math.Min(Bottom, other.Bottom), Math.Max(Top, other.Top));
         public bool Overlaps(Box other) =>

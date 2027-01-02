@@ -499,7 +499,10 @@ public sealed class ModelImportAutoClassificationUiTests : IAsyncDisposable
                 uniform.IsChecked = true;
                 Assert.Equal(EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLightsHelp"),
                     AutomationProperties.GetHelpText(uniform));
-                uniformDialog.FindControl<Button>("ImportModelPurposeButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var uniformConfirm = Assert.Single(uniformDialog.GetVisualDescendants().OfType<Button>(),
+                    b => b.Name == "ImportModelPurposeButton");
+                Assert.True(uniformConfirm.IsEnabled);
+                uniformConfirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 var uniformResult = await uniformTask.WaitAsync(Timeout, Token);
                 Assert.NotNull(uniformResult);

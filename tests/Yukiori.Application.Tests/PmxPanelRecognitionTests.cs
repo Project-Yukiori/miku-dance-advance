@@ -240,7 +240,8 @@ public sealed class PmxPanelRecognitionTests
                 int first = vertices.Count;
                 var p = bones[bone].Position / scale;
                 Vertex(p, bone);
-                Vertex(p + (bone == elbow ? 2 : 1) * Vector3.UnitX, bone);
+                float span = bone == wrist ? 1 : kind == "limitedArm" ? .25f : 2;
+                Vertex(p + span * Vector3.UnitX, bone);
                 Vertex(p + .1f * Vector3.UnitZ, bone);
                 faces.Add(new(first, first + 1, first + 2));
             }

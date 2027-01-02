@@ -312,14 +312,14 @@ public sealed class CameraMousePreferencesTests : IAsyncDisposable
         host.InvertCameraPanY = false;
         host.CameraPanSensitivity = 1.0f;
         typeof(EditorViewportHost).GetField("dragCamera", Hidden)!.SetValue(host, beforeOrbit);
-        host.ApplyPanDrag(30f, 0f, 600f);
+        host.ApplyPanDrag(30f, 0f);
         var panRightDefault = ReadActivePose().LookAt - beforeOrbit.LookAt;
         Assert.True(panRightDefault.Length() > 0f);
 
         host.InvertCameraPanX = true;
         host.CameraPanSensitivity = 2.5f;
         typeof(EditorViewportHost).GetField("dragCamera", Hidden)!.SetValue(host, beforeOrbit);
-        host.ApplyPanDrag(30f, 0f, 600f);
+        host.ApplyPanDrag(30f, 0f);
         var panRightInverted = ReadActivePose().LookAt - beforeOrbit.LookAt;
         Assert.InRange(Vector3.Distance(panRightInverted, -panRightDefault * 2.5f), 0f, 1e-4f);
 
@@ -327,14 +327,14 @@ public sealed class CameraMousePreferencesTests : IAsyncDisposable
         host.InvertCameraPanY = false;
         host.CameraPanSensitivity = 1.0f;
         typeof(EditorViewportHost).GetField("dragCamera", Hidden)!.SetValue(host, beforeOrbit);
-        host.ApplyPanDrag(0f, 20f, 600f);
+        host.ApplyPanDrag(0f, 20f);
         var panDownDefault = ReadActivePose().LookAt - beforeOrbit.LookAt;
         Assert.True(panDownDefault.Length() > 0f);
 
         host.InvertCameraPanY = true;
         host.CameraPanSensitivity = 0.5f;
         typeof(EditorViewportHost).GetField("dragCamera", Hidden)!.SetValue(host, beforeOrbit);
-        host.ApplyPanDrag(0f, 20f, 600f);
+        host.ApplyPanDrag(0f, 20f);
         var panDownInverted = ReadActivePose().LookAt - beforeOrbit.LookAt;
         Assert.InRange(Vector3.Distance(panDownInverted, -panDownDefault * 0.5f), 0f, 1e-4f);
 
@@ -344,20 +344,132 @@ public sealed class CameraMousePreferencesTests : IAsyncDisposable
         host.CameraZoomSensitivity = 1.0f;
         host.ApplyZoomWheel(120);
         var zoomInDefault = ReadActivePose();
-        Assert.InRange(MathF.Abs(MathF.Abs(zoomInDefault.CameraDepth) - MathF.Abs(beforeZoom.CameraDepth) * 0.9f), 0f, 1e-4f);
+        Assert.InRange(MathF.Abs(zoomInDefault.CameraDepth - (beforeZoom.CameraDepth + 6f)), 0f, 1e-4f);
 
         host.InvertCameraZoom = true;
         host.CameraZoomSensitivity = 1.0f;
         host.ApplyZoomWheel(120);
         var zoomBackOut = ReadActivePose();
-        Assert.InRange(MathF.Abs(MathF.Abs(zoomBackOut.CameraDepth) - MathF.Abs(beforeZoom.CameraDepth)), 0f, 1e-3f);
+        Assert.InRange(MathF.Abs(zoomBackOut.CameraDepth - beforeZoom.CameraDepth), 0f, 1e-3f);
 
         host.InvertCameraZoom = false;
         host.CameraZoomSensitivity = 2.0f;
         host.ApplyZoomWheel(120);
         var zoomFast = ReadActivePose();
-        Assert.InRange(MathF.Abs(MathF.Abs(zoomFast.CameraDepth) - MathF.Abs(zoomBackOut.CameraDepth) * 0.81f), 0f, 1e-3f);
+        Assert.InRange(MathF.Abs(zoomFast.CameraDepth - (zoomBackOut.CameraDepth + 12f)), 0f, 1e-3f);
 
+        return true;
+    }, TestContext.Current.CancellationToken);
+
+    private static ViewportContextGesture RightClick(EditorViewportHost host)
+        => (ViewportContextGesture)typeof(EditorViewportHost).GetField("rightClick", Hidden)!.GetValue(host)!;
+
+    private static void Wheel(EditorViewportHost host, int delta)
+    {
+        const uint wmMouseWheel = 0x020a;
+        typeof(EditorViewportHost).GetMethod("OnWindowMessage", Hidden)!
+            .Invoke(host, [nint.Zero, wmMouseWheel, (nint)(delta << 16), nint.Zero]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PanAndWheelKeepTheirStepAtEveryDepth(bool perspective) => await session.Dispatch(() =>
+    {
+        var host = new EditorViewportHost { Width = 800, Height = 600 };
+        host.Arrange(new Rect(0, 0, 800, 600));
+        var gesture = RightClick(host);
+        foreach (float depth in new[] { -180f, -45f, -6f, -1f, -.05f, -.02f, .02f, 1f, 45f })
+        {
+            var pose = new PmmCameraPose(Vector3.Zero, Vector3.Zero, depth, 30, perspective);
+            host.SetCameraPose(pose);
+            gesture.Begin(new Point(100, 100), 1000);
+            gesture.End(new Point(130, 80), 1200);
+            var moved = host.ManualCameraPose!.Value;
+            Wheel(host, 120);
+            var zoomed = host.ManualCameraPose!.Value;
+            Assert.Equal(pose with { LookAt = new(-1.5f, -1f, 0) }, moved);
+            Assert.Equal(moved with { Distance = perspective ? depth + 6 : depth * .9f }, zoomed);
+            host.CurrentCamera.Validate();
+            Wheel(host, -120);
+            Assert.Equal(depth, host.ManualCameraPose!.Value.Distance, 4);
+        }
+        return true;
+    }, TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task WheelDuringPanSurvivesTheNextMoveAndCancellationRestoresThePose() => await session.Dispatch(() =>
+    {
+        var pose = new PmmCameraPose(new(3, 4, 5), new(.1f, -.2f, .3f), -.05f, 60, true, ViewOffset: new(2, -1));
+        var host = new EditorViewportHost();
+        host.Arrange(new Rect(0, 0, 1280, 720));
+        host.SetCameraPose(pose);
+        var gesture = RightClick(host);
+        gesture.Begin(new Point(100, 100), 1000);
+        gesture.Move(new Point(110, 100));
+        Wheel(host, 120);
+        gesture.Move(new Point(130, 80));
+        var moved = host.ManualCameraPose!.Value;
+        var camera = pose.CreateCamera();
+        var forward = Vector3.Normalize(camera.Target - camera.Eye);
+        var right = Vector3.Cross(camera.Up, forward);
+        var expected = camera.Eye - 1.5f * right - camera.Up + 6 * forward;
+        Assert.InRange(Vector3.Distance(expected, host.CurrentCamera.Eye), 0, .00001f);
+        Assert.Equal(pose.ViewOffset, moved.ViewOffset);
+        gesture.Revert();
+        Assert.Equal(pose, host.ManualCameraPose);
+        return true;
+    }, TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task PerspectiveCrossesFocusWithoutTurningOrEditingTheSceneInFreeView() => await session.Dispatch(() =>
+    {
+        var pose = new PmmCameraPose(new(3, 4, 5), new(.1f, -.2f, .3f), -6, 40, true, ViewOffset: new(2, -1));
+        var host = new EditorViewportHost();
+        host.SetCameraPose(pose);
+        var inspector = new EditorSceneInspectorViewModel(pose);
+        host.CameraPoseChanged += inspector.SetCameraDraft;
+        Wheel(host, 0);
+        Assert.False(inspector.HasCameraDraft);
+        var camera = pose.CreateCamera();
+        var forward = camera.Target - camera.Eye;
+        foreach (float depth in new[] { -3f, 0f, 3f, 6f })
+        {
+            Wheel(host, 60);
+            host.CurrentCamera.Validate();
+            Assert.Equal(pose with { Distance = depth }, inspector.CameraPose);
+            Assert.InRange(Vector3.Distance(camera.Eye + forward * 3, host.CurrentCamera.Eye), 0, .00001f);
+            camera = host.CurrentCamera;
+        }
+        host.SetCameraPilotMode(false);
+        var draft = inspector.CameraPose;
+        var free = host.FreeEditorCameraPose!.Value;
+        Wheel(host, 240);
+        Assert.Equal(free with { Distance = free.Distance + 12 }, host.FreeEditorCameraPose);
+        Assert.Equal(draft, inspector.CameraPose);
+        Assert.Equal(draft, host.ManualCameraPose);
+        return true;
+    }, TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData(-.01f)]
+    [InlineData(0f)]
+    [InlineData(.001f)]
+    public async Task OrthographicLimitDoesNotFlipOrDirtyAndCanZoomOutImmediately(float depth) => await session.Dispatch(() =>
+    {
+        var pose = new PmmCameraPose(Vector3.Zero, Vector3.Zero, depth, 30, false);
+        var host = new EditorViewportHost();
+        host.SetCameraPose(pose);
+        int drafts = 0;
+        host.CameraPoseChanged += _ => drafts++;
+        Wheel(host, 120);
+        Assert.Equal(pose, host.ManualCameraPose);
+        Assert.Equal(0, drafts);
+        Wheel(host, -120);
+        Assert.Equal(1, drafts);
+        Assert.Equal(depth > 0, host.ManualCameraPose!.Value.Distance > 0);
+        host.CurrentCamera.Validate();
+        Assert.Equal(pose.CreateCamera().OrthographicHeight / .9f, host.CurrentCamera.OrthographicHeight, 6);
         return true;
     }, TestContext.Current.CancellationToken);
 
@@ -375,27 +487,24 @@ public sealed class CameraMousePreferencesTests : IAsyncDisposable
             int contextClicks = 0;
             host.ContextClick += _ => contextClicks++;
 
-            var rightClick = typeof(EditorViewportHost).GetField("rightClick", Hidden)!.GetValue(host)!;
-            var begin = rightClick.GetType().GetMethod("Begin", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var move = rightClick.GetType().GetMethod("Move", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var end = rightClick.GetType().GetMethod("End", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var rightClick = RightClick(host);
 
             // Short right-click opens context menu without panning.
             var beforeShort = host.ManualCameraPose;
-            begin.Invoke(rightClick, [new Point(100, 100), 1000u]);
-            end.Invoke(rightClick, [new Point(101, 101), 1050u]);
+            rightClick.Begin(new Point(100, 100), 1000u);
+            rightClick.End(new Point(101, 101), 1050u);
             Assert.Equal(1, contextClicks);
             Assert.Equal(beforeShort, host.ManualCameraPose);
 
             // Right-button drag beyond threshold pans without opening context menu.
-            begin.Invoke(rightClick, [new Point(100, 100), 2000u]);
+            rightClick.Begin(new Point(100, 100), 2000u);
             var startPose = host.EditableCameraForTest();
-            move.Invoke(rightClick, [new Point(140, 100)]);
-            end.Invoke(rightClick, [new Point(140, 100), 2200u]);
+            rightClick.Move(new Point(140, 100));
+            rightClick.End(new Point(140, 100), 2200u);
             Assert.Equal(1, contextClicks);
             Assert.NotNull(host.ManualCameraPose);
-            var expected = EditorViewportHost.PanCameraWithPreferences(startPose, 40f, 0f, (float)host.Bounds.Height, invertX: true, invertY: false, sensitivity: 2.0f);
-            Assert.InRange(Vector3.Distance(host.ManualCameraPose!.Value.LookAt, expected.LookAt), 0f, 1e-4f);
+            var expected = startPose.LookAt + new Vector3(4, 0, 0);
+            Assert.InRange(Vector3.Distance(host.ManualCameraPose!.Value.LookAt, expected), 0f, 1e-4f);
             return true;
         }
         finally { window.Close(); Dispatcher.UIThread.RunJobs(); }

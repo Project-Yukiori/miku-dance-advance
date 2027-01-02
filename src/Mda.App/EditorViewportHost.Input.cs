@@ -174,15 +174,8 @@ public sealed partial class EditorViewportHost
             if (message == 0x200 && dragButton != 0)
             {
                 if (dragButton == 0x204) { rightClick.Move(ViewportPoint(x, y)); return nint.Zero; }
-                float dx = x - pointerX, dy = y - pointerY;
-                if (dragButton == 0x201)
-                {
-                    ApplyOrbitDrag(dx, dy);
-                }
-                else if (GetClientRect(window, out var bounds) && bounds.Bottom > bounds.Top)
-                {
-                    ApplyPanDrag(dx, dy, bounds.Bottom - bounds.Top);
-                }
+                if (dragButton == 0x201) ApplyOrbitDrag(x - pointerX, y - pointerY);
+                else PanViewport((Avalonia.Vector)ViewportPoint(x - pointerX, y - pointerY));
                 return nint.Zero;
             }
             if (message is 0x202 or 0x205 or 0x208)

@@ -391,6 +391,204 @@ public sealed partial class SceneSessionPreviewContractTests
         Assert.Equal(5, world.Steps);
     }
 
+    private static SceneAnimationSession ClockPair(bool allow, out Guid first, out Guid second, out TrackingSharedBackend backend)
+    {
+        var (layout, actor) = ContactActor(allow);
+        first = actor.ObjectId;
+        second = layout.Add("other", "other.pmx", ModelRole.Character, SharedPhysicsFixture.Rest(actor.Model)).Id;
+        var world = backend = new();
+        return new(layout.Objects, [actor, actor with { ObjectId = second }], _ => world,
+            cancellationToken: Token, sharedPhysicsFactory: () => world)
+            { ContinueAfterMotionEnd = true, EnableSharedActorClocks = true, DeferVertexSkinningToRenderer = true };
+    }
+
+    [Theory]
+    [InlineData(ContactMode.Off, true, false)]
+    [InlineData(ContactMode.Standard, false, false)]
+    [InlineData(ContactMode.Standard, true, true)]
+    [InlineData(ContactMode.Enhanced, false, true)]
+    [InlineData(ContactMode.Enhanced, true, true)]
+    public void ClockJumpSeedsOnlyTheMovedActorAndKeepsThePendingHalfTick(ContactMode mode, bool allow, bool active)
+    {
+        using var scene = ClockPair(allow, out var a, out var b, out var world);
+        var reader = new Reader { RequiresCpuVertices = true };
+        var other = new Reader();
+        scene.SetPanelContactConsumers(a, [reader], mode);
+        scene.SetPanelContactConsumers(b, [other], mode);
+        var initial = reader.Frames.Single().Right;
+        Assert.Equal(active, initial.Positions.Count != 0);
+        foreach (var (i, position) in initial.Positions)
+        {
+            Assert.InRange(i, 7, 34);
+            Assert.InRange(Vector3.Distance(position, reader.Skins[0][i].Position), 0, i < 14 ? .03f : .06f);
+        }
+        scene.Advance(5.5 / 120, Token);
+        Assert.Equal(5, world.Steps);
+        Assert.Equal(active, reader.Frames[^1].Right.Panels.Any(p => p.Releasing));
+        scene.SetActorClock(a, 0, cancellationToken: Token);
+        Assert.Equal(6, reader.Frames.Count);
+        scene.SetActorClock(a, 0, 10, Token);
+        Assert.Equal(7, reader.Frames.Count);
+        Assert.False(reader.Frames[^1].IsPreview);
+        Assert.Empty(reader.Frames[^1].Right.Positions);
+        Assert.Empty(reader.Frames[^1].Left.Positions);
+        Assert.Equal(6, other.Frames.Count);
+        scene.Advance(.5 / 120, Token);
+        Assert.Equal(6, world.Steps);
+        Assert.Equal(8, reader.Frames.Count);
+        Assert.Empty(reader.Frames[^1].Right.Positions);
+        Assert.Equal(active, other.Frames[^1].Right.Panels.Any(p => p.Releasing));
+        scene.SetPairedActorClock(b, 0, 10, Token);
+        Assert.Equal(8, other.Frames.Count);
+        Assert.Empty(other.Frames[^1].Right.Positions);
+        scene.SetPairedActorClock(a, 0, 0, Token);
+        Assert.Equal(active, reader.Frames[^1].Right.Positions.Count != 0);
+        scene.ClearActorClock(a, Token);
+        Assert.Equal(10, reader.Frames.Count);
+        Assert.Empty(reader.Frames[^1].Right.Positions);
+        Assert.Equal(6, world.Steps);
+        scene.MarkPanelContactTeleport(a);
+        scene.Seek(0, Token);
+        Assert.Equal(ContactValues(initial), ContactValues(reader.Frames[^1].Right));
+        scene.Seek(10, Token);
+        Assert.Empty(reader.Frames[^1].Right.Positions);
+        Assert.Equal(6, world.Steps);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(124)]
+    public void LoopSeamStartsCleanEvenInTheMiddleOfCatchUp(double speed)
+    {
+        using var scene = ClockPair(false, out var id, out _, out var world);
+        scene.SetActorLoop(id, 2, 32, speed, 31, Token);
+        var reader = new Reader();
+        scene.SetPanelContactConsumers(id, [reader], ContactMode.Enhanced);
+        Assert.NotEmpty(reader.Frames.Single().Right.Positions);
+        AdvancePreview(scene, 3d / 120);
+        Assert.Equal(3, world.Steps);
+        Assert.Equal(4, reader.Frames.Count);
+        Assert.All(reader.Frames.Skip(1), frame =>
+        {
+            Assert.Empty(frame.Right.Positions);
+            Assert.False(Assert.Single(frame.Right.Panels).Releasing);
+            Assert.False(frame.Deformation!.IsMaterialized);
+        });
+    }
+
+    [Theory]
+    [InlineData(ContactMode.Off, true, false)]
+    [InlineData(ContactMode.Standard, false, false)]
+    [InlineData(ContactMode.Standard, true, true)]
+    [InlineData(ContactMode.Enhanced, false, true)]
+    public void OnlyTheMarkedCrossingDiscardsItsSweepIncludingDuringCatchUp(ContactMode mode, bool allow, bool active)
+    {
+        // Both endpoints clear the capsule. Only the path between them intersects it.
+        var grid = ContactActor(allow).Actor.Model;
+        var model = PmxModelCloner.CloneWith(grid, morphs:
+        [
+            new() { Name = "start", EnglishName = "", ControlPanel = 4, Type = PmxMorphType.Position,
+                PositionOffsets = grid.Vertices.Select((v, i) => new PmxMorph.PositionOffset(i,
+                    i < 35 ? new Vector3(-1.1f, v.Position.Y, -v.Position.X) - v.Position : 20 * Vector3.UnitY)).ToArray() },
+            new() { Name = "cross", EnglishName = "", ControlPanel = 4, Type = PmxMorphType.Position,
+                PositionOffsets = Enumerable.Range(0, 35).Select(i => new PmxMorph.PositionOffset(i, Vector3.UnitX)).ToArray() }
+        ]);
+        var motion = new VmdMotion { MorphKeyframes = [
+            new() { MorphName = "start", Weight = 1 }, new() { MorphName = "start", Frame = 3, Weight = 1 },
+            new() { MorphName = "cross" }, new() { MorphName = "cross", Frame = 1, Weight = 1 },
+            new() { MorphName = "cross", Frame = 2 }, new() { MorphName = "cross", Frame = 3, Weight = 1 }] };
+        var layout = new SceneCompositionEditor();
+        var id = layout.Add("sheet", "sheet.pmx", ModelRole.Character, SharedPhysicsFixture.Rest(model)).Id;
+        var world = new TrackingSharedBackend();
+        using var scene = new SceneAnimationSession(layout.Objects, [new(id, model, motion)], _ => world,
+            cancellationToken: Token) { DeferVertexSkinningToRenderer = true };
+        var reader = new Reader();
+        scene.SetPanelContactConsumers(id, [reader], mode);
+        Assert.Empty(reader.Frames.Single().Right.Positions);
+        scene.MarkPanelContactTeleport(id);
+        scene.Advance(1d / 30, Token);
+        Assert.Equal(4, world.Steps);
+        Assert.Equal(5, reader.Frames.Count);
+        Assert.All(reader.Frames, f => Assert.Empty(f.Right.Positions));
+        scene.Advance(1d / 30, Token);
+        Assert.Equal(active, reader.Frames[5].Right.Positions.Count != 0);
+        Assert.Equal(active, reader.Frames[8].Right.Panels.Any(p => p.Releasing));
+        scene.MarkPanelContactTeleport(id);
+        scene.Advance(1d / 30, Token);
+        Assert.Equal(12, world.Steps);
+        Assert.Equal(13, reader.Frames.Count);
+        Assert.All(reader.Frames.Skip(9), f => Assert.Empty(f.Right.Positions));
+        scene.MarkPanelContactTeleport(id);
+        scene.Seek(0, Token);
+        scene.Advance(1d / 30, Token);
+        Assert.Equal(active, reader.Frames[14].Right.Positions.Count != 0);
+        Assert.Equal(16, world.Steps);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void PendingTeleportSurvivesDraftRebindingAndFractionalResume(bool shared, bool allow)
+    {
+        using var source = ContactProject(allow, shared, out var id);
+        var request = source.CapturePosePreviewRequest(new Dictionary<Guid, VmdMotion>());
+        var world = new TrackingSharedBackend();
+        using var owner = request.CreateSession(new ProjectSettingsBackendProvider((_, _) => world, _ => world), Token);
+        var reader = new Reader();
+        owner.SetPanelContactConsumers(id, [reader], ContactMode.Enhanced);
+        owner.Advance(4d / 120, Token);
+        Assert.NotEmpty(reader.Frames[^1].Right.Positions);
+        owner.MarkPanelContactTeleport(id);
+        owner.MarkPanelContactTeleport(id);
+        var draft = new Dictionary<int, BoneLocalTransform> { [4] = new(8 * Vector3.UnitY, Quaternion.Identity) };
+        owner.PreviewInteractiveBones(id, draft, 0, Token);
+        foreach (var mode in new[] { ContactMode.Off, ContactMode.Standard, ContactMode.Enhanced })
+            owner.SetPanelContactConsumers(id, [reader], mode);
+        draft.Clear();
+        owner.PreviewInteractiveBones(id, draft, 0, Token);
+        Assert.NotEmpty(reader.Frames[^1].Right.Positions);
+        owner.Advance(0, Token);
+        owner.Advance(.5 / 120, Token);
+        Assert.Equal(4, world.Steps);
+        owner.Advance(.5 / 120, Token);
+        Assert.Equal(5, world.Steps);
+        Assert.False(reader.Frames[^1].IsPreview);
+        Assert.Empty(reader.Frames[^1].Right.Positions);
+        Assert.False(Assert.Single(reader.Frames[^1].Right.Panels).Releasing);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FractionalLoopDisplayCannotSeedAReleaseBetweenTicks(bool preview)
+    {
+        SharedRigidPlaybackTests.WithPhysicalPreview(() =>
+        {
+            using var scene = ClockPair(true, out var id, out _, out var world);
+            scene.SetActorLoop(id, 0, 4, 12, 3, Token);
+            var reader = new Reader();
+            scene.SetPanelContactConsumers(id, [reader], ContactMode.Standard);
+            Assert.Empty(reader.Frames.Single().Right.Positions);
+            // Cross the seam at the display sample. Frame zero overlaps, but neither
+            // fixed sample touches. The extra display must not change the first tick.
+            if (preview)
+            {
+                AdvancePreview(scene, .5 / 120);
+                scene.FlushPendingPreviewLeaves(Token);
+            }
+            else scene.Advance(.5 / 120, Token);
+            Assert.Equal(0, world.Steps);
+            Assert.True(reader.Frames[^1].IsPreview);
+            Assert.NotEmpty(reader.Frames[^1].Right.Positions);
+            scene.Advance(.5 / 120, Token);
+            Assert.Equal(1, world.Steps);
+            Assert.Equal(2, scene.Actors[0].LocalFrame);
+            Assert.Empty(reader.Frames[^1].Right.Positions);
+        });
+    }
+
     private static List<int> ObserveSkin(SceneAnimationSession session)
     {
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;

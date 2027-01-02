@@ -17,7 +17,7 @@ namespace Yukiori.Application;
 public sealed record PanelContactFrame(long Version, SceneDeformation? Deformation,
     PanelCorrectionStep Right, PanelCorrectionStep Left)
 {
-    /// <summary>A temporary edit or its display refresh, never a simulation tick.</summary>
+    /// <summary>A temporary edit or fractional display refresh, never a simulation tick.</summary>
     public bool IsPreview { get; init; }
 }
 
@@ -51,15 +51,37 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
         => (new(model, LimbSide.Right, right.Mode, right.Mapping),
             new(model, LimbSide.Left, left.Mode, left.Mapping));
 
-    public void Reset(CharacterSample pose)
+    public bool TeleportPending { get; private set; }
+
+    public void MarkTeleport() => TeleportPending = true;
+
+    private void ClearHistory()
     {
         right.Reset();
         left.Reset();
+        committed = null;
+        draft = null;
+    }
+
+    // The display crossed a loop seam before the next tick. Drop the old pose now,
+    // but never let the display become a sweep endpoint or a source of rebound.
+    public void BeginLoopPreview()
+    {
+        ClearHistory();
+        HasPreview = true;
+        MarkTeleport();
+    }
+
+    public void Reset(CharacterSample pose)
+    {
+        MarkTeleport();
         Step(pose);
     }
 
     public void Step(CharacterSample pose)
     {
+        if (TeleportPending) ClearHistory();
+        TeleportPending = false;
         var vertices = ResolveVertices(pose);
         Publish(pose, vertices, Commit(pose, vertices), preview: false);
     }
@@ -159,6 +181,8 @@ public sealed partial class CharacterAnimationController
             var pose = MatchDisplayedSkin(sampledPose ?? throw new InvalidOperationException("A completed pose is required."));
             if (draftOrigin != null) playback.Preview(model, pose, draftOrigin, binding: true);
             else playback.Step(pose);
+            // Mode changes publish the old location first. The next tick is still a cut.
+            if (PanelContacts?.TeleportPending == true) playback.MarkTeleport();
         }
         PanelContacts = playback;
     }
@@ -187,8 +211,22 @@ public sealed partial class CharacterAnimationController
 
 public sealed partial class SceneAnimationSession
 {
+    /// <summary>Mark a discontinuous change of the bound actor's local pose before the next
+    /// physics step. Pause, display refreshes and mode changes keep the marker. A seek or
+    /// clock jump seeds contacts immediately. Disconnecting the stream retires its marker.
+    /// Does not move bodies, advance time or infer cuts from motion speed.</summary>
+    public void MarkPanelContactTeleport(Guid objectId)
+    {
+        RequireHealthy();
+        var contacts = entries[Index(objectId)].Controller?.PanelContacts
+            ?? throw new InvalidOperationException("Bind panel consumers before marking a teleport.");
+        contacts.MarkTeleport();
+    }
+
     /// <summary>Opt in for the currently bound rigid actor. Supplies the current sample,
-    /// each seek seed, every executed physics step and temporary bone previews. An empty list disconnects the stream.
+    /// each seek or clock jump seed, every executed physics step and temporary previews
+    /// (bone edits and fractional loop crossings).
+    /// An empty list disconnects the stream.
     /// Replace the motion to retire its binding. Change consumer demand between advances
     /// without rebinding to preserve history. This pass does not edit the rendered scene.</summary>
     public void SetPanelContactConsumers(Guid objectId, IEnumerable<IPanelContactConsumer> consumers,

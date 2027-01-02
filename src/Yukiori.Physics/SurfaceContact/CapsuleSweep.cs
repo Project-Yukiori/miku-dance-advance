@@ -148,14 +148,23 @@ internal static class CapsuleSweep
                 var spine = At(mid);
                 contact = Closest(spine, sheet);
                 double distance = contact.Distance;
-                if (distance < Radius - Tolerance) return sheet.Valid;
-                if ((hi - lo) * travel <= Tolerance || mid == lo || mid == hi || distance == 0) return false;
+                if (sheet.Valid && distance < Radius - Tolerance) return true;
+                if ((hi - lo) * travel <= Tolerance || mid == lo || mid == hi) return false;
 
-                // A single separating direction over both ends, expanded by
-                // the curvature bound, excludes the entire time interval.
-                var axis = (1 / distance) * contact.Delta;
-                double gap = Math.Min(from.At(to, lo).Gap(left, axis), from.At(to, hi).Gap(right, axis));
-                if (gap - error * (hi - lo) * (hi - lo) >= Radius - 2 * Tolerance) return false;
+                var first = from.At(to, lo);
+                var last = from.At(to, hi);
+                // Signed projected area is quadratic in time. With both original
+                // ends positive, any invalid portion is one connected interval.
+                // Only discard subintervals entirely inside it.
+                if (!first.Valid && !last.Valid) return false;
+                if (distance > 0)
+                {
+                    // A single separating direction over both ends, expanded by
+                    // the curvature bound, excludes the entire time interval.
+                    var axis = (1 / distance) * contact.Delta;
+                    double gap = Math.Min(first.Gap(left, axis), last.Gap(right, axis));
+                    if (gap - error * (hi - lo) * (hi - lo) >= Radius - 2 * Tolerance) return false;
+                }
                 return Search(lo, mid, left, spine, out contact) || Search(mid, hi, spine, right, out contact);
             }
         }

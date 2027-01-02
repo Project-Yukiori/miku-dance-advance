@@ -222,6 +222,35 @@ public sealed class PmxContactSweepTests
     }
 
     [Theory]
+    [InlineData(1f, 1f, true)]
+    [InlineData(2f, .5f, true)]
+    [InlineData(10f, .1f, false)]
+    public void OnlyTheValidPartOfASweepCanPush(float vertical, float horizontal, bool expected)
+    {
+        var model = Grid();
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, ContactMode.Standard);
+        var (skin, bones) = Pose(model, -1.1f);
+        for (int i = 0; i < 35; i++)
+            skin[i] = new(-1.1f, 5.5f + (2 - i / 7) * .25f, (3 - i % 7) * .25f);
+        Assert.Empty(pass.Step(skin, bones).Positions);
+        // Both projected axes reverse. At t=.75 the center is at x=-.35,
+        // inside the .25 radius around x=-.5. The first two cases have
+        // recovered positive area. In the last case the whole contact
+        // interval (.35, .85) lies between the zeros 1/11 and 10/11.
+        for (int i = 0; i < 35; i++)
+            skin[i] = new(-.1f, 5.5f - vertical * (skin[i].Y - 5.5f), -horizontal * skin[i].Z);
+        var result = pass.Step(skin, bones);
+        if (expected) CheckMotion(result, skin, LimbPart.Thigh);
+        else
+        {
+            Assert.Equal(0, Assert.Single(result.Panels).Witnesses[LimbPart.Thigh]);
+            Assert.Empty(result.Positions);
+        }
+        pass.Reset();
+        Assert.Empty(pass.Step(skin, bones).Positions);
+    }
+
+    [Theory]
     [InlineData(ContactMode.Off, 0)]
     [InlineData(ContactMode.Standard, 0)]
     [InlineData(ContactMode.Enhanced, 0)]

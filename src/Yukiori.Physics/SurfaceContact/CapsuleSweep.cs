@@ -1,0 +1,210 @@
+// Copyright (c) 2026 luochen Yukitsune.
+// SPDX-License-Identifier: MPL-2.0
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+namespace Yukiori.Physics.SurfaceContact;
+
+internal readonly record struct Capsule(Segment Spine, double Radius);
+internal sealed record SweepBinding(int Start, int End, Segment Rest, Capsule[] Capsules);
+
+// In the moving hip frame, subtract the proximal joint from the cloth. It now
+// moves linearly while the limb swings about the origin. Joint origins cannot
+// recover twist, a half-turn's plane or extra revolutions between steps.
+internal static class CapsuleSweep
+{
+    private const double Tolerance = ProjectedContacts.DepthTolerance;
+
+    private readonly record struct Turn(Point3 Axis, double Angle)
+    {
+        public static Turn? Between(Point3 from, Point3 to)
+        {
+            var cross = from.Cross(to);
+            double sine = cross.Length(), cosine = from.Dot(to);
+            if (sine <= 1e-14) return cosine < 0 ? null : new Turn();
+            return new((1 / sine) * cross, Math.Atan2(sine, cosine));
+        }
+
+        public Point3 Rotate(Point3 p, double t)
+        {
+            if (Angle == 0) return p;
+            var (s, c) = Math.SinCos(Angle * t);
+            return c * p + s * Axis.Cross(p) + ((1 - c) * Axis.Dot(p)) * Axis;
+        }
+    }
+
+    private static Point3 Lerp(Point3 a, Point3 b, double t) => a + t * (b - a);
+
+    private readonly record struct Sheet(Point3 A, Point3 B, Point3 C)
+    {
+        public Sheet(Point3[] points, Face face, Point3 pivot)
+            : this(points[face.A] - pivot, points[face.B] - pivot, points[face.C] - pivot) { }
+
+        public Sheet At(Sheet end, double t) =>
+            new(Lerp(A, end.A, t), Lerp(B, end.B, t), Lerp(C, end.C, t));
+
+        public double Gap(Segment spine, Point3 axis) =>
+            Math.Min(A.Dot(axis), Math.Min(B.Dot(axis), C.Dot(axis))) -
+            Math.Max(spine.Start.Dot(axis), spine.End.Dot(axis));
+
+        public bool Valid => (B - A).Cross(C - A).Z > ProjectedContacts.MinArea;
+    }
+
+    private readonly record struct Approach(Point3 Delta, Point3 Weights)
+    {
+        public double Distance => Delta.Length();
+    }
+
+    // The minimum is either a projection into the face (including a piercing
+    // spine), or on one of the three closed edges. Keep cloth barycentrics.
+    private static Approach Closest(Segment spine, Sheet sheet)
+    {
+        var (a, b, c) = sheet;
+        var d = spine.End - spine.Start;
+        double length2 = d.Dot(d);
+        var normal = (b - a).Cross(c - a);
+        double area2 = normal.Dot(normal);
+        Approach best = default;
+        double min = double.PositiveInfinity;
+        void Consider(Point3 delta, Point3 weights)
+        {
+            double square = delta.Dot(delta);
+            if (square >= min) return;
+            min = square;
+            best = new(delta, weights);
+        }
+
+        double height = normal.Dot(spine.Start - a), slope = normal.Dot(d);
+        if (area2 > 0)
+        {
+            var p = spine.Start + (slope == 0 ? 0 : Math.Clamp(-height / slope, 0, 1)) * d;
+            double v = normal.Dot((p - a).Cross(c - a)) / area2;
+            double w = normal.Dot((b - a).Cross(p - a)) / area2;
+            if (v >= 0 && w >= 0 && v + w <= 1)
+                Consider(a + v * (b - a) + w * (c - a) - p, new(1 - v - w, v, w));
+        }
+
+        void Edge(Point3 start, Point3 end, Point3 u, Point3 v)
+        {
+            var e = end - start;
+            var r = start - spine.Start;
+            double edge2 = e.Dot(e);
+            if (edge2 == 0) return;
+            void At(double t)
+            {
+                var offset = r + t * e;
+                double s = length2 == 0 ? 0 : Math.Clamp(offset.Dot(d) / length2, 0, 1);
+                Consider(offset - s * d, Lerp(u, v, t));
+            }
+
+            At(0);
+            At(1);
+            At(Math.Clamp(-r.Dot(e) / edge2, 0, 1));
+            At(Math.Clamp((d - r).Dot(e) / edge2, 0, 1));
+            var cross = e.Cross(d);
+            double determinant = cross.Dot(cross);
+            if (determinant > 0)
+                At(Math.Clamp(-r.Cross(d).Dot(cross) / determinant, 0, 1));
+        }
+
+        Point3 x = new(1, 0, 0), y = new(0, 1, 0), z = new(0, 0, 1);
+        Edge(a, b, x, y);
+        Edge(b, c, y, z);
+        Edge(c, a, z, x);
+        return best;
+    }
+
+    private sealed record Motion(Segment Start, Segment End, Turn Swing, double Radius)
+    {
+        private Segment At(double t) => new(Swing.Rotate(Lerp(Start.Start, End.Start, t), t),
+            Swing.Rotate(Lerp(Start.End, End.End, t), t));
+
+        // For a rotated linear vector R(t)v(t), |p''| <= angle² |v| + 2 angle |v'|.
+        // On any interval of width h the chord error is at most max|p''| h²/8.
+        private double Error(Point3 a, Point3 b) =>
+            Swing.Angle * (Swing.Angle * Math.Max(a.Length(), b.Length()) + 2 * (b - a).Length()) / 8;
+
+        public bool TryHit(Sheet from, Sheet to, out Approach hit)
+        {
+            hit = default;
+            if (!from.Valid || !to.Valid || Radius <= Tolerance) return false;
+            var end = At(1);
+            // Leave sustained/initial overlap to the skinned support pass.
+            if (Closest(Start, from).Distance <= Radius || Closest(end, to).Distance <= Radius) return false;
+            double error = Math.Max(Error(Start.Start, End.Start), Error(Start.End, End.End));
+            // Stop once the entire remaining relative travel is below the
+            // same geometric tolerance. No fixed number of time samples.
+            double travel = Math.Max((Start.Start - End.Start).Length(), (Start.End - End.End).Length())
+                + Swing.Angle * Math.Max(Math.Max(Start.Start.Length(), End.Start.Length()),
+                    Math.Max(End.End.Length(), Start.End.Length()))
+                + Math.Max((to.A - from.A).Length(), Math.Max((to.B - from.B).Length(), (to.C - from.C).Length()));
+            return Search(0, 1, Start, end, out hit);
+
+            bool Search(double lo, double hi, Segment left, Segment right, out Approach contact)
+            {
+                double mid = (lo + hi) / 2;
+                var sheet = from.At(to, mid);
+                var spine = At(mid);
+                contact = Closest(spine, sheet);
+                double distance = contact.Distance;
+                if (sheet.Valid && distance < Radius - Tolerance) return true;
+                if ((hi - lo) * travel <= Tolerance || mid == lo || mid == hi) return false;
+
+                var first = from.At(to, lo);
+                var last = from.At(to, hi);
+                // Signed projected area is quadratic in time. With both original
+                // ends positive, any invalid portion is one connected interval.
+                // Only discard subintervals entirely inside it.
+                if (!first.Valid && !last.Valid) return false;
+                if (distance > 0)
+                {
+                    // A single separating direction over both ends, expanded by
+                    // the curvature bound, excludes the entire time interval.
+                    var axis = (1 / distance) * contact.Delta;
+                    double gap = Math.Min(first.Gap(left, axis), last.Gap(right, axis));
+                    if (gap - error * (hi - lo) * (hi - lo) >= Radius - 2 * Tolerance) return false;
+                }
+                return Search(lo, mid, left, spine, out contact) || Search(mid, hi, spine, right, out contact);
+            }
+        }
+    }
+
+    internal static void Collect(Panel mesh, LocalSurface source, int id, Point3[] before, Point3[] now,
+        Segment oldAxis, Segment axis, List<Hit> hits)
+    {
+        var binding = source.Sweep!;
+        var rest = (binding.Rest.End - binding.Rest.Start).Unit();
+        var start = (oldAxis.End - oldAxis.Start).Unit();
+        var end = (axis.End - axis.Start).Unit();
+        if (Turn.Between(start, end) is not { } swing) return;
+
+        // Preserve the selected capsule offsets. A coaxial shape needs no
+        // roll convention even when the pose is opposite to the rest axis.
+        var initial = Turn.Between(rest, start);
+        var final = Turn.Between(rest, end);
+        Point3? Place(Point3 point, Point3 direction, Turn? rotation)
+        {
+            var offset = point - binding.Rest.Start;
+            if (rotation is { } turn) return turn.Rotate(offset, 1);
+            return offset.Cross(rest).Length() <= Tolerance ? rest.Dot(offset) * direction : null;
+        }
+
+        foreach (var capsule in binding.Capsules)
+        {
+            var (a, b) = capsule.Spine;
+            if (Place(a, start, initial) is not { } a0 || Place(b, start, initial) is not { } b0 ||
+                Place(a, end, final) is not { } a1 || Place(b, end, final) is not { } b1) continue;
+            var path = new Motion(new(a0, b0),
+                new(swing.Rotate(a1, -1), swing.Rotate(b1, -1)), swing, capsule.Radius);
+            foreach (int index in source.AllowedFaces)
+            {
+                var face = mesh.Faces[index];
+                if (!ProjectedContacts.OnSide(face, before) || !ProjectedContacts.OnSide(face, now)) continue;
+                if (path.TryHit(new(before, face, oldAxis.Start), new(now, face, axis.Start), out var contact))
+                    hits.Add(ProjectedContacts.PointHit(index, id, contact.Weights, source.Side,
+                        capsule.Radius - contact.Distance));
+            }
+        }
+    }
+}

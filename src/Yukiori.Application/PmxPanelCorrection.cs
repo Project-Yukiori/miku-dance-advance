@@ -21,7 +21,11 @@ public sealed record PanelCorrectionStep(IReadOnlyDictionary<int, Vector3> Posit
 
 /// <summary>Automatic local post-skin correction on the selected hip side. Uses the forearm,
 /// palm and thigh support meshes. One instance per character and continuous fixed-step stream.
-/// Reference shapes gate eligibility only. No body, joint or animation data is written.</summary>
+/// Selected capsules also test between-step contact against moving triangles.
+/// Assumes a short swing about the proximal joint, no twist, and linear
+/// cloth motion in the hip frame. Only tests outward triangles on this side
+/// clear of the capsule at both ends. Boxes use only skinned support.
+/// No body, joint or animation data is written.</summary>
 public sealed class PmxPanelCorrection
 {
     private static readonly PanelCorrectionStep Empty = new(
@@ -45,6 +49,8 @@ public sealed class PmxPanelCorrection
         if (thigh.Confidence != LimbConfidence.High || thigh.Evidence is not { } evidence) return;
         start = evidence.Chain[0];
         end = evidence.Chain[^1];
+        var across = Point(model.Bones[hip].Position) - Point(model.Bones[otherHip].Position);
+        var normal = new Point3(across.X, 0, across.Z).Unit();
         Face Triangle(int i)
         {
             var f = model.Faces[i];
@@ -65,7 +71,8 @@ public sealed class PmxPanelCorrection
                 var part = limb.Shape.Key.Part;
                 surfaces.Add(new(part == LimbPart.Thigh ? Side.Inside : Side.Outside,
                     support.SupportFaces.Select(Triangle).ToArray(), allowed,
-                    rows.SelectMany(row => row.Targets).Distinct().ToArray()));
+                    rows.SelectMany(row => row.Targets).Distinct().ToArray(),
+                    BindSweep(model, limb.Shape.Reference, support, normal)));
                 parts.Add(part);
             }
             if (surfaces.Count == 0) continue;
@@ -73,6 +80,26 @@ public sealed class PmxPanelCorrection
                 LimitOverThigh * evidence.Length, surfaces.ToArray());
             panels.Add((first, panel, parts.ToArray()));
         }
+    }
+
+    private static SweepBinding? BindSweep(PmxModel model, ShapeReference reference, LimbEvidence evidence,
+        Point3 normal)
+    {
+        var frame = new HipFrame(default, normal);
+        Segment Spine(Point3 a, Point3 b) => new(frame.Project(a), frame.Project(b));
+        List<Capsule> capsules = [];
+        if (reference.Capsule is { } c)
+            capsules.Add(new(Spine(Point(c.Start), Point(c.End)), c.Radius));
+        foreach (int i in reference.BodyIndices)
+        {
+            var body = PmxLimbShapes.Body(i, model.RigidBodies[i]);
+            if (body.Kind == Physics.PhysicsShapeKind.Box) continue;
+            var half = body.Kind == Physics.PhysicsShapeKind.Capsule ? (.5 * body.Size.Y) * body.Y : default;
+            capsules.Add(new(Spine(body.Center - half, body.Center + half), body.Size.X));
+        }
+
+        return capsules.Count == 0 ? null : new(evidence.Chain[0], evidence.Chain[^1],
+            Spine(Point(evidence.Bind.Start), Point(evidence.Bind.End)), capsules.ToArray());
     }
 
     public void Reset()
@@ -101,7 +128,7 @@ public sealed class PmxPanelCorrection
         var normal = outward.Unit();
         foreach (var (first, panel, parts) in panels)
         {
-            var step = panel.Step(positions, .5 * (a + b), normal, axis, updates);
+            var step = panel.Step(positions, .5 * (a + b), normal, axis, updates, bones);
             diagnostics.Add(new(first, parts.Zip(step.Witnesses).ToDictionary(), step.Scale, step.Releasing, step.Skipped));
         }
         return new(updates, diagnostics);

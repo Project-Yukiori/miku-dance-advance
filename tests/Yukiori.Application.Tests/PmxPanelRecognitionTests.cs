@@ -139,7 +139,7 @@ public sealed class PmxPanelRecognitionTests
 
     // Five rows, four joints per column and an independent thigh triangle.
     internal static PmxModel Grid(string anchors = Full, string kind = "still", float scale = 1,
-        bool anonymous = false, string? seam = null, bool allow = true, bool soft = false)
+        bool anonymous = false, string? seam = null, bool allow = true, bool soft = false, bool arm = false)
     {
         var bones = new List<PmxBone>();
         int Joint(string name, Vector3 p, int parent = -1, int source = -1)
@@ -222,7 +222,22 @@ public sealed class PmxPanelRecognitionTests
         Vertex(new(-.25f, y, 0), 4);
         Vertex(new(-.5f, y, .25f), 4);
         faces.Add(new(last, last + 1, last + 2));
-        return Assemble(bones, vertices, faces, bodies, soft);
+        if (arm)
+        {
+            int elbow = Joint("右ひじ", new(2, 8, 0), torso);
+            int wrist = Joint("右手首", new(4, 8, 0), elbow);
+            Joint("右中指1", new(5, 8, 0), wrist);
+            foreach (int bone in new[] { elbow, wrist })
+            {
+                int first = vertices.Count;
+                var p = bones[bone].Position / scale;
+                Vertex(p, bone);
+                Vertex(p + (bone == elbow ? 2 : 1) * Vector3.UnitX, bone);
+                Vertex(p + .1f * Vector3.UnitZ, bone);
+                faces.Add(new(first, first + 1, first + 2));
+            }
+        }
+        return Assemble(bones, vertices, faces, bodies, soft, arm ? 3 : 1);
 
         void AddYoke(string variant)
         {
@@ -245,7 +260,7 @@ public sealed class PmxPanelRecognitionTests
     }
 
     private static PmxModel Assemble(List<PmxBone> bones, List<PmxVertex> vertices, List<PmxTriangle> faces,
-        List<PmxRigidBody> bodies, bool soft)
+        List<PmxRigidBody> bodies, bool soft, int skin)
     {
         var fixture = new Fixture();
         PmxMaterial Material(int n, string name = "") => fixture.Model(name, indexCount: n * 3).Materials[0];
@@ -253,8 +268,8 @@ public sealed class PmxPanelRecognitionTests
         {
             Header = fixture.Model().Header, Name = "", EnglishName = "", Comment = "", EnglishComment = "",
             Bones = bones, Vertices = vertices, Faces = faces, RigidBodies = bodies, Textures = [],
-            Materials = soft ? [Material(faces.Count - 1), Material(1, "Skin")] :
-                [Material(12), Material(faces.Count - 13), Material(1, "Skin")],
+            Materials = soft ? [Material(faces.Count - skin), Material(skin, "Skin")] :
+                [Material(12), Material(faces.Count - 12 - skin), Material(skin, "Skin")],
             SoftBodies = soft ? [new()
             {
                 Name = "", EnglishName = "", Type = PmxSoftBodyType.TriMesh, MaterialIndex = 0,

@@ -477,6 +477,42 @@ public sealed class SurfaceContactTests
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void AdjacentCompressionLimitsDoNotPulseTheFreeEnd(int sign)
+    {
+        // Two short sloping cells meet a long flat one at the fixed column.
+        // Perturb the shared load across the tie between the two short edges.
+        Face[] sheet = [new(0, 2, 1), new(1, 2, 3), new(2, 4, 3), new(3, 4, 5), new(4, 6, 5), new(5, 6, 7)];
+        var support = sheet.Select(f => sign > 0 ? new Face(f.A + 8, f.B + 8, f.C + 8) :
+            new Face(f.A + 8, f.C + 8, f.B + 8)).ToArray();
+        var surface = new LocalSurface(sign > 0 ? Side.Inside : Side.Outside, support,
+            [0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 6, 7]);
+        var panel = new LocalPanel(sheet, [], .125, [surface]);
+        var pose = new System.Numerics.Vector3[16];
+        const float far = .09375f, epsilon = 1f / 1048576;
+        for (int step = 0; step < 8; step++)
+        {
+            float middle = .0625f + (step % 2 == 0 ? -epsilon : epsilon);
+            for (int i = 0; i < 8; i++)
+            {
+                int col = i / 2;
+                float load = col switch { 0 => .125f, 1 => middle, 2 => -.0625f, _ => far };
+                pose[i] = new(col == 3 ? 3 : col * .125f, i % 2, 2 + sign * .25f * Math.Min(col, 2));
+                pose[i + 8] = pose[i] with { Z = pose[i].Z + sign * load };
+            }
+            Dictionary<int, System.Numerics.Vector3> changes = [];
+            var result = panel.Step(pose, default, new(0, 0, 1), new(new(0, -1, 0), new(0, 2, 0)), changes);
+            Assert.False(result.Skipped);
+            Assert.Equal(6, changes.Count);
+            Assert.DoesNotContain(4, changes.Keys);
+            Assert.DoesNotContain(5, changes.Keys);
+            foreach (int i in new[] { 6, 7 })
+                Assert.InRange(sign * (changes[i].Z - pose[i].Z), far - epsilon, far);
+        }
+    }
+
     [Fact]
     public void WaistAndTransitionFollowCurrentPoseAndExcessStretchScalesBack()
     {

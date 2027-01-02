@@ -83,20 +83,26 @@ public partial class EditorWindow : Window
         KeyDown += OnEditorKeyDown;
         AddHandler(EditorNumericUpDown.InputValidityChangedEvent, (_, _) =>
         { _shell?.Animation.RefreshInputValidation(); _shell?.SceneInspector.RefreshInputValidation(); });
-        this.FindControl<EditorViewportHost>("SceneViewport")!.Error += error =>
+        var viewport = this.FindControl<EditorViewportHost>("SceneViewport")!;
+        viewport.Error += error =>
         {
             if (_shell?.Workspace.RenderEngine is EditorClassicRenderEngine) LogClassicEffect(error.ToString());
             _shell?.ReportActivityFailure(error, previewUnavailable: true);
         };
-        this.FindControl<EditorViewportHost>("SceneViewport")!.CameraPoseChanged += pose => _shell?.SceneInspector.SetCameraDraft(pose);
-        this.FindControl<EditorViewportHost>("SceneViewport")!.CameraPilotModeChanged += OnViewportCameraPilotModeChanged;
-        this.FindControl<EditorViewportHost>("SceneViewport")!.EditorKeyPressed += OnViewportKeyPressed;
+        viewport.CameraPoseChanged += pose =>
+        {
+            // Cancelling a drag started on the sampled camera restores a view without a draft.
+            if (viewport.ManualCameraPose.HasValue) _shell?.SceneInspector.SetCameraDraft(pose);
+            else _shell?.SceneInspector.RestoreCameraPoseWithoutDraft(pose);
+        };
+        viewport.CameraPilotModeChanged += OnViewportCameraPilotModeChanged;
+        viewport.EditorKeyPressed += OnViewportKeyPressed;
         if (this.FindControl<EditorSceneInspector>("SceneInspectorView") is { } sceneInspectorView)
         {
             sceneInspectorView.PilotCameraToggled += OnSceneInspectorPilotToggled;
             sceneInspectorView.CameraHelpersToggled += OnSceneInspectorHelpersToggled;
         }
-        this.FindControl<EditorViewportHost>("SceneViewport")!.ContextClick += OpenViewportContextMenu;
+        viewport.ContextClick += OpenViewportContextMenu;
     }
 
     private async void OnEditorClosed(object? sender, EventArgs args)

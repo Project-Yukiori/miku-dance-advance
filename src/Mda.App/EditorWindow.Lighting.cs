@@ -51,7 +51,8 @@ public partial class EditorWindow
         };
         inspector.PreviewRequested = draft => lightController?.SetParameterPreview(draft) == true;
         inspector.PreviewQualityRequested = () => OpenPreviewSettings(this, new RoutedEventArgs());
-        inspector.RegeneratePhysicalStageLightsRequested = RegeneratePhysicalStageLightsFromInspector;
+        inspector.RegenerateAngledLightsRequested = () => RegeneratePhysicalStageLightsFromInspector(useAngledKey: true);
+        inspector.RegeneratePhysicalStageLightsRequested = () => RegeneratePhysicalStageLightsFromInspector(useAngledKey: false);
         inspector.CreationCameraProvider = () => this.FindControl<EditorViewportHost>("SceneViewport")!.LightCreationCamera;
         if (lightController is not null)
         {
@@ -332,7 +333,7 @@ public partial class EditorWindow
         if (CommitInlineLighting(draft)) RefreshLightingInspector();
     }
 
-    private void RegeneratePhysicalStageLightsFromInspector()
+    private void RegeneratePhysicalStageLightsFromInspector(bool useAngledKey)
     {
         if (_shell is not { IsBusy: false, HasProject: true, SupportsModernLightingWorkspace: true } shell
             || !CommitPendingInlineLighting()) return;
@@ -340,7 +341,7 @@ public partial class EditorWindow
         {
             shell.StopPlayback();
             shell.SynchronizePendingScrub();
-            int count = shell.Workspace.RegeneratePhysicalStageLights(shell.SceneInspector.CameraPose.LookAt);
+            int count = shell.Workspace.RegeneratePhysicalStageLights(shell.SceneInspector.CameraPose.LookAt, useAngledKey);
             shell.OperationStatus = count > 0
                 ? Format("Mda.Text.Context.Lighting.Global.RegeneratedPhysicalStageLightsStatus", count)
                 : Text("Mda.Text.Context.Lighting.Global.RegeneratedPhysicalStageLightsNone");

@@ -365,12 +365,13 @@ public sealed partial class EditorProjectWorkspace : IDisposable
                 && RenderEngine is EditorModernRenderEngine)
             {
                 var lights = EditorIndoorImportLighting.CreatePhysicalStageLights(asset.Source, id, workingFocus,
-                    lighting.Snapshot, options.PhysicalStageLightCount, options.PhysicalStageLightIntensity);
+                    lighting.Snapshot, options.PhysicalStageLightCount, options.PhysicalStageLightIntensity,
+                    useAngledKey: options.UseAngledStageKey);
                 Guid? groupId = null;
                 if (lights.Count > 1)
                 {
                     groupId = Guid.NewGuid();
-                    string label = EditorLocalization.Text("Mda.Text.Context.Room.PhysicalStageLightName");
+                    string label = EditorLocalization.Text("Mda.Text.Context.Room.StageLightingGroup");
                     lighting.AddGroup(new SceneLightGroup(groupId.Value, $"{item.Name} · {label}"));
                 }
                 foreach (var light in lights) lighting.Add(light with { GroupId = groupId });
@@ -453,6 +454,9 @@ public sealed partial class EditorProjectWorkspace : IDisposable
     }
 
     public int RegeneratePhysicalStageLights(Vector3? workingFocus = null)
+        => RegeneratePhysicalStageLights(workingFocus, useAngledKey: false);
+
+    internal int RegeneratePhysicalStageLights(Vector3? workingFocus, bool useAngledKey)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         RequireNoActivePluginTransaction();
@@ -484,15 +488,20 @@ public sealed partial class EditorProjectWorkspace : IDisposable
         var additions = new List<(SceneLightGroup? Group, IReadOnlyList<NativeSceneLight> Lights)>(stageObjects.Length);
         foreach (var obj in stageObjects)
         {
+            var localFocus = workingFocus;
+            if (useAngledKey && workingFocus is { } worldFocus
+                && Matrix4x4.Invert(session.ResolveLightParentTransform(new(obj.Id)), out var inverse))
+                localFocus = Vector3.Transform(worldFocus, inverse);
             var lights = EditorIndoorImportLighting.CreatePhysicalStageLights(
-                obj.Source, obj.Id, workingFocus, working,
-                requestedCount: null, EditorIndoorImportLighting.DefaultPhysicalStageIntensity, forceRegenerate: true);
+                obj.Source, obj.Id, localFocus, working,
+                requestedCount: null, EditorIndoorImportLighting.DefaultPhysicalStageIntensity, forceRegenerate: true,
+                useAngledKey: useAngledKey);
             if (lights.Count == 0) continue;
             SceneLightGroup? group = null;
             if (lights.Count > 1)
             {
                 var groupId = Guid.NewGuid();
-                string label = EditorLocalization.Text("Mda.Text.Context.Room.PhysicalStageLightName");
+                string label = EditorLocalization.Text("Mda.Text.Context.Room.StageLightingGroup");
                 group = new SceneLightGroup(groupId, $"{obj.Name} · {label}");
                 working = working.WithGroups(working.Groups.Append(group));
             }

@@ -40,6 +40,32 @@ public sealed class NativeLightCapacityTests
     }
 
     [Fact]
+    public void OnlyFirstShadowedSpotGetsFourCellsWithoutAliasingAnyOtherProjection()
+    {
+        for (int count = 1; count <= SceneLightingSnapshot.MaxActiveLights; count++)
+        for (int key = 0; key < count; key++)
+        {
+            var lights = Enumerable.Range(0, count)
+                .Select(i => Light(i < key ? SceneLightKind.Directional : SceneLightKind.Spot)).ToArray();
+            var layout = NativeLightShadowAtlasLayout.Create(new(lights));
+            Assert.Equal(count, layout.FaceCount);
+            var occupied = new HashSet<(int, int)>();
+            for (int face = 0; face < count; face++)
+            {
+                var (x, y) = layout.TileOrigin(face);
+                int size = layout.FaceSize(face);
+                Assert.Equal(face == key ? 1024 : 512, size);
+                Assert.InRange(x, 0, layout.Width - size);
+                Assert.InRange(y, 0, layout.Height - size);
+                for (int dx = 0; dx < size; dx += 512)
+                for (int dy = 0; dy < size; dy += 512)
+                    Assert.True(occupied.Add((x + dx, y + dy)));
+            }
+            Assert.Equal(count + 3, occupied.Count);
+        }
+    }
+
+    [Fact]
     public void OnlyContributingShadowFacesAllocateTilesAndGroupMaskIsApplied()
     {
         var group = new SceneLightGroup(Guid.NewGuid(), "off", Enabled: false);

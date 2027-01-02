@@ -39,6 +39,10 @@
 
 [最小调用](scripts/sdk/sample/Quickstart.cs) 用 PmxCharacterLoader.Load 借入 PMX、VMD 流。用 SampleAt 按绝对帧定位，用 Advance 同时传目标帧和经过的秒数。VMD 每秒 30 帧，从第 1 帧起推进 1/60 秒到 1.5 帧。[自制输入](scripts/sdk/sample/Fixtures.cs) 对应的根平移为 (3,0,0)，显隐为 false，纹理通道加量 X 为 0.625。完整检查见 [Cpu.cs](scripts/sdk/sample/Cpu.cs)。各实例串行驱动，先释放角色，再由调用方释放流。暂停、换片、失败和释放后的状态见 [CharacterHost.cs](scripts/sdk/sample/CharacterHost.cs)。后者是宿主示例。自己的工程参考 [包引用](sample.csproj)，只使用 feed 还原，避免引用生产者输出。
 
+### 自动布置室内灯光
+
+用仅含舞台的 `OriginalFrameScene` 和同一世界坐标系中的固定焦点调用 `Yukiori.Core.StageLightLayout.Create(stage, focus)`。返回的灯可直接传给 `SceneLightingSnapshot`。已有灯时用 `count` 限制可用名额。默认优先布置斜向投影主光和柔和补光，露天或无法安全放置时回退为顶灯。指定 `mode: StageLightLayoutMode.Uniform` 可选均匀顶灯。只在导入或主动重新布光时调用，保留生成的灯供后续帧使用。
+
 ## 自愿致谢
 
 可直接下载启动页同款透明标识，按背景选用[深色背景版](scripts/yukiori/engine/branding/powered-by-yukiori-dark.png)或[浅色背景版](scripts/yukiori/engine/branding/powered-by-yukiori-light.png)。[使用说明](scripts/yukiori/engine/branding/README.md)包含显示尺寸和跟随网页主题的示例。

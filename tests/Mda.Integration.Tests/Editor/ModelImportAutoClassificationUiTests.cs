@@ -218,7 +218,7 @@ public sealed class ModelImportAutoClassificationUiTests : IAsyncDisposable
                 if (expectOverheadLights)
                 {
                     var autoLighting = Assert.Single(controls.OfType<RadioButton>(),
-                        b => Equals(b.Content, EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLights")));
+                        b => Equals(b.Content, EditorLocalization.Text("Mda.Text.Context.Room.AngledLighting")));
                     var noOverhead = Assert.Single(controls.OfType<RadioButton>(),
                         b => b.Name == "NoOverheadLightsOption");
                     Assert.True(autoLighting.IsChecked);
@@ -234,6 +234,7 @@ public sealed class ModelImportAutoClassificationUiTests : IAsyncDisposable
                 Assert.NotNull(chosen);
                 Assert.Equal(new ModelPurpose(expectedRole, expectedIndoor, expectedPhysicalStage), chosen!.Purpose);
                 Assert.Equal(expectOverheadLights, chosen.AddStageOverheadLights);
+                Assert.Equal(expectOverheadLights, chosen.UseAngledStageKey);
                 Assert.False(chosen.AddIndoorBasicLight);
                 Assert.Null(chosen.PhysicalStageLightCount);
             }
@@ -489,6 +490,26 @@ public sealed class ModelImportAutoClassificationUiTests : IAsyncDisposable
             {
                 var indoorClassification = SampleClassification(PmxModelKind.IndoorEnvironment);
 
+                var uniformTask = EditorDialogs.ChooseModelImportAsync(
+                    owner, "indoor-uniform.pmx", SceneLightingSnapshot.Empty, supportsPhysicalStage: true, indoorClassification);
+                var uniformDialog = await WaitForDialogAsync(owner);
+                var uniform = Assert.Single(uniformDialog.GetVisualDescendants().OfType<RadioButton>(),
+                    b => Equals(b.Content, EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLights")));
+                Assert.NotEqual(true, uniform.IsChecked);
+                uniform.IsChecked = true;
+                Assert.Equal(EditorLocalization.Text("Mda.Text.Context.Room.AutomaticOverheadLightsHelp"),
+                    AutomationProperties.GetHelpText(uniform));
+                var uniformConfirm = Assert.Single(uniformDialog.GetVisualDescendants().OfType<Button>(),
+                    b => b.Name == "ImportModelPurposeButton");
+                Assert.True(uniformConfirm.IsEnabled);
+                uniformConfirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                var uniformResult = await uniformTask.WaitAsync(Timeout, Token);
+                Assert.NotNull(uniformResult);
+                Assert.True(uniformResult.AddStageOverheadLights);
+                Assert.False(uniformResult.UseAngledStageKey);
+                Assert.Null(uniformResult.PhysicalStageLightCount);
+
                 // Modern Indoor + ManualOverheadLights (count = 2, intensity = 4.5).
                 Task<EditorModelImportOptions?> manualTask = EditorDialogs.ChooseModelImportAsync(
                     owner, "indoor-manual.pmx", SceneLightingSnapshot.Empty, supportsPhysicalStage: true, indoorClassification);
@@ -510,6 +531,7 @@ public sealed class ModelImportAutoClassificationUiTests : IAsyncDisposable
                 Assert.NotNull(manualResult);
                 Assert.Equal(new ModelPurpose(ModelRole.Environment, EnvironmentIndoor: true), manualResult!.Purpose);
                 Assert.True(manualResult.AddStageOverheadLights);
+                Assert.False(manualResult.UseAngledStageKey);
                 Assert.False(manualResult.AddIndoorBasicLight);
                 Assert.Equal(2, manualResult.PhysicalStageLightCount);
                 Assert.Equal(4.5f, manualResult.PhysicalStageLightIntensity);
@@ -742,24 +764,29 @@ public sealed class ModelImportAutoClassificationUiTests : IAsyncDisposable
                 try
                 {
                     var regenButton = inspector.FindControl<Button>("RegeneratePhysicalStageLightsButton")!;
+                    var angledButton = inspector.FindControl<Button>("RegenerateAngledLightsButton")!;
 
                     inspector.UseWorkspaceBrowser(true);
                     inspector.SetHasPhysicalStageModels(EditorWindow.HasAutoStageLightingModels(workspace.Session));
                     Pump(host);
                     Assert.True(regenButton.IsEffectivelyVisible);
+                    Assert.True(angledButton.IsEffectivelyVisible);
 
                     inspector.SetHasPhysicalStageModels(false);
                     Pump(host);
                     Assert.False(regenButton.IsEffectivelyVisible);
+                    Assert.False(angledButton.IsEffectivelyVisible);
 
                     inspector.SetHasPhysicalStageModels(true);
                     inspector.UseWorkspaceBrowser(false);
                     Pump(host);
                     Assert.False(regenButton.IsEffectivelyVisible);
+                    Assert.False(angledButton.IsEffectivelyVisible);
 
                     inspector.UseWorkspaceBrowser(true);
                     Pump(host);
                     Assert.True(regenButton.IsEffectivelyVisible);
+                    Assert.True(angledButton.IsEffectivelyVisible);
                 }
                 finally
                 {
@@ -808,6 +835,11 @@ public sealed class ModelImportAutoClassificationUiTests : IAsyncDisposable
                 Assert.Equal(beforeRegenSnapshot.Lights, workspace.Session.Lighting.Lights);
                 Assert.True(workspace.Redo());
                 Assert.Equal(afterLights, workspace.Session.Lighting.Lights);
+                Assert.True(workspace.RegeneratePhysicalStageLights(new(0, 4, 0), useAngledKey: true) >= 2);
+                var angled = workspace.Session.Lighting.Lights;
+                Assert.Contains(angled, l => l.Kind == SceneLightKind.Spot && l.IsAutoGeneratedPhysicalStage && l.CastShadows);
+                Assert.Contains(manualPoint, angled);
+                Assert.Contains(duplicatedStageLight, angled);
             }
 
             // 2. Mixed project (ordinary IndoorEnvironment + PhysicalStage): Regenerate updates BOTH stages and preserves manual light.
@@ -871,7 +903,7 @@ public sealed class ModelImportAutoClassificationUiTests : IAsyncDisposable
         }, Token).WaitAsync(TimeSpan.FromSeconds(25), Token);
 
     [Fact]
-    public async Task EndToEndDroppedIndoorRoomAutoClassifiesPreFillsAndGeneratesOverheadLights()
+    public async Task EndToEndDroppedIndoorRoomDefaultsToAngledKeyAndCanReturnToUniformPanels()
         => await _session.Dispatch(async () =>
         {
             Directory.CreateDirectory(_directory);
@@ -913,14 +945,24 @@ public sealed class ModelImportAutoClassificationUiTests : IAsyncDisposable
                     session.GetModelPurpose(imported.Id));
                 Assert.True(EditorWindow.HasAutoStageLightingModels(session));
                 Assert.False(EditorWindow.HasPhysicalStageMaterial(session));
-                Assert.NotEmpty(session.Lighting.Lights);
+                var key = session.Lighting.Lights[0];
+                Assert.Equal(SceneLightKind.Spot, key.Kind);
+                Assert.True(key.CastShadows);
+                Assert.True(key.Direction.X > 0 && key.Direction.Z > 0 && key.Direction.Y < 0);
+                Assert.InRange(key.Position.Y, 0.01f, 23.99f);
+                var fill = Assert.Single(session.Lighting.Lights, l => l.Kind == SceneLightKind.Area);
+                Assert.False(fill.CastShadows);
+                Assert.InRange(fill.Intensity, .01f, key.Intensity * .5f);
                 Assert.All(session.Lighting.Lights, light =>
                 {
-                    Assert.Equal(SceneLightKind.Area, light.Kind);
                     Assert.True(light.IsAutoGeneratedPhysicalStage);
                     Assert.Equal(imported.Id, light.Parent!.ObjectId);
                     Assert.Equal(SceneLightReceiverMode.StageAndCharacters, light.Receivers!.Mode);
                 });
+                Assert.True(shell.Workspace.RegeneratePhysicalStageLights() > 0);
+                Assert.All(session.Lighting.Lights, l => Assert.Equal(SceneLightKind.Area, l.Kind));
+                Assert.True(shell.Workspace.Undo());
+                Assert.Equal(key, session.Lighting.Lights[0]);
             }
             finally
             {

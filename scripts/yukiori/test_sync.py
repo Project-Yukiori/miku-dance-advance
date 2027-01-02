@@ -127,6 +127,14 @@ class Projection(unittest.TestCase):
             self.assertNotIn(name, files)
             self.assertFalse(sync.selected(name))
 
+    def test_stage_lighting(self):
+        for name in ("src/Yukiori.Core/StageLightLayout.cs",
+                     "tests/Yukiori.Application.Tests/StageLightLayoutTests.cs",
+                     "src/Yukiori.Rendering.D3D12/NativeLightShadowAtlasLayout.cs",
+                     "src/Yukiori.Rendering.D3D12/Shaders/ModernV2/LightingFeedback.hlsli"):
+            self.assertEqual(self.original[name], sync.git(self.repo, "show", f"{self.head}:{name}"))
+        self.assertNotIn(b"Mda.App", self.original["src/Yukiori.Core/StageLightLayout.cs"])
+
     def test_soft_input_contract(self):
         pair = ("tests/native/soft_input.cpp", "native/Mmd.Modern.Bullet.SoftBody/mmd_soft_input.h")
         entries = list(sync.objects(self.repo, self.head))

@@ -332,6 +332,31 @@ public sealed class ModernV2NativeLightParityTests
     }
 
     [Fact]
+    public void PackedSpotViewportsMatchShaderAddressesAfterSkippingInactiveAndUnshadowedLights()
+    {
+        var scene = D3D12NativeLightTests.Fixture().Surface.Snapshot;
+        var spot = D3D12NativeLightTests.Light(SceneLightKind.Spot);
+        var lights = new SceneLightingSnapshot([spot with { Id = Guid.NewGuid(), Enabled = false },
+            spot with { Id = Guid.NewGuid(), CastShadows = false }, D3D12NativeLightTests.Light(SceneLightKind.Directional),
+            spot, spot with { Id = Guid.NewGuid() }, spot with { Id = Guid.NewGuid() }]);
+        var gpu = new List<ModernV2NativeLightGpu>();
+        var faces = new List<ModernV2NativeShadowFace>();
+        ModernV2SceneAnalyzer.PackContributingNativeLights(lights, scene, gpu, [], faces);
+        Assert.Equal(4, faces.Count);
+        Assert.Equal(-1, gpu[0].ShadowMeta.X);
+        int[] cells = [2, 0, 5, 6];
+        for (int i = 0; i < faces.Count; i++)
+        {
+            var meta = gpu[i + 1].ShadowMeta;
+            Assert.Equal(i, meta.X);
+            Assert.Equal(cells[i], meta.Y);
+            Assert.Equal(i == 1 ? 1024 : 512, meta.W);
+            Assert.Equal((cells[i] % 3 * 512, cells[i] / 3 * 512, (int)meta.W),
+                (faces[i].X, faces[i].Y, faces[i].Size));
+        }
+    }
+
+    [Fact]
     public void PackContributingNativeLightsBuildsShadowAtlasProjectionsAndTilesWhenCastShadowsEnabled()
     {
         var verts = new SceneVertex[]

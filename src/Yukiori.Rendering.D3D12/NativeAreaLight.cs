@@ -14,6 +14,15 @@ namespace Yukiori.Rendering.D3D12;
 internal static class NativeAreaLight
 {
     internal const int Samples = 4;
+    // The maximum dot product over a cube face (before normalization) is
+    // its signed axial component plus the magnitudes of the other two.
+    // Only skip faces strictly behind the one-sided emitter, including seams.
+    internal static bool OutsideEmitter(Vector3 direction, int face)
+    {
+        float axial = direction[face / 2] * ((face & 1) == 0 ? 1 : -1);
+        return axial + MathF.Abs(direction[(face / 2 + 1) % 3]) + MathF.Abs(direction[(face / 2 + 2) % 3]) < -1e-5f;
+    }
+
     internal static void Validate(NativeSceneLight light)
     {
         if (light.Kind != SceneLightKind.Area) return;

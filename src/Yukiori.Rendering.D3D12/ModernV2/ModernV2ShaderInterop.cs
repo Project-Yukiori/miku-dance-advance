@@ -239,7 +239,7 @@ internal struct ModernV2NativeLightGpu
     public Vector4 DirectionAndRange;  // xyz = dir, w = range
     public Vector4 ColorAndIntensity;  // rgb = linear color, w = intensity
     public Vector4 ConeAndFlags;       // x = innerCos, y = outerCos, z = logicalLightBitIndex, w = isAutoStageAndChar
-    public Vector4 ShadowMeta;         // x = firstMatrixIndex (-1 if unshadowed), y = firstAtlasTile, z = worldBias, w = areaSampleIndex
+    public Vector4 ShadowMeta;         // x = firstMatrixIndex (-1 if unshadowed), y = firstAtlasTile, z = worldBias, w = areaSampleIndex or non-area face size in texels
 }
 
 /// <summary>Post-process pass constant buffer bound to b2, space0 for SSAO/ContactShadow/DepthRim/Bloom/ToneMapping.</summary>

@@ -5,13 +5,134 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System.Numerics;
-using Yukiori.Core;
 
-namespace Mda.App;
+namespace Yukiori.Core;
 
-/// <summary>Distributes a limited set of overhead lights across the connected indoor space around the import focus.</summary>
-internal static class EditorIndoorLightLayout
+public enum StageLightLayoutMode
 {
+    /// <summary>Use a spot key and soft fill in rooms with a clear throw, otherwise use uniform panels.</summary>
+    AngledKey,
+    /// <summary>Distribute overhead panels by surface coverage, up to the supplied count.</summary>
+    Uniform,
+    /// <summary>Request an explicit count of overhead panels at the supplied intensity.</summary>
+    FixedPanels
+}
+
+public sealed record StageLightNames(string Panel, string Key, string Fill);
+
+/// <summary>Places editable lights using the stage geometry alone, independently of the camera.</summary>
+public static class StageLightLayout
+{
+    public const float DefaultIntensity = 3.2f;
+    public static readonly Vector3 DefaultColor = new(1.0f, 0.94f, 0.85f);
+
+    /// <summary>Pass a stage-only frame and focus in world space. Returns unparented lights in
+    /// that space with new IDs. For stage-relative lights pass an identity-world frame and local focus,
+    /// then attach the lights to the stage. Automatic modes balance the supplied intensity by coverage.</summary>
+    public static IReadOnlyList<NativeSceneLight> Create(OriginalFrameScene source, Vector3 focus,
+        int count = SceneLightingSnapshot.MaxActiveLights - 1, StageLightLayoutMode mode = StageLightLayoutMode.AngledKey,
+        float intensity = DefaultIntensity, StageLightNames? names = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!Finite(focus)) throw new ArgumentOutOfRangeException(nameof(focus));
+        if (count is < 0 or > SceneLightingSnapshot.MaxActiveLights) throw new ArgumentOutOfRangeException(nameof(count));
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        if (!float.IsFinite(intensity) || intensity < 0) throw new ArgumentOutOfRangeException(nameof(intensity));
+        var geometry = source.Surface.Snapshot;
+        if (count == 0 || geometry.IsEmpty) return [];
+        var min = new Vector3(float.PositiveInfinity);
+        var max = new Vector3(float.NegativeInfinity);
+        var world = geometry.World;
+        bool transform = !world.IsIdentity;
+        foreach (var vertex in geometry.Vertices)
+        {
+            var point = transform ? Vector3.Transform(vertex.Position, world) : vertex.Position;
+            min = Vector3.Min(min, point);
+            max = Vector3.Max(max, point);
+        }
+        var span = max - min;
+        if (!Finite(span)) return [];
+        focus = Vector3.Clamp(focus, min, max);
+        // Keep both vertical surfaces visible to the probe when the working focus lands on a boundary.
+        float lowestProbe = MathF.BitIncrement(min.Y + Near);
+        float highestProbe = MathF.BitDecrement(max.Y - Near);
+        if (lowestProbe <= highestProbe) focus.Y = Math.Clamp(focus.Y, lowestProbe, highestProbe);
+        float outdoorRise = MathF.Max(1, MathF.Max(span.X, span.Z) * .12f);
+        float far = MathF.Max(1, span.Y * 1.01f);
+        if (!float.IsFinite(far) || focus.Y + 1 == focus.Y || focus.Y - 1 == focus.Y) return [];
+        names ??= new("Stage panel", "Angled key", "Soft fill");
+        ArgumentException.ThrowIfNullOrWhiteSpace(names.Panel);
+        ArgumentException.ThrowIfNullOrWhiteSpace(names.Key);
+        ArgumentException.ThrowIfNullOrWhiteSpace(names.Fill);
+        var picker = new SceneSurfacePicker(source);
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2);
+
+        // Probe each cell separately so neighbouring rooms can have different ceiling heights.
+        NativeSceneLight? Place(Vector3 at, Vector2 cellSize, string name)
+        {
+            bool Pick(Vector3 direction, out float distance) => picker.TryPickSurfaceDepth(at, direction, Near, far, out distance);
+            bool hasCeiling = Pick(Vector3.UnitY, out float above);
+            float floor = Pick(-Vector3.UnitY, out float below) ? at.Y - below : min.Y;
+            float top = hasCeiling ? at.Y + above : max.Y + outdoorRise;
+            float height = MathF.Max(.01f, top - floor);
+            float y = hasCeiling ? top - height * .045f : top;
+            float range = MathF.Max(height * 4, MathF.Max(span.X, span.Z));
+            if (!float.IsFinite(y) || !float.IsFinite(range) || !float.IsFinite(height * 3)) return null;
+            var size = Vector2.Clamp(cellSize, new(.01f), new(height * 3));
+            var position = new Vector3(at.X, y, at.Z);
+            if (hasCeiling) size = FitPanel(picker, position, size);
+            return new(Guid.NewGuid(), name, SceneLightKind.Area, position, rotation, DefaultColor,
+                Intensity: intensity, Range: range,
+                AreaSize: size, AimDistance: height);
+        }
+
+        var footprint = new Vector2(span.X, span.Z);
+        var centreLight = Place(focus, footprint, names.Panel);
+        if (centreLight is null) return [];
+        if (mode != StageLightLayoutMode.FixedPanels)
+        {
+            // With no roof to mount panels on, a broad open ground can use wider, higher lights.
+            float clearance = centreLight.Position.Y > max.Y
+                ? MathF.Max(outdoorRise, MathF.Min(span.X, span.Z) * .5f) : outdoorRise;
+            var panels = TryArrange(picker, focus, span, centreLight, count, automatic: true,
+                openGroundClearance: clearance) ?? [centreLight];
+            return mode == StageLightLayoutMode.AngledKey
+                ? WithAngledKey(picker, focus, far, centreLight, panels, count, names)
+                : panels;
+        }
+        if (count == 1) return [centreLight];
+        if (centreLight.Position.Y <= max.Y && TryArrange(picker, focus, span, centreLight, count) is { } indoor) return indoor;
+
+        // Limit coverage around the working focus using the single light's footprint. Splitting
+        // along the long axis also gives narrow corridors a row of lights instead of coincident pairs.
+        var coverage = Vector2.Min(footprint, centreLight.AreaSize!.Value * MathF.Sqrt(count));
+        var lower = new Vector2(min.X, min.Z);
+        var origin = Vector2.Clamp(new Vector2(focus.X, focus.Z) - coverage / 2, lower,
+            Vector2.Max(lower, new Vector2(max.X, max.Z) - coverage));
+        bool alongX = coverage.X >= coverage.Y;
+        float length = alongX ? coverage.X : coverage.Y;
+        float width = alongX ? coverage.Y : coverage.X;
+        int rows = Math.Max(1, (int)Math.Round(Math.Sqrt(count * (double)width / Math.Max(.01, length))));
+        var lights = new List<NativeSceneLight>(count);
+        for (int row = 0; row < rows; row++)
+        {
+            int columns = count / rows + (row < count % rows ? 1 : 0);
+            float across = width * ((row + .5f) / rows);
+            for (int column = 0; column < columns; column++)
+            {
+                float along = length * ((column + .5f) / columns);
+                var offset = alongX ? new Vector2(along, across) : new Vector2(across, along);
+                var cell = alongX ? new Vector2(length / columns, width / rows) : new Vector2(width / rows, length / columns);
+                var at = new Vector3(origin.X + offset.X, focus.Y, origin.Y + offset.Y);
+                if (Place(at, cell, $"{names.Panel} {lights.Count + 1}") is not { } lamp) return [];
+                lights.Add(lamp);
+            }
+        }
+        return lights;
+    }
+
+    private static bool Finite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
+
     private const float Near = .001f;
     // In automatic mode each sampled surface seeks this fraction of its best visible panel.
     private const float DirectCoverageTarget = .6f;
@@ -22,7 +143,7 @@ internal static class EditorIndoorLightLayout
     }
     private readonly record struct Receiver(Vector3 Point, Vector3 Normal);
 
-    internal static IReadOnlyList<NativeSceneLight>? TryArrange(SceneSurfacePicker pick, Vector3 focus,
+    private static IReadOnlyList<NativeSceneLight>? TryArrange(SceneSurfacePicker pick, Vector3 focus,
         Vector3 span, NativeSceneLight prototype, int count, bool automatic = false, float? openGroundClearance = null)
     {
         float far = MathF.Max(1, span.Y * 1.01f + (openGroundClearance ?? 0));
@@ -49,6 +170,88 @@ internal static class EditorIndoorLightLayout
         else if (cells.Count < count) return null;
         var scores = ScoreReceivers(pick, cells, receivers, span, automatic, out var positions);
         return SelectLights(pick, cells, scores, positions, span, step, prototype, count, automatic);
+    }
+
+    private static IReadOnlyList<NativeSceneLight> WithAngledKey(SceneSurfacePicker pick, Vector3 focus,
+        float far, NativeSceneLight centre, IReadOnlyList<NativeSceneLight> panels, int budget, StageLightNames names)
+    {
+        // Uncovered ground and spaces without a safe line of sight retain their surveyed panels.
+        if (!TrySection(pick, far, null, focus, 0, 0, out var room)
+            || !TryKeyPosition(pick, room, focus, out var target, out var source)) return panels;
+
+        var key = SceneLightAim.AimAt(centre with
+        {
+            Name = names.Key,
+            Kind = SceneLightKind.Spot, AreaSize = null, Position = source,
+            Range = room.Height * 2.5f, Intensity = centre.Intensity * .75f,
+            InnerConeRadians = .48f, OuterConeRadians = .82f
+        }, target);
+        if (budget == 1) return [key];
+
+        // The local panel supplies broad bounce, without four competing cube shadows.
+        var fill = centre with
+        {
+            Id = Guid.NewGuid(), Name = names.Fill,
+            AreaSize = Vector2.Min(centre.AreaSize!.Value, new(room.Height * .8f)),
+            Range = room.Height * 3, Intensity = centre.Intensity * .22f, CastShadows = false
+        };
+        var result = new List<NativeSceneLight>(budget) { key, fill };
+        // Preserve the survey's order (including stairs and landings). Each secondary
+        // ceiling pool uses one wide shadow cone, not 24 separate projections.
+        foreach (var panel in panels)
+        {
+            if (result.Count == budget) break;
+            var delta = panel.Position - target;
+            float lateral = float.Hypot(delta.X, delta.Z) / room.Height;
+            float distance = delta.Length();
+            bool overlaps = lateral < 1.75f && delta.Y > 0 && delta.Y < room.Height
+                && distance > Near * 2 && float.IsFinite(distance)
+                && !pick.TryPickSurfaceDepth(target, delta / distance, Near, distance - Near, out _);
+            if (overlaps && lateral < .5f) continue;
+            float weight = overlaps ? Math.Clamp((lateral - .5f) / 1.25f, .18f, 1f) : 1f;
+            result.Add(panel with
+            {
+                Kind = SceneLightKind.Spot, AreaSize = null,
+                InnerConeRadians = .62f, OuterConeRadians = 1.23f,
+                Intensity = panel.Intensity * weight
+            });
+        }
+        return result;
+    }
+
+    private static bool TryKeyPosition(SceneSurfacePicker pick, Cell room, Vector3 focus,
+        out Vector3 target, out Vector3 source)
+    {
+        float height = room.Height;
+        target = focus with { Y = Math.Clamp(focus.Y, room.Floor + height * .2f, room.Floor + height * .48f) };
+        source = default;
+        // Prefer front-left in stage coordinates. Shorten the throw before giving up in
+        // narrow rooms. Test the whole light path as well as clearance at the mount.
+        ReadOnlySpan<Vector3> directions = [new(-.8f, 0, -.6f), new(.8f, 0, -.6f), -Vector3.UnitZ,
+            -Vector3.UnitX, Vector3.UnitX, new(-.8f, 0, .6f), new(.8f, 0, .6f), Vector3.UnitZ];
+        ReadOnlySpan<float> reaches = [.75f, .5f, .3f, .15f];
+        float margin = height * .04f;
+        if (margin <= Near) return false;
+        foreach (float reach in reaches)
+        foreach (var direction in directions)
+        {
+            var at = target + direction * (reach * height);
+            var candidate = at with { Y = room.Floor + height * .78f };
+            var ray = candidate - target;
+            float distance = ray.Length();
+            if (!float.IsFinite(distance) || distance <= Near
+                || pick.TryPickSurfaceDepth(target, ray / distance, Near, distance + margin, out _)
+                || pick.TryPickSurfaceDepth(target, direction, Near, reach * height + margin, out _)
+                || !TrySection(pick, height, null, candidate, 0, 0, out var section)
+                || section.Ceiling - candidate.Y < margin || candidate.Y - section.Floor < margin) continue;
+            bool clear = true;
+            foreach (var (x, z) in Neighbours)
+                if (pick.TryPickSurfaceDepth(candidate, new(x, 0, z), Near, margin, out _)) { clear = false; break; }
+            if (!clear) continue;
+            source = candidate;
+            return true;
+        }
+        return false;
     }
 
     private static bool TrySection(SceneSurfacePicker pick, float far, float? openGroundClearance, Vector3 point, int x, int z, out Cell cell)
@@ -262,7 +465,7 @@ internal static class EditorIndoorLightLayout
         return middleFlight;
     }
 
-    internal static Vector2 FitPanel(SceneSurfacePicker pick, Vector3 position, Vector2 size)
+    private static Vector2 FitPanel(SceneSurfacePicker pick, Vector3 position, Vector2 size)
     {
         float Limit(Vector3 axis, float reach)
         {

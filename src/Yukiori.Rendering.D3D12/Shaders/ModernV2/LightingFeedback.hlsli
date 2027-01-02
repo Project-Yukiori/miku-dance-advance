@@ -314,10 +314,11 @@ float MdaV2EvaluateNativeLightShadow(NativeLightGpu light, uint kind, MdaV2Nativ
         return 1.0;
 
     bool isArea = (kind == 3u);
-    int tileSize = isArea ? 256 : 512;
+    const int cellSize = 512;
+    int tileSize = isArea ? cellSize / 2 : (int)light.ShadowMeta.w;
     uint atlasTile = (uint)round(light.ShadowMeta.y) + face;
     uint columns = max(g_NativeShadowMeta.z, 1u);
-    int2 origin = int2((int)(atlasTile % columns), (int)(atlasTile / columns)) * 512;
+    int2 origin = int2((int)(atlasTile % columns), (int)(atlasTile / columns)) * cellSize;
     if (isArea)
     {
         uint sampleIdx = (uint)round(light.ShadowMeta.w);

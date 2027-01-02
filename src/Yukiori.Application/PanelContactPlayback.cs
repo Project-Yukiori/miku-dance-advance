@@ -61,14 +61,25 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
     public void Step(CharacterSample pose)
     {
         var vertices = ResolveVertices(pose);
-        var result = Evaluate(pose, vertices, right, left);
-        committed = (pose.BoneWorldMatrices, pose.SkinMorphs, result.Right, result.Left);
-        Publish(pose, vertices, result, preview: false);
+        Publish(pose, vertices, Commit(pose, vertices), preview: false);
     }
 
-    public void Preview(Formats.PmxModel model, CharacterSample pose)
+    private (PanelCorrectionStep Right, PanelCorrectionStep Left) Commit(CharacterSample pose, SceneVertex[]? vertices)
+    {
+        var result = Evaluate(pose, vertices, right, left);
+        committed = (pose.BoneWorldMatrices, pose.SkinMorphs, result.Right, result.Left);
+        return result;
+    }
+
+    public void Preview(Formats.PmxModel model, CharacterSample pose, CharacterSample? bindingOrigin = null)
     {
         var vertices = ResolveVertices(pose);
+        // A new mode needs the same starting history it would have received before the
+        // edit. Only the visible draft is delivered. Never demand a full hidden skin.
+        if (bindingOrigin != null)
+            Commit(bindingOrigin, bindingOrigin.Deformation is { IsMaterialized: false } ? null
+                : bindingOrigin.Deformation?.Materialize() ?? bindingOrigin.Vertices);
+
         if (committed is { } prior && ReferenceEquals(prior.Morphs, pose.SkinMorphs)
             && MemoryMarshal.AsBytes(prior.Bones.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(pose.BoneWorldMatrices.AsSpan())))
         {
@@ -136,17 +147,20 @@ public sealed partial class CharacterAnimationController
         if (playback != null)
         {
             var pose = MatchDisplayedSkin(sampledPose ?? throw new InvalidOperationException("A completed pose is required."));
-            if (showingDraft) playback.Preview(model, pose);
+            if (draftOrigin != null) playback.Preview(model, pose, draftOrigin);
             else playback.Step(pose);
         }
         PanelContacts = playback;
     }
 
-    private bool showingDraft;
+    private CharacterSample? draftOrigin;
 
-    internal void PreviewPanelContacts()
+    internal CharacterSample? CaptureDraftOrigin()
+        => draftOrigin ?? (sampledPose == null ? null : MatchDisplayedSkin(sampledPose));
+
+    internal void PreviewPanelContacts(CharacterSample? origin)
     {
-        showingDraft = true;
+        draftOrigin = origin;
         PanelContacts?.Preview(model, MatchDisplayedSkin(sampledPose!));
     }
 

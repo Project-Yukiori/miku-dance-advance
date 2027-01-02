@@ -154,6 +154,15 @@ public sealed partial class SceneSessionPreviewContractTests
         if (active) Assert.True(Assert.Single(reader.Frames[^1].Right.Panels).Releasing);
     }
 
+    private static SceneProjectSession ContactProject(bool allow, bool shared, out Guid id)
+    {
+        var (layout, actor) = ContactActor(allow);
+        id = actor.ObjectId;
+        return new SceneProjectSession(layout, new(), [actor],
+            new ProjectSettingsBackendProvider((_, _) => new TrackingSharedBackend(), _ => new TrackingSharedBackend()),
+            new() { Physics = new() { SharedWorld = shared, GroundEnabled = false } }, cancellationToken: Token) { DeferVertexSkinningToRenderer = true };
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -161,12 +170,7 @@ public sealed partial class SceneSessionPreviewContractTests
     [InlineData(true, true)]
     public void DetachedOwnerSwitchesModesOnTheDisplayedDraftAndResumesFromAuthoredInput(bool shared, bool allow)
     {
-        var (layout, actor) = ContactActor(allow);
-        var id = actor.ObjectId;
-        using var source = new SceneProjectSession(layout, new(), [actor],
-            new ProjectSettingsBackendProvider((_, _) => new TrackingSharedBackend(), _ => new TrackingSharedBackend()),
-            new() { Physics = new() { SharedWorld = shared, GroundEnabled = false } }, cancellationToken: Token);
-        source.DeferVertexSkinningToRenderer = true;
+        using var source = ContactProject(allow, shared, out var id);
         var request = source.CapturePosePreviewRequest(new Dictionary<Guid, VmdMotion>());
         var world = new TrackingSharedBackend();
         using var owner = request.CreateSession(new ProjectSettingsBackendProvider((_, _) => world, _ => world), Token);
@@ -261,6 +265,51 @@ public sealed partial class SceneSessionPreviewContractTests
             Assert.Equal(tick, world.Steps);
             Assert.Equal(tick + 3, reader.Frames.Count);
             Assert.Equal(ContactValues(reference.Frames[^1].Right), ContactValues(reader.Frames[^1].Right));
+        }
+        Assert.Empty(reader.Frames[^1].Right.Positions);
+    }
+
+    [Theory]
+    [InlineData(false, true, ContactMode.Standard)]
+    [InlineData(true, true, ContactMode.Standard)]
+    [InlineData(true, false, ContactMode.Standard)]
+    [InlineData(true, false, ContactMode.Enhanced)]
+    [InlineData(false, false, ContactMode.Enhanced)]
+    public void BindingDuringDraftSeedsTheSameTrajectoryAsBindingBeforeTheEdit(bool shared, bool allow, ContactMode mode)
+    {
+        using var source = ContactProject(allow, shared, out var id);
+        var request = source.CapturePosePreviewRequest(new Dictionary<Guid, VmdMotion>());
+        var world = new TrackingSharedBackend();
+        var baseline = new TrackingSharedBackend();
+        using var scene = request.CreateSession(new ProjectSettingsBackendProvider((_, _) => world, _ => world), Token);
+        using var control = request.CreateSession(new ProjectSettingsBackendProvider((_, _) => baseline, _ => baseline), Token);
+        var reader = new Reader();
+        var reference = new Reader { RequiresCpuVertices = true };
+        scene.Advance(1d / 120, Token);
+        control.Advance(1d / 120, Token);
+        control.SetPanelContactConsumers(id, [reference], mode);
+
+        var draft = new Dictionary<int, BoneLocalTransform> { [4] = new(8 * Vector3.UnitY, Quaternion.Identity) };
+        scene.PreviewInteractiveBones(id, draft, 0, Token);
+        scene.SetPanelContactConsumers(id, [reader], ContactMode.Off);
+        scene.SetPanelContactConsumers(id, [reader], mode);
+        Assert.Equal(2, reader.Frames.Count);
+        Assert.All(reader.Frames, frame =>
+        {
+            Assert.True(frame.IsPreview);
+            Assert.Empty(frame.Right.Positions);
+            Assert.False(frame.Deformation!.IsMaterialized);
+        });
+        Assert.Equal(1, world.Steps);
+        for (int tick = 2; tick <= 80; tick++)
+        {
+            scene.Advance(1d / 120, Token);
+            control.Advance(1d / 120, Token);
+            Assert.Equal(tick, world.Steps);
+            Assert.Equal(baseline.Steps, world.Steps);
+            Assert.Equal(tick + 1, reader.Frames.Count);
+            Assert.Equal(ContactValues(reference.Frames[^1].Right), ContactValues(reader.Frames[^1].Right));
+            Assert.Equal(ContactValues(reference.Frames[^1].Left), ContactValues(reader.Frames[^1].Left));
         }
         Assert.Empty(reader.Frames[^1].Right.Positions);
     }

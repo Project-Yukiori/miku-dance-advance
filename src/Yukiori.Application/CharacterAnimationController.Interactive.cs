@@ -27,9 +27,11 @@ public sealed partial class CharacterAnimationController
         var evaluation = Evaluation(local, ikEnabled, morphsEnabled) with { LocalBoneOverrides = overrides };
         var pose = physics is null ? animator.Sample(local, evaluation) : physics.Advance(frame, local, elapsed, evaluation, [],
             PanelContacts is { } contacts ? contacts.Step : null, interactive: true);
+        bool stepped = physics is { LastStepCount: > 0 };
+        var origin = stepped || physics == null ? null : CaptureDraftOrigin();
         var scene = Store(pose, local, ikEnabled, morphsEnabled, prepared, elapsed);
-        if (physics is { LastStepCount: > 0 }) PublishPanelContacts();
-        else PreviewPanelContacts();
+        if (stepped) PublishPanelContacts();
+        else PreviewPanelContacts(origin);
         markerTracker.SetCursor(frame);
         return scene;
     }

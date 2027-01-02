@@ -687,7 +687,7 @@ public sealed partial class CharacterAnimationController : IDisposable
         attachmentPose=pose.Attachments;
         StoreCompletedBones(frame,pose.BoneWorldMatrices);
         sampledPose=pose;
-        showingDraft = false;
+        draftOrigin = null;
         if (pose.Deformation is null || ReferenceEquals(scene.Surface.Snapshot.WholeDeformation, pose.Deformation))
             displayedSkin = pose.Deformation is null ? null : pose;
         markerTracker.SetCursor(frame);

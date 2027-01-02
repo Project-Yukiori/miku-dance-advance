@@ -37,6 +37,10 @@ public sealed partial class SceneAnimationSession
             deferInitialComposition: false, initialTextureSource: null, deferVertexSkinning: deferVertexSkinning);
         token.ThrowIfCancellationRequested();
 
+        for (int i = 0; i < entries.Length; i++)
+            if (entries[i].Controller?.PanelContacts is { } contacts)
+                candidate.entries[i].Controller!.BindPanelContacts(contacts.Restart(entries[i].Motion!.Model));
+
         var oldEntries = entries;
         var oldWorlds = controlledWorlds.Count == 0
             ? sharedWorld is null ? [] : new[] { sharedWorld }

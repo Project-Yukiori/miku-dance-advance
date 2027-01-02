@@ -48,7 +48,7 @@ public sealed partial class CharacterAnimationController
     }
 
     private sealed record DeferredRigidPose(double Frame, bool Ik, bool Morphs, PreparedMorphs Prepared,
-        Matrix4x4[] Worlds, IReadOnlyList<Matrix4x4> PublishedWorldView);
+        Matrix4x4[] Worlds, IReadOnlyList<Matrix4x4> PublishedWorldView, CharacterSample? ContactSample = null);
     private DeferredRigidPose? deferredRigidPose;
     private Matrix4x4[]? sharedReflectionBuffer;
     private Matrix4x4[]? sharedBeforeBuffer;
@@ -68,7 +68,7 @@ public sealed partial class CharacterAnimationController
             throw new InvalidOperationException("The deferred physical pose no longer matches the current boundary.");
         // This does not evaluate animation, replay impulses, or touch the solver. Store owns
         // all normal morph, visibility, scene and cache publication, just as full completion.
-        var sample = animator.SkinCompletedPhysicsWorlds(deferred.Worlds, deferred.Prepared.Pose);
+        var sample = deferred.ContactSample ?? animator.SkinCompletedPhysicsWorlds(deferred.Worlds, deferred.Prepared.Pose);
         var result = Store(sample, deferred.Frame, deferred.Ik, deferred.Morphs, deferred.Prepared);
         deferredRigidPose = null;
         return result;
@@ -345,20 +345,22 @@ public sealed partial class CharacterAnimationController
         public CharacterBodyImpulse[] Impulses => CreateBodyImpulses(prepared.Channels.Impulses);
         /// <summary>Unpublished rigid intermediate boundary. Retain the completed bone snapshot for
         /// outside parents while deferring the rigid skin, scene and outline until the final boundary.</summary>
-        public void CompleteRigidBoneWorlds(Matrix4x4[] worlds, IReadOnlyDictionary<int, Matrix4x4>? afterPhysicsOutsideParents = null)
-            => CompleteRigidBoneWorldsCore(worlds, deferPreview: false, afterPhysicsOutsideParents);
+        public void CompleteRigidBoneWorlds(Matrix4x4[] worlds, IReadOnlyDictionary<int, Matrix4x4>? afterPhysicsOutsideParents = null,
+            bool contactStep = false)
+            => CompleteRigidBoneWorldsCore(worlds, deferPreview: false, afterPhysicsOutsideParents, contactStep);
 
         // Only a non-frozen, unattached physical leaf may remain incomplete across preview
         // advances. The caller proves leaf status and scene-wide rigid-only status.
-        public void CompleteRigidBoneWorldsAndDefer(Matrix4x4[] worlds, IReadOnlyDictionary<int, Matrix4x4>? afterPhysicsOutsideParents = null)
+        public void CompleteRigidBoneWorldsAndDefer(Matrix4x4[] worlds, IReadOnlyDictionary<int, Matrix4x4>? afterPhysicsOutsideParents,
+            bool contactStep)
         {
             if (!canDeferPreview || evaluation is null)
                 throw new InvalidOperationException("Deferred preview requires an active unattached rigid physical sample before its end.");
-            CompleteRigidBoneWorldsCore(worlds, deferPreview: true, afterPhysicsOutsideParents);
+            CompleteRigidBoneWorldsCore(worlds, deferPreview: true, afterPhysicsOutsideParents, contactStep);
         }
 
         private void CompleteRigidBoneWorldsCore(Matrix4x4[] worlds, bool deferPreview,
-            IReadOnlyDictionary<int, Matrix4x4>? afterPhysicsOutsideParents = null)
+            IReadOnlyDictionary<int, Matrix4x4>? afterPhysicsOutsideParents, bool contactStep)
         {
             if (completed) throw new InvalidOperationException("A shared animation sample can only be completed once.");
             if (owner.SoftBodiesEnabled)
@@ -393,8 +395,15 @@ public sealed partial class CharacterAnimationController
             // sampled scene at this clock if the surrounding initialization fails or is interrupted.
             owner.sampledFrame = null; owner.sampledPose = null; owner.sampledMorphsPreparation = null;
             owner.sharedRigidBoneFrame = frame;
+            CharacterSample? contactSample = null;
+            if (contactStep && evaluation != null && owner.PanelContacts is { } contacts)
+            {
+                contactSample = owner.animator.SkinCompletedPhysicsWorlds(finalWorlds, prepared.Pose, intermediate: !deferPreview);
+                if (deferPreview) contactSample = owner.MatchDisplayedSkin(contactSample);
+                contacts.Step(contactSample);
+            }
             owner.deferredRigidPose = deferPreview
-                ? new(frame, ik, morphs, prepared, finalWorlds, owner.BoneWorldMatrices) : null;
+                ? new(frame, ik, morphs, prepared, finalWorlds, owner.BoneWorldMatrices, contactSample) : null;
             if (evaluation is not null) owner.frozenReprojector.Clear();
         }
         public (OriginalStyleScene Surface, OriginalOutlineData Outline) Complete(Matrix4x4[] worlds,

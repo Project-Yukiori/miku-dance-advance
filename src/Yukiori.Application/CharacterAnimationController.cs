@@ -594,8 +594,11 @@ public sealed partial class CharacterAnimationController : IDisposable
         CharacterBodyImpulse[] impulses=applyImpulses && physicalMorphs.Channels.Impulses.Count>0
             ? CreateBodyImpulses(physicalMorphs.Channels.Impulses)
             : Array.Empty<CharacterBodyImpulse>();
-        var pose=physics.Advance(frame,local,elapsedSeconds,Evaluation(local,enableIk,enableMorphs),impulses);
-        return Store(pose,local,enableIk,enableMorphs,physicalMorphs,elapsedSeconds);
+        var pose=physics.Advance(frame,local,elapsedSeconds,Evaluation(local,enableIk,enableMorphs),impulses,
+            PanelContacts is { } contacts ? contacts.Step : null);
+        var scene = Store(pose,local,enableIk,enableMorphs,physicalMorphs,elapsedSeconds);
+        if (physics.LastStepCount > 0) PublishPanelContacts();
+        return scene;
     }
 
     internal RealtimeAdvance BeginRealtimeAdvance(double sourceFrame, double elapsedSeconds)
@@ -614,8 +617,13 @@ public sealed partial class CharacterAnimationController : IDisposable
         }
         var worlds = physics!.EvaluateBoundary(tick.Frame, tick.Step, prepared.BeforePhysicsBoneWorlds,
             applyImpulses ? prepared.Impulses : [], publishTargets, prepared.ReflectionDestination);
-        if (tick.Display || SoftBodiesEnabled) prepared.Complete(worlds, softElapsed: tick.SoftElapsed);
-        else if (suppliesParent) prepared.CompleteRigidBoneWorlds(worlds);
+        if (tick.Display || SoftBodiesEnabled)
+        {
+            prepared.Complete(worlds, softElapsed: tick.SoftElapsed);
+            if (tick.Step) PublishPanelContacts();
+        }
+        else if (suppliesParent || PanelContacts != null)
+            prepared.CompleteRigidBoneWorlds(worlds, contactStep: tick.Step);
     }
 
     private static CharacterBodyImpulse[] CreateBodyImpulses(IReadOnlyList<PmxRigidBodyImpulse> impulses)
@@ -677,6 +685,8 @@ public sealed partial class CharacterAnimationController : IDisposable
         attachmentPose=pose.Attachments;
         StoreCompletedBones(frame,pose.BoneWorldMatrices);
         sampledPose=pose;
+        if (pose.Deformation is null || ReferenceEquals(scene.Surface.Snapshot.WholeDeformation, pose.Deformation))
+            displayedSkin = pose.Deformation is null ? null : pose;
         markerTracker.SetCursor(frame);
         return sampled;
     }
@@ -724,8 +734,11 @@ public sealed partial class CharacterAnimationController : IDisposable
             return(new(deferred,prepared.Surface.Materials,prepared.Surface.Profile),prepared.Outline.WithDeferredSurface(deferred));
         }
         vertices??=pose.Vertices;
-        var previous=sampled.Surface?.Snapshot;
-        var snapshot=previous is null?null:prepared.Surface.Snapshot.ReuseUnchangedDeformation(previous,vertices);
+        // Switching to CPU output must not materialize the preceding deferred pose
+        // just to compare bytes, or carry its GPU range into a CPU publication.
+        var previous = sampled.Surface?.Snapshot;
+        bool compareCpu = previous is { HasDeferredDeformation: false };
+        var snapshot = compareCpu ? prepared.Surface.Snapshot.ReuseUnchangedDeformation(previous!, vertices) : null;
         if(snapshot is not null)
             return(new(snapshot,prepared.Surface.Materials,prepared.Surface.Profile),sampled.Outline.WithMaterials(prepared.Outline.Materials));
         // Animator allocates a fresh vertex array per pose. Its retained sampledPose alias
@@ -737,7 +750,7 @@ public sealed partial class CharacterAnimationController : IDisposable
         // Base UV animation changes the surface stream, but cannot alter the outline's
         // positions/normals. Its load-time mode, scale and selected material are fixed for
         // this controller. Preserve that independent immutable geometry and its GPU caches.
-        if(sampled.Outline is not null&&HasUnchangedOutlineDeformation(sampled.Outline,vertices))
+        if(compareCpu && sampled.Outline is not null && HasUnchangedOutlineDeformation(sampled.Outline,vertices))
             return(new(snapshot,prepared.Surface.Materials,prepared.Surface.Profile),sampled.Outline.WithMaterials(prepared.Outline.Materials));
         if(snapshot.VertexCount==0)throw new ArgumentOutOfRangeException("vertexCount");
         // The surface already validated position/normal, and morph preparation retained the

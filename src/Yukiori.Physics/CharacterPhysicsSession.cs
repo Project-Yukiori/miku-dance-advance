@@ -161,13 +161,17 @@ public sealed class CharacterPhysicsSession : IDisposable
     /// <summary>Input is immutable. Returns a fresh array after physics and hierarchy propagation.</summary>
     public Matrix4x4[] Advance(double elapsedSeconds, ReadOnlySpan<Matrix4x4> animatedBoneWorlds,
         ReadOnlySpan<CharacterBodyImpulse> impulses = default, Action? beforeStep = null)
+        => Advance(elapsedSeconds, animatedBoneWorlds, impulses, beforeStep, null);
+
+    internal Matrix4x4[] Advance(double elapsedSeconds, ReadOnlySpan<Matrix4x4> animatedBoneWorlds,
+        ReadOnlySpan<CharacterBodyImpulse> impulses, Action? beforeStep, Action<Matrix4x4[]>? intermediate)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (!double.IsFinite(elapsedSeconds) || elapsedSeconds < 0 || elapsedSeconds > 86400) throw new ArgumentOutOfRangeException(nameof(elapsedSeconds));
         ValidatePose(animatedBoneWorlds);
         ValidateImpulses(impulses);
         BeginAdvance(elapsedSeconds);
-        Simulate(LastStepCount, animatedBoneWorlds, impulses, beforeStep, interpolate: true);
+        Simulate(LastStepCount, animatedBoneWorlds, impulses, beforeStep, interpolate: true, intermediate);
         return Reflect(animatedBoneWorlds);
     }
 
@@ -201,7 +205,7 @@ public sealed class CharacterPhysicsSession : IDisposable
     }
 
     private void Simulate(int stepCount, ReadOnlySpan<Matrix4x4> animatedBoneWorlds,
-        ReadOnlySpan<CharacterBodyImpulse> impulses, Action? beforeStep, bool interpolate)
+        ReadOnlySpan<CharacterBodyImpulse> impulses, Action? beforeStep, bool interpolate, Action<Matrix4x4[]>? intermediate = null)
     {
         if (stepCount == 0) return;
         bool reuse = kinematicBodyIndices.Length > 0
@@ -268,6 +272,10 @@ public sealed class CharacterPhysicsSession : IDisposable
                         }
                     }
                     backend.Step((float)FixedStepSeconds);
+                    // Observe the existing catch-up trajectory without additional joint pulls.
+                    // The normal final reflection remains the only owner of those corrections.
+                    if (step + 1 < stepCount)
+                        intermediate?.Invoke(Reflect(animatedBoneWorlds, correctJoints: false));
                 }
                 catch
                 {

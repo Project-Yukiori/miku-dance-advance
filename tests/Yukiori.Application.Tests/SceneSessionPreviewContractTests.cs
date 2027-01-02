@@ -16,7 +16,7 @@ using Xunit;
 namespace Yukiori.Application.Tests;
 
 [Collection("PreviewAppContextSwitches")]
-public sealed class SceneSessionPreviewContractTests
+public sealed partial class SceneSessionPreviewContractTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

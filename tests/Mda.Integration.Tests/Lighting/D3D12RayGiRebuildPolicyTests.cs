@@ -18,6 +18,33 @@ public sealed class D3D12RayGiRebuildPolicyTests
             Vector3.UnitY, Vector3.Zero, Vector3.UnitX, Vector3.UnitY];
 
     [Fact]
+    public void DeferredBuildSamplesUsePlacedPostSkinPositionsWithStaticGaps()
+    {
+        var source = D3D12RayGiTests.Bounce().Surface.Snapshot;
+        var world = Matrix4x4.CreateTranslation(1, 2, 3);
+        var placement = Matrix4x4.CreateScale(2, 1, 1) * Matrix4x4.CreateTranslation(-1, 0, 0);
+        var mesh = source.WithWorld(world);
+        var binding = new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX);
+        var model = new SceneSkinningModel(mesh.Vertices[4..], [binding, binding, binding, binding], [], 1);
+        var morph = new SceneMorphDeltas(4, [0, 3], [Vector3.UnitX, Vector3.UnitY], [default, default]);
+        var raw = new SceneDeformation(model, [Matrix4x4.CreateTranslation(0, 0, 1)], [], [], [], morph,
+            () => throw new InvalidOperationException("Sampling requested a full skin."));
+        var corrected = new SceneDeformation(raw, new SceneVertexCorrections(4, [new(0, new(20, 1, 2), Vector3.UnitZ)]));
+        Vector3[] Samples(SceneDeformation pose) => D3D12HardwareRayGi.SampleDeferredGeometry(
+            mesh.WithDeferredRanges([new(4, pose, placement)]));
+
+        var before = Samples(raw);
+        var after = Samples(corrected);
+        Assert.Equal(new Vector3(-1, 0, 3), after[0]); // static receiver
+        Assert.Equal(new Vector3(-28, -13, -4), before[6]); // morph, bone, placement, world
+        Assert.Equal(new Vector3(40, 3, 5), after[6]); // absolute correction, placement, world
+        Assert.Equal(new Vector3(-30, 18, -4), after[7]); // uncorrected neighbour
+        Assert.True(D3D12HardwareRayGi.RequiresRebuild(before, after, 0));
+        Assert.Equal(before, Samples(raw));
+        Assert.False(raw.IsMaterialized);
+    }
+
+    [Fact]
     public void SmallDeformationsCompareWithTheLastFullBuildRatherThanTheLastUpdate()
     {
         var initial = Block();

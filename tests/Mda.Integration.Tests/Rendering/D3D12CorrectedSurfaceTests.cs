@@ -130,15 +130,74 @@ public sealed class D3D12CorrectedSurfaceTests
         Assert.Equal(off, Render(.25f));
     }
 
-    private static SceneDeformation Bind(ReadOnlySpan<SceneVertex> rest)
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void MovingOnlyTheHiddenBounceWallUpdatesRayGeometry(bool hardware, bool pathTracing)
+    {
+        using var cpu = new D3D12FrameSession();
+        using var gpu = new D3D12FrameSession();
+        var source = D3D12RayGiTests.Bounce();
+        var mesh = source.Surface.Snapshot;
+        var rest = mesh.Vertices[4..].ToArray();
+        int evaluations = 0;
+        var raw = Bind(rest, () => { evaluations++; return rest.ToArray(); });
+        // Software BVH construction is a full CPU consumer. Declare it before the display.
+        if (!hardware) _ = raw.CopyReferenceVertices();
+        var mode = hardware ? LightingMode.HardwareRayTracing : LightingMode.SoftwareRayTracing;
+        var gi = pathTracing ? null : new RayGiOptions(mode, Strength: 2, SamplesPerPixel: 16,
+            Seed: 42, Denoiser: RayGiDenoiser.Off);
+        var options = pathTracing ? source.Options! with
+        {
+            PipelineMode = RenderPipelineMode.PathTracing,
+            PathTracing = new(SamplesPerFrame: 4, ProgressiveAccumulation: false,
+                Denoiser: RayGiDenoiser.Off, UseHardwareRayTracing: hardware)
+        } : source.Options;
+
+        OriginalFrameScene Frame(SceneSnapshot snapshot) => new(
+            new(snapshot, source.Surface.Materials, source.Surface.Profile), options: options, materials: source.Materials);
+
+        byte[] Render(float x)
+        {
+            var vertices = mesh.Vertices.ToArray();
+            for (int i = 4; i < vertices.Length; i++)
+                vertices[i] = vertices[i] with { Position = vertices[i].Position + x * Vector3.UnitX };
+            var pose = x == 0 ? raw : Replace(raw, vertices.AsSpan(4), [0, 1, 2, 3]);
+            var deferred = mesh.WithDeferredRanges([new(4, pose, Matrix4x4.Identity)]);
+            var expected = cpu.Capture(Frame(mesh.WithDeformedVertices(vertices)), 96, 72, gi);
+            var actual = gpu.Capture(Frame(deferred), 96, 72, gi);
+            Assert.Equal(expected.Rgba, actual.Rgba);
+            Assert.Equal(hardware ? 0 : 1, evaluations);
+            Assert.Equal(!hardware, deferred.IsDeferredDeformationMaterialized);
+            Assert.Empty(gpu.LastDebugMessages);
+            if (pathTracing)
+                Assert.Equal(hardware, gpu.PathTracingStatistics!.UsedHardwareRayTracing);
+            else if (hardware)
+            {
+                Assert.Equal(cpu.RayGiStatistics!.AccelerationBuilds, gpu.RayGiStatistics!.AccelerationBuilds);
+                Assert.Equal(cpu.RayGiStatistics.AccelerationUpdates, gpu.RayGiStatistics.AccelerationUpdates);
+            }
+            return actual.Rgba;
+        }
+
+        var off = Render(0);
+        var displaced = Render(32);
+        Assert.NotEqual(off, displaced);
+        Assert.NotEqual(displaced, Render(16));
+        Assert.Equal(off, Render(0));
+    }
+
+    internal static SceneDeformation Bind(ReadOnlySpan<SceneVertex> rest, Func<SceneVertex[]>? reference = null)
     {
         var binding = new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX);
         var model = new SceneSkinningModel(rest, Enumerable.Repeat(binding, rest.Length).ToArray(), [], 1);
         return new(model, [Matrix4x4.Identity], [], [], [], null,
-            () => throw new InvalidOperationException("Rendering requested a full CPU skin."));
+            reference ?? (() => throw new InvalidOperationException("Rendering requested a full CPU skin.")));
     }
 
-    private static SceneDeformation Replace(SceneDeformation raw, ReadOnlySpan<SceneVertex> local, int[] indices)
+    internal static SceneDeformation Replace(SceneDeformation raw, ReadOnlySpan<SceneVertex> local, int[] indices)
     {
         var changes = new SceneVertexCorrection[indices.Length];
         for (int i = 0; i < indices.Length; i++)

@@ -2725,14 +2725,26 @@ public sealed class ModernV2EngineGpuTests
         using var cache = new D3D12GpuCache(runtime);
         using var v2 = new ModernV2Renderer(runtime, cache);
 
-        Vector2 CaptureCenterVelocity(Vector3 offset, bool resetHistory, bool addExtraTriangle = false)
+        var rest = BuildFrameScene(Vector3.Zero).Surface.Snapshot;
+        var raw = D3D12CorrectedSurfaceTests.Bind(rest.Vertices);
+        Vector2 CaptureCenterVelocity(Vector3 offset, bool resetHistory, bool addExtraTriangle = false, bool deferred = false)
         {
             var scene = BuildFrameScene(offset, addExtraTriangle);
+            var mesh = scene.Surface.Snapshot;
+            if (deferred)
+            {
+                var pose = offset == Vector3.Zero ? raw :
+                    D3D12CorrectedSurfaceTests.Replace(raw, mesh.Vertices, [0, 1, 2, 3]);
+                mesh = rest.WithDeferredDeformation(pose);
+                scene = new(new(mesh, scene.Surface.Materials, scene.Surface.Profile),
+                    options: scene.Options, materials: scene.Materials);
+            }
             var ctx = runtime.Begin();
             try
             {
                 var disp = CreateReadbackTarget(runtime, ctx, Width, Height);
-                var vb = cache.Buffer(MemoryMarshal.AsBytes(scene.Surface.Snapshot.Vertices), ResourceStates.VertexAndConstantBuffer);
+                var vb = cache.GpuSkinning.TryResolveSnapshotVerticesOnGpu(mesh, "velocity")
+                    ?? cache.Buffer(MemoryMarshal.AsBytes(mesh.Vertices), ResourceStates.VertexAndConstantBuffer);
                 var ib = cache.Buffer(MemoryMarshal.AsBytes(scene.Surface.Snapshot.Indices), ResourceStates.IndexBuffer);
 
                 ID3D12Resource? velReadback = null;
@@ -2792,6 +2804,22 @@ public sealed class ModernV2EngineGpuTests
         Vector2 v3TopoChange = CaptureCenterVelocity(new Vector3(1.3f, 0f, 0f), resetHistory: false, addExtraTriangle: true);
         Assert.InRange(MathF.Abs(v3TopoChange.X), 0f, 1e-3f);
         Assert.InRange(MathF.Abs(v3TopoChange.Y), 0f, 1e-3f);
+
+        // The last submitted surface owns history, including across CPU/GPU switches.
+        // No bone moves during release and the final reset must discard the displaced pose.
+        var release = currOffset * .5f;
+        CaptureCenterVelocity(currOffset, true);
+        var expectedRelease = CaptureCenterVelocity(release, false);
+        var expectedReturn = CaptureCenterVelocity(prevOffset, false);
+        Assert.True(expectedRelease.X > 0 && expectedReturn.X > 0);
+        Assert.Equal(v0, CaptureCenterVelocity(prevOffset, true, deferred: true));
+        Assert.Equal(v1, CaptureCenterVelocity(currOffset, false, deferred: true));
+        Assert.Equal(expectedRelease, CaptureCenterVelocity(release, false, deferred: true));
+        Assert.Equal(Vector2.Zero, CaptureCenterVelocity(release, false, deferred: true));
+        Assert.Equal(expectedReturn, CaptureCenterVelocity(prevOffset, false));
+        Assert.Equal(v1, CaptureCenterVelocity(currOffset, false, deferred: true));
+        Assert.Equal(Vector2.Zero, CaptureCenterVelocity(prevOffset, true, deferred: true));
+        Assert.False(raw.IsMaterialized);
 
         AssertZeroDebugErrors(runtime);
 

@@ -373,7 +373,7 @@ internal static class D3D12HardwareRayGi
         return false;
     }
 
-    private static Vector3[] SampleDeferredGeometry(SceneSnapshot snapshot)
+    internal static Vector3[] SampleDeferredGeometry(SceneSnapshot snapshot)
     {
         const int blockSize = 4096;
         var indices = snapshot.Indices;
@@ -407,59 +407,7 @@ internal static class D3D12HardwareRayGi
             if (rangeIndex >= 0)
             {
                 var range = ranges[rangeIndex];
-                int tid = vertexIndex - range.Start;
-                var def = range.Deformation;
-                var model = def.Model;
-                var vPos = model.RestVertices[tid].Position;
-                if (def.Morphs is { } morphs)
-                {
-                    int mIdx = morphs.Indices.BinarySearch(tid);
-                    if (mIdx >= 0) vPos += morphs.Positions[mIdx];
-                }
-                var binding = model.Bindings[tid];
-                Vector3 pos;
-                if (binding.Kind == SceneSkinKind.Qdef)
-                {
-                    Quaternion refQ = default, bReal = default, bDual = default;
-                    bool hasRef = false;
-                    for (int s = 0; s < 4; s++)
-                    {
-                        float w = s switch { 0 => binding.Weights.X, 1 => binding.Weights.Y, 2 => binding.Weights.Z, _ => binding.Weights.W };
-                        if (w == 0) continue;
-                        int bone = s switch { 0 => binding.Bone0, 1 => binding.Bone1, 2 => binding.Bone2, _ => binding.Bone3 };
-                        var qr = def.QdefReal[bone]; var qd = def.QdefDual[bone];
-                        if (!hasRef) { refQ = qr; hasRef = true; }
-                        if (Quaternion.Dot(refQ, qr) < 0) w = -w;
-                        bReal += qr * w; bDual += qd * w;
-                    }
-                    float inv = 1f / MathF.Sqrt(bReal.LengthSquared());
-                    bReal *= inv; bDual *= inv;
-                    bDual -= bReal * Quaternion.Dot(bReal, bDual);
-                    var tq = (bDual * Quaternion.Conjugate(bReal)) * 2f;
-                    pos = Vector3.Transform(vPos, bReal) + new Vector3(tq.X, tq.Y, tq.Z);
-                }
-                else if (binding.Kind == SceneSkinKind.Sdef)
-                {
-                    int b0 = binding.Weights.X > 0 ? binding.Bone0 : binding.Bone1;
-                    int b1 = binding.Weights.Y > 0 ? binding.Bone1 : binding.Bone0;
-                    var rot = Quaternion.Normalize(Quaternion.Slerp(def.SdefRotations[b0], def.SdefRotations[b1], binding.Weights.Y));
-                    var sdef = model.Sdef[tid];
-                    var offset = Vector3.Transform(sdef.Anchor0, def.SkinMatrices[b0]) * binding.Weights.X
-                        + Vector3.Transform(sdef.Anchor1, def.SkinMatrices[b1]) * binding.Weights.Y;
-                    pos = Vector3.Transform(vPos - sdef.C, rot) + offset;
-                }
-                else
-                {
-                    pos = Vector3.Zero;
-                    int slots = binding.Kind == SceneSkinKind.Bdef1 ? 1 : binding.Kind == SceneSkinKind.Bdef2 ? 2 : 4;
-                    for (int s = 0; s < slots; s++)
-                    {
-                        float w = s switch { 0 => binding.Weights.X, 1 => binding.Weights.Y, 2 => binding.Weights.Z, _ => binding.Weights.W };
-                        if (w == 0) continue;
-                        int bone = s switch { 0 => binding.Bone0, 1 => binding.Bone1, 2 => binding.Bone2, _ => binding.Bone3 };
-                        pos += Vector3.Transform(vPos, def.SkinMatrices[bone]) * w;
-                    }
-                }
+                var pos = D3D12DeferredVertex.EvaluateLocal(range.Deformation, vertexIndex - range.Start).Position;
                 local = range.World == Matrix4x4.Identity ? pos : Vector3.Transform(pos, range.World);
             }
             else

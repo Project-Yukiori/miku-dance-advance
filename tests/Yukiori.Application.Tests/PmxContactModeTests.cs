@@ -7,6 +7,8 @@
 using System.Numerics;
 using System.Text.Json;
 using Xunit;
+using Yukiori.Animation;
+using Yukiori.Core;
 using Yukiori.Formats;
 using Yukiori.Physics.SurfaceContact;
 using static Yukiori.Application.Tests.PmxPanelRecognitionTests;
@@ -305,6 +307,139 @@ public sealed class PmxContactModeTests
         Assert.Empty(skipped.Positions);
         skin[^3].X = -.70f;
         Assert.Empty(pass.Step(skin, bones).Positions);
+    }
+
+    private static CharacterAnimator Animator(PmxModel model) => new(new CharacterRig(
+        model.Bones.Select((b, i) => new RigBone($"joint{i}", b.Position, b.ParentIndex)),
+        model.Vertices.Select(v => new SceneVertex(v.Position, v.Normal, v.Uv)),
+        model.Vertices.Select(v => new SkinBinding(SkinningKind.Bdef4, v.BoneIndices[0], v.BoneIndices[1],
+            -1, -1, new(v.BoneWeights[0], v.BoneWeights[1], 0, 0)))), new([]));
+
+    private static MorphPose Move(PmxModel model, Vector3[] positions) => new(
+        model.Vertices.Select((v, i) => positions[i] - v.Position), new Vector3[model.Bones.Count],
+        Enumerable.Repeat(Quaternion.Identity, model.Bones.Count));
+
+    [Theory]
+    [InlineData(ContactMode.Off, true, false)]
+    [InlineData(ContactMode.Standard, false, false)]
+    [InlineData(ContactMode.Standard, true, true)]
+    [InlineData(ContactMode.Enhanced, false, true)]
+    public void DeferredContactMatchesFullThroughReleaseAndReentry(ContactMode mode, bool allow, bool enabled)
+    {
+        var model = Grid(allow: allow, seam: "sewn");
+        var animator = Animator(model);
+        var (skin, _) = Pose(model);
+        var worlds = model.Bones.Select(b => Matrix4x4.CreateTranslation(b.Position)).ToArray();
+        var sparse = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        var full = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        var far = skin.ToArray();
+        for (int i = 0; i < 35; i++) far[i].Y += 20;
+        for (int tick = 0; tick <= 36; tick++)
+        {
+            var target = tick is 0 or 1 ? far : skin;
+            // The support leaves the projection while the sheet still needs release limits.
+            if (tick is 3 or 36)
+                for (int i = skin.Length - 3; i < skin.Length; i++) skin[i].Y += tick == 3 ? 20 : -20;
+            var morph = Move(model, target);
+            var deferred = animator.DeferWorldPose(worlds, morph);
+            var actual = sparse.Step(deferred);
+            Assert.False(deferred.Deformation!.IsMaterialized);
+            var reference = animator.SkinWorldPose(worlds, morph);
+            var expected = full.Step(reference.Vertices.Select(v => v.Position).ToArray(),
+                worlds.Select(m => m.Translation).ToArray());
+            Assert.Equal(expected.Positions, actual.Positions);
+            Assert.Equal(JsonSerializer.Serialize(expected.Panels), JsonSerializer.Serialize(actual.Panels));
+            Assert.Equal(full.QueryCurrentCandidates(), sparse.QueryCurrentCandidates());
+            if (tick < 2 || !enabled)
+                Assert.Equal(0, deferred.SparseVertexCount);
+            else if (tick is 2 or 3 or 36)
+            {
+                Assert.NotEmpty(actual.Positions);
+                Assert.InRange(deferred.SparseVertexCount, 35, skin.Length - 1);
+                Assert.Equal(tick == 3, Assert.Single(actual.Panels).Releasing);
+                if (tick == 3)
+                {
+                    Assert.Empty(sparse.QueryCurrentCandidates());
+                    Assert.Equal(35, deferred.SparseVertexCount);
+                }
+            }
+            else if (tick == 35) Assert.Empty(actual.Positions);
+        }
+    }
+
+    [Fact]
+    public void DeferredSweepRecoversAnUnevaluatedPreviousEndpointAndResetDropsIt()
+    {
+        var model = Grid();
+        var animator = Animator(model);
+        var (skin, bones) = Pose(model);
+        for (int i = 0; i < 35; i++) skin[i].X = -1.8f;
+        for (int i = 35; i < skin.Length; i++) skin[i].Y += 20;
+        var morph = Move(model, skin);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, ContactMode.Standard);
+        var full = PmxContacts.PrepareAutomatic(model, LimbSide.Right, ContactMode.Standard);
+        CharacterSample Sample(float sign)
+        {
+            bones[5] = new(-2, 6, sign * MathF.Sqrt(6.75f));
+            return animator.DeferWorldPose(Array.ConvertAll(bones, Matrix4x4.CreateTranslation), morph);
+        }
+        var before = Sample(-1);
+        var after = Sample(1);
+        Assert.Empty(pass.Step(before).Positions);
+        Assert.Equal(0, before.SparseVertexCount);
+        var hit = pass.Step(after);
+        Assert.Empty(pass.QueryCurrentCandidates());
+        Assert.NotEmpty(hit.Positions);
+        Assert.InRange(before.SparseVertexCount, 1, 35);
+        Assert.InRange(after.SparseVertexCount, 1, 35);
+        Assert.False(before.Deformation!.IsMaterialized);
+        Assert.False(after.Deformation!.IsMaterialized);
+        _ = before.Vertices;
+        _ = after.Vertices;
+        full.Step(before);
+        Assert.Equal(full.Step(after).Positions, hit.Positions);
+        pass.Reset();
+        var fresh = Sample(1);
+        Assert.Empty(pass.Step(fresh).Positions);
+        Assert.Equal(0, fresh.SparseVertexCount);
+    }
+
+    [Fact]
+    public void SeparatedCollapsedEndpointCannotSeedASweep()
+    {
+        var model = Grid();
+        var animator = Animator(model);
+        var (skin, bones) = Pose(model);
+        for (int i = 0; i < 35; i++) skin[i].X = -1.8f;
+        for (int i = 35; i < skin.Length; i++) skin[i].Y += 20;
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, ContactMode.Standard);
+        bones[5] = new(-2, 6, -MathF.Sqrt(6.75f));
+        var collapsed = skin.ToArray();
+        collapsed[0] = collapsed[1];
+        var before = animator.DeferWorldPose(Array.ConvertAll(bones, Matrix4x4.CreateTranslation), Move(model, collapsed));
+        Assert.Empty(pass.Step(before).Positions);
+        Assert.Equal(0, before.SparseVertexCount);
+        bones[5].Z *= -1;
+        var after = animator.DeferWorldPose(Array.ConvertAll(bones, Matrix4x4.CreateTranslation), Move(model, skin));
+        var result = pass.Step(after);
+        Assert.Empty(result.Positions);
+        Assert.Equal(35, before.SparseVertexCount);
+        Assert.False(Assert.Single(result.Panels).Skipped);
+    }
+
+    [Fact]
+    public void AlreadyMaterializedPoseDoesNotRepeatSkinning()
+    {
+        var model = Grid();
+        var (skin, bones) = Pose(model);
+        var sample = Animator(model).DeferWorldPose(Array.ConvertAll(bones, Matrix4x4.CreateTranslation), Move(model, skin));
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, ContactMode.Enhanced);
+        var vertices = sample.Vertices;
+        var expected = pass.Step(Array.ConvertAll(vertices, v => v.Position), bones);
+        pass.Reset();
+        Assert.NotEmpty(expected.Positions);
+        Assert.Equal(expected.Positions, pass.Step(sample).Positions);
+        Assert.Equal(0, sample.SparseVertexCount);
     }
 
     [Fact]

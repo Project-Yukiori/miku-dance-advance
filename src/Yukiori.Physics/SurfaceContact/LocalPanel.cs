@@ -34,8 +34,10 @@ internal sealed class LocalPanel
     private Point3[]? previousSheet;
     private readonly Segment?[] previousAxes;
     private readonly HashSet<Wall>[] walls;
+    private readonly PanelContactIndex? contactIndex;
 
-    public LocalPanel(Face[] faces, IReadOnlyList<int> transition, double limit, LocalSurface[] sources)
+    public LocalPanel(Face[] faces, IReadOnlyList<int> transition, double limit, LocalSurface[] sources,
+        Func<int, Point3>? bindProjection = null)
     {
         var ids = faces.SelectMany(f => f.Ids).Distinct().Order().ToList();
         var indices = ids.Select((v, i) => (v, i)).ToDictionary(pair => pair.v, pair => pair.i);
@@ -57,12 +59,18 @@ internal sealed class LocalPanel
             Support = Array.ConvertAll(s.Support, Map)
         }).ToArray();
         vertices = ids.ToArray();
+        if (bindProjection != null)
+            contactIndex = new(mesh.Faces, surfaces, Array.ConvertAll(vertices, i => bindProjection(i)));
         previousAxes = new Segment?[surfaces.Length];
         walls = Array.ConvertAll(surfaces, _ => new HashSet<Wall>());
     }
 
+    public IEnumerable<(int Source, int Support, int Sheet)> Candidates(bool current) =>
+        contactIndex?.Candidates(current) ?? [];
+
     public void Reset()
     {
+        contactIndex?.Reset();
         previous = previousDemand = null;
         previousSheet = null;
         Array.Clear(previousAxes);
@@ -125,6 +133,7 @@ internal sealed class LocalPanel
         // A collapsed sheet must not seed the next sweep, even when this
         // step has no pressure and the limiter would otherwise be bypassed.
         foreach (var face in mesh.Faces) _ = face.Normal(points);
+        contactIndex?.Update(projected);
         var axis = new Segment(frame.Project(inside.Start), frame.Project(inside.End));
         var counts = new int[surfaces.Length];
         List<Hit> hits = [], clearances = [];

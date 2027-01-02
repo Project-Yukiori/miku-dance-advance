@@ -19,7 +19,7 @@ public sealed record PanelContactStep(int FirstFace, IReadOnlyDictionary<LimbPar
 /// <summary>Sparse replacement positions in the input model space, indexed by original vertex.</summary>
 public sealed record PanelCorrectionStep(IReadOnlyDictionary<int, Vector3> Positions, IReadOnlyList<PanelContactStep> Panels);
 
-/// <summary>Projected bind overlap, using original model face indices.</summary>
+/// <summary>A pair of bound faces with overlapping projections, using original model face indices.</summary>
 public readonly record struct BindContactCandidate(int FirstFace, LimbPart Part, int SupportFace, int PanelFace);
 
 /// <summary>Automatic local post-skin correction on the selected hip side. Uses the forearm,
@@ -38,8 +38,7 @@ public sealed class PmxPanelCorrection
     private static readonly PanelCorrectionStep Empty = new(
         System.Collections.ObjectModel.ReadOnlyDictionary<int, Vector3>.Empty, []);
     private const double LimitOverThigh = .02;
-    private sealed record Binding(LocalPanel Panel, LimbPart[] Parts, int[] Faces, int[][] Support,
-        PanelContactIndex Index);
+    private sealed record Binding(LocalPanel Panel, LimbPart[] Parts, int[] Faces, int[][] Support);
 
     private readonly List<Binding> panels = [];
     private readonly int hip, otherHip, start, end;
@@ -103,9 +102,9 @@ public sealed class PmxPanelCorrection
             var sheet = ProjectedContacts.OrientSheet(region.Faces.Select(Triangle).ToArray(), center,
                 i => Point(model.Vertices[i].Position), i => Point(model.Vertices[i].Normal), Surroundings(region));
             var sources = surfaces.ToArray();
-            var panel = new LocalPanel(sheet, region.Transition, LimitOverThigh * evidence.Length, sources);
-            var index = new PanelContactIndex(sheet, sources, i => frame.Project(Point(model.Vertices[i].Position)));
-            panels.Add(new(panel, parts.ToArray(), region.Faces.ToArray(), supportFaces.ToArray(), index));
+            var panel = new LocalPanel(sheet, region.Transition, LimitOverThigh * evidence.Length, sources,
+                i => frame.Project(Point(model.Vertices[i].Position)));
+            panels.Add(new(panel, parts.ToArray(), region.Faces.ToArray(), supportFaces.ToArray()));
         }
     }
 
@@ -132,10 +131,17 @@ public sealed class PmxPanelCorrection
     /// <summary>Enumerate permitted support and panel pairs whose closed bounds overlap
     /// in the bind hip projection. Includes clearances and back faces. These are neither
     /// contact witnesses nor a filter for later poses or capsule sweeps.</summary>
-    public IEnumerable<BindContactCandidate> QueryBindCandidates()
+    public IEnumerable<BindContactCandidate> QueryBindCandidates() => Candidates(current: false);
+
+    /// <summary>Snapshot of permitted closed overlaps in the most recent uncorrected
+    /// step, excluding skipped panels. Empty before the first step and after Reset.
+    /// Does not include between-step sweeps or rebound history.</summary>
+    public IReadOnlyList<BindContactCandidate> QueryCurrentCandidates() => Candidates(current: true).ToArray();
+
+    private IEnumerable<BindContactCandidate> Candidates(bool current)
     {
         foreach (var item in panels)
-            foreach (var (source, support, sheet) in item.Index.Query())
+            foreach (var (source, support, sheet) in item.Panel.Candidates(current))
                 yield return new(item.Faces[0], item.Parts[source], item.Support[source][support], item.Faces[sheet]);
     }
 

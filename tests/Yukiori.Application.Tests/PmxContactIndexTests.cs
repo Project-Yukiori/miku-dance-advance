@@ -43,12 +43,14 @@ public sealed class PmxContactIndexTests
 
     // Full Cartesian scan from source triangles. Expected permissions and
     // support ids come from the fixture, independently of the product mapping.
-    private static IEnumerable<BindContactCandidate> Scan(PmxModel model, bool leg, bool arm)
+    private static IEnumerable<BindContactCandidate> Scan(PmxModel model, bool leg, bool arm,
+        Vector3[]? pose = null)
     {
+        pose ??= model.Vertices.Select(v => v.Position).ToArray();
         Vector3[] Corners(int i)
         {
             var (a, b, c) = model.Faces[i];
-            return [model.Vertices[a].Position, model.Vertices[b].Position, model.Vertices[c].Position];
+            return [pose[a], pose[b], pose[c]];
         }
 
         foreach (var (part, face) in new[] { (LimbPart.Forearm, Forearm), (LimbPart.Palm, Palm), (LimbPart.Thigh, Thigh) })
@@ -122,5 +124,100 @@ public sealed class PmxContactIndexTests
         var model = Model(false, true);
         var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, ContactMode.Enhanced, hash, profile);
         Assert.Equal(Scan(model, false, true), pass.QueryBindCandidates());
+        var pose = model.Vertices.Select(v => v.Position).ToArray();
+        var bones = model.Bones.Select(b => b.Position).ToArray();
+        soft.Step(pose, bones);
+        Assert.Empty(soft.QueryCurrentCandidates());
+        pass.Step(pose, bones);
+        Assert.Equal(Scan(model, false, true), pass.QueryCurrentCandidates());
+    }
+
+    [Theory]
+    [InlineData(ContactMode.Off, false, true)]
+    [InlineData(ContactMode.Standard, false, true)]
+    [InlineData(ContactMode.Standard, true, true)]
+    [InlineData(ContactMode.Enhanced, false, true)]
+    [InlineData(ContactMode.Standard, true, false)]
+    [InlineData(ContactMode.Enhanced, false, false)]
+    public void CurrentPairsFollowBothMeshesAcrossRegionsAndReset(ContactMode mode, bool allow, bool arm)
+    {
+        var model = Model(allow, arm);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode);
+        bool enabled = mode != ContactMode.Off;
+        bool leg = enabled && (allow || mode == ContactMode.Enhanced);
+        var bind = Scan(model, leg, enabled && arm).ToArray();
+        var pose = model.Vertices.Select(v => v.Position).ToArray();
+        var bones = model.Bones.Select(b => b.Position).ToArray();
+        Assert.Empty(pass.QueryCurrentCandidates());
+
+        // Rotate the hip frame with the meshes. The independent scan still
+        // uses the original YZ plane. Translation is along the depth axis.
+        static Vector3 Turn(Vector3 p) => new(p.Z, p.Y, 4 - p.X);
+        IReadOnlyList<BindContactCandidate> Check(bool turn = false)
+        {
+            var step = pass.Step(turn ? Array.ConvertAll(pose, Turn) : pose, turn ? Array.ConvertAll(bones, Turn) : bones);
+            Assert.Equal(enabled ? 1 : 0, step.Panels.Count);
+            Assert.All(step.Panels, p => Assert.False(p.Skipped));
+            var actual = pass.QueryCurrentCandidates();
+            Assert.Equal(Scan(model, leg, enabled && arm, pose), actual);
+            Assert.Equal(bind, pass.QueryBindCandidates());
+            return actual;
+        }
+
+        var first = Check();
+        int corner = model.Faces[Thigh].C;
+        pose[corner].Z = MathF.BitIncrement(-.6f);
+        Assert.DoesNotContain(Check(), c => c.Part == LimbPart.Thigh);
+        pose[corner].Z = -.6f;
+        Assert.Equal(leg, Check().Any(c => c.Part == LimbPart.Thigh));
+        for (int i = 0; i < model.Faces[Thigh].A; i++) pose[i].Z -= 8;
+        Assert.Empty(Check());
+        // Move a single sheet vertex back across the support boundary.
+        pose[31].Z = -.6f;
+        Assert.Equal(leg, Check(true).Count != 0);
+        pose[corner].Z = -9;
+        if (arm) pose[model.Faces[Palm].C] = new(4, 5, -10);
+        var moved = Check(true);
+        Assert.Equal(enabled, moved.Count != 0);
+        Assert.Equal(enabled && arm, moved.Any(c => c.Part == LimbPart.Palm));
+        Assert.Equal(bind, first);
+
+        pass.Reset();
+        Assert.Empty(pass.QueryCurrentCandidates());
+        Assert.Equal(bind, pass.QueryBindCandidates());
+        Assert.Equal(moved, Check());
+        Assert.Equal(moved, Check(true));
+
+        // Move all faces clear of the bind root, retaining their relative overlap.
+        for (int i = 0; i < pose.Length; i++) pose[i].Y += 16;
+        Assert.Equal(enabled, Check().Count != 0);
+    }
+
+    [Fact]
+    public void InvalidPoseOrSkippedPanelDropsOldPairsAndCanRecover()
+    {
+        var model = Model(false, true);
+        var pass = PmxContacts.PrepareAutomatic(model, LimbSide.Right, ContactMode.Enhanced);
+        var pose = model.Vertices.Select(v => v.Position).ToArray();
+        var bones = model.Bones.Select(b => b.Position).ToArray();
+        var expected = Scan(model, true, true, pose).ToArray();
+        void Recover()
+        {
+            Assert.Empty(pass.QueryCurrentCandidates());
+            pass.Step(pose, bones);
+            Assert.Equal(expected, pass.QueryCurrentCandidates());
+        }
+
+        Recover();
+        pass.Step(pose, new Vector3[bones.Length]);
+        Recover();
+        var invalid = pose.ToArray();
+        invalid[0] = invalid[1];
+        Assert.True(Assert.Single(pass.Step(invalid, bones).Panels).Skipped);
+        Recover();
+        invalid = pose.ToArray();
+        invalid[model.Faces[Thigh].B].X = float.NaN;
+        Assert.True(Assert.Single(pass.Step(invalid, bones).Panels).Skipped);
+        Recover();
     }
 }

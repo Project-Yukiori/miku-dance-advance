@@ -11,7 +11,7 @@ cbuffer SkinConstants : register(b0) {
     uint HasSdef;
     uint HasQdef;
     uint HasWorld;
-    uint Pad0;
+    uint CorrectionCount;
     uint Pad1;
     float4 WorldR0;
     float4 WorldR1;
@@ -33,6 +33,13 @@ ByteAddressBuffer QdefDual : register(t6);
 ByteAddressBuffer MorphIndices : register(t7);
 ByteAddressBuffer MorphPositions : register(t8);
 ByteAddressBuffer MorphUvs : register(t9);
+// Matches SceneVertexCorrection. Indices are local to this range.
+struct VertexCorrection {
+    uint Index;
+    float3 Position;
+    float3 Normal;
+};
+StructuredBuffer<VertexCorrection> Corrections : register(t10);
 RWByteAddressBuffer OutputVertices : register(u0);
 
 float4 LoadFloat4(ByteAddressBuffer buf, int index) {
@@ -96,6 +103,18 @@ void AddBdefInfluence(int bone, float w, float3 vPos, float3 vNorm, inout float3
     normal += TransformNormalFromPalette(vNorm, SkinMatrices, bone) * w;
 }
 
+void StoreVertex(uint tid, float3 pos, float3 normal, float2 vUv) {
+    if (HasWorld != 0u) {
+        pos = pos.x * WorldR0.xyz + pos.y * WorldR1.xyz + pos.z * WorldR2.xyz + WorldR3.xyz;
+        normal = normal.x * NormalWorldR0.xyz + normal.y * NormalWorldR1.xyz + normal.z * NormalWorldR2.xyz;
+        float wnLenSq = dot(normal, normal);
+        normal = wnLenSq > 1e-12f ? normal * (1.0f / sqrt(wnLenSq)) : float3(0.0f, 0.0f, 0.0f);
+    }
+
+    uint outAddr = (RangeStart + tid) * 32u;
+    OutputVertices.Store4(outAddr, uint4(asuint(pos), asuint(normal.x)));
+    OutputVertices.Store4(outAddr + 16u, uint4(asuint(normal.y), asuint(normal.z), asuint(vUv)));
+}
 [numthreads(256, 1, 1)]
 void CSSkinVertices(uint3 dispatchId : SV_DispatchThreadID) {
     uint tid = dispatchId.x;
@@ -122,6 +141,20 @@ void CSSkinVertices(uint3 dispatchId : SV_DispatchThreadID) {
             if (idx < (int)tid) lo = mid + 1;
             else hi = mid - 1;
         }
+    }
+
+    // Absolute post-skin replacements keep the morphed UV. Skip the bone
+    // evaluation for these vertices and use the same placement as the rest.
+    uint first = 0u, end = CorrectionCount;
+    while (first < end) {
+        uint mid = first + (end - first) / 2u;
+        uint index = Corrections[mid].Index;
+        if (index == tid) {
+            StoreVertex(tid, Corrections[mid].Position, Corrections[mid].Normal, vUv);
+            return;
+        }
+        if (index < tid) first = mid + 1u;
+        else end = mid;
     }
 
     uint bAddr = tid * 36u;
@@ -192,14 +225,5 @@ void CSSkinVertices(uint3 dispatchId : SV_DispatchThreadID) {
         normal = rLenSq > 1e-12f ? restNormal * (1.0f / sqrt(rLenSq)) : float3(0.0f, 0.0f, 0.0f);
     }
 
-    if (HasWorld != 0u) {
-        pos = pos.x * WorldR0.xyz + pos.y * WorldR1.xyz + pos.z * WorldR2.xyz + WorldR3.xyz;
-        normal = normal.x * NormalWorldR0.xyz + normal.y * NormalWorldR1.xyz + normal.z * NormalWorldR2.xyz;
-        float wnLenSq = dot(normal, normal);
-        normal = wnLenSq > 1e-12f ? normal * (1.0f / sqrt(wnLenSq)) : float3(0.0f, 0.0f, 0.0f);
-    }
-
-    uint outAddr = (RangeStart + tid) * 32u;
-    OutputVertices.Store4(outAddr, uint4(asuint(pos), asuint(normal.x)));
-    OutputVertices.Store4(outAddr + 16u, uint4(asuint(normal.y), asuint(normal.z), asuint(vUv)));
+    StoreVertex(tid, pos, normal, vUv);
 }

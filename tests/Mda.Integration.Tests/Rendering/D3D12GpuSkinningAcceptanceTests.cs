@@ -143,6 +143,28 @@ public sealed class D3D12GpuSkinningAcceptanceTests(ITestOutputHelper output)
 
         var gpuMixed = ReadbackGpuVertices(retriedVb, mixedRef.Length);
         AssertVerticesMatch(mixedRef, gpuMixed, 0, mixedRef.Length, "MixedPlacedRangeWorld");
+
+        // Replacements are absolute, even on morphed vertices. Only the UV still comes
+        // from the morph. Place the corrected local position and normal exactly once.
+        var changes = new SceneVertexCorrections(model.VertexCount,
+            [new(1, new(2, 1, -1), Vector3.UnitY), new(3, new(0, -1, 2), Vector3.UnitX)]);
+        var corrected = new SceneDeformation(deformation, changes);
+        var placed = restSurface.Snapshot.WithDeferredRanges([new(0, corrected, world)]);
+        _ = runtime.Begin();
+        var correctedVb = cache.SkinnedVertexBuffer("acc-placed", placed.StaticVertexView, out bool copied);
+        cache.GpuSkinning.Skin(correctedVb, placed, copied);
+        runtime.Wait(runtime.Submit());
+        var actual = ReadbackGpuVertices(correctedVb, model.VertexCount);
+        Assert.False(corrected.IsMaterialized);
+        Assert.True(Matrix4x4.Invert(world, out var inverse));
+        foreach (var change in changes.Changes)
+        {
+            var vertex = actual[change.Index];
+            var expectedNormal = Vector3.Normalize(Vector3.TransformNormal(change.Normal, Matrix4x4.Transpose(inverse)));
+            Assert.True(Vector3.Distance(Vector3.Transform(change.Position, world), vertex.Position) <= MaxPositionError);
+            Assert.True(Vector3.Distance(expectedNormal, vertex.Normal) <= 1e-6f);
+            Assert.True(Vector2.Distance(singleRef[change.Index].Uv, vertex.Uv) <= MaxUvError);
+        }
     }
 
     private void AssertVerticesMatch(SceneVertex[] expected, SceneVertex[] actual, int start, int end, string label)

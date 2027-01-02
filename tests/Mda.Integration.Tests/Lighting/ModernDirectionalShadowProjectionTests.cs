@@ -13,6 +13,31 @@ namespace Mda.Integration.Tests;
 
 public sealed class ModernDirectionalShadowProjectionTests
 {
+    [Fact]
+    public void PostSkinExtremaExtendPlacedShadowBoundsWithoutReadingTheCpuSkin()
+    {
+        SceneVertex[] vertices = [new(Vector3.Zero, Vector3.UnitY, default),
+            new(Vector3.UnitX, Vector3.UnitY, default), new(Vector3.UnitZ, Vector3.UnitY, default)];
+        var mesh = new SceneSnapshot(vertices, [0, 1, 2],
+            [new("panel", 0, 3, Vector4.One, Vector3.Zero, Vector3.Zero, 1)],
+            world: Matrix4x4.CreateTranslation(4, 5, 6));
+        var binding = new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX);
+        var model = new SceneSkinningModel(vertices, [binding, binding, binding], [], 1);
+        var raw = new SceneDeformation(model, [Matrix4x4.Identity], [], [], [], null,
+            () => throw new InvalidOperationException());
+        var corrected = new SceneDeformation(raw, new SceneVertexCorrections(3,
+            [new(1, new(2, -1, 0), Vector3.UnitY)]));
+        var placed = mesh.WithDeferredRanges([new(0, corrected, Matrix4x4.CreateScale(3, 2, 1))]);
+        vertices[1] = vertices[1] with { Position = new(6, -2, 0) };
+        var expected = mesh.WithDeformedVertices(vertices);
+        Assert.Equal(ModernDirectionalShadowProjection.Fit(expected), ModernDirectionalShadowProjection.Fit(placed));
+        Assert.Equal(ModernDirectionalShadowProjection.Fit(expected, [0]), ModernDirectionalShadowProjection.Fit(placed, [0]));
+        Assert.True(PerCharacterShadowProjection.TryComputeMaterialWorldBounds(placed, [0], out var min, out var max));
+        Assert.Equal(new Vector3(4, 3, 6), min);
+        Assert.Equal(new Vector3(10, 5, 7), max);
+        Assert.False(corrected.IsMaterialized);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

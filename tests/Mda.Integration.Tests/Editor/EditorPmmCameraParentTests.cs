@@ -198,23 +198,21 @@ public sealed class EditorPmmCameraParentTests : IDisposable
     public void ParentPanAndZoomEditCameraSpaceEyeWithoutChangingRawDistance()
     {
         var pose = new PmmCameraPose(new(1, 2, -20), new(.31f, -.47f, .22f), -99, 40, true, 7, 0, true);
-        var pan = typeof(EditorViewportHost).GetMethod("PanCamera", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var zoom = typeof(EditorViewportHost).GetMethod("ZoomCamera", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var moved = (PmmCameraPose)pan.Invoke(null, [pose, 10f, -5f, 800])!;
-        float units = 40 * MathF.Tan(40 * MathF.PI / 360) / 800;
+        var moved = EditorViewportHost.PanCameraWithPreferences(pose, 10f, -5f, false, false, 1f);
+        const float units = .05f;
         Assert.InRange(Vector3.Distance(moved.LookAt, pose.LookAt + new Vector3(-10, -5, 0) * units), 0, .00001f);
         Assert.Equal(pose.Distance, moved.Distance);
         Assert.Equal(pose.IgnoreParentRotation, moved.IgnoreParentRotation);
-        var closer = (PmmCameraPose)zoom.Invoke(null, [moved, 120])!;
-        Assert.Equal(-18, closer.LookAt.Z);
+        var closer = EditorViewportHost.ZoomCameraWithPreferences(moved, 120, false, 1f);
+        Assert.Equal(-14, closer.LookAt.Z);
         Assert.Equal(moved.LookAt.X, closer.LookAt.X);
         Assert.Equal(moved.LookAt.Y, closer.LookAt.Y);
         Assert.Equal(pose.Distance, closer.Distance);
 
         var ordinary = pose with { ParentModelIndex = -1, IgnoreParentRotation = false };
-        var ordinaryZoom = (PmmCameraPose)zoom.Invoke(null, [ordinary, 120])!;
+        var ordinaryZoom = EditorViewportHost.ZoomCameraWithPreferences(ordinary, 120, false, 1f);
         Assert.Equal(ordinary.LookAt, ordinaryZoom.LookAt);
-        Assert.InRange(MathF.Abs(ordinaryZoom.Distance - ordinary.Distance * .9f), 0, .00001f);
+        Assert.InRange(MathF.Abs(ordinaryZoom.Distance - (ordinary.Distance + 6f)), 0, .00001f);
     }
 
     [Theory]

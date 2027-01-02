@@ -12,6 +12,10 @@ namespace Mda.App;
 
 public sealed partial class EditorViewportHost
 {
+    // Match the minimum extent used by RuntimeCameraPoseData.CreateCamera.
+    private const float MinimumProjectionDepth = .01f;
+    private const float MaximumNavigationDepth = 1_000_000;
+
     internal void ResetView() => ChangeCamera(OriginalCameraPose);
     internal void FocusOn(Vector3 target)
     {
@@ -69,7 +73,7 @@ public sealed partial class EditorViewportHost
         float z = MathF.Atan2(-right.Y, up.Y);
         if (horizontal < 1e-5f)
         { z = MathF.Atan2(up.X, right.X); y = 0; }
-        float depth = MathF.Max(.01f, MathF.Abs(pose.CameraDepth));
+        float depth = MathF.Max(MinimumProjectionDepth, MathF.Abs(pose.CameraDepth));
         return pose with { LookAt = world.Eye + forward * depth, Angle = new(x, y, z),
             Distance = -depth, ParentModelIndex = -1, ParentBoneIndex = 0, IgnoreParentRotation = false, ViewOffset = Vector2.Zero };
     }
@@ -83,42 +87,49 @@ public sealed partial class EditorViewportHost
         return pose with { Angle = pose.Angle + new Vector3(effectiveDy * radiansPerPixel, effectiveDx * radiansPerPixel, 0) };
     }
 
-    internal static PmmCameraPose PanCameraWithPreferences(PmmCameraPose pose, float dx, float dy, float height, bool invertX, bool invertY, float sensitivity)
+    internal static PmmCameraPose PanCameraWithPreferences(PmmCameraPose pose, float dx, float dy, bool invertX, bool invertY, float sensitivity)
     {
-        float scale = EditorPreferences.NormalizeCameraSensitivity(sensitivity);
-        float effectiveDx = (invertX ? -dx : dx) * scale;
-        float effectiveDy = (invertY ? -dy : dy) * scale;
-        return PanCamera(pose, effectiveDx, effectiveDy, height);
-    }
-
-    private static PmmCameraPose PanCamera(PmmCameraPose pose, float dx, float dy, float height)
-    {
-        var camera = pose.CreateCamera();
-        float unitsPerPixel = camera.OrthographicHeight / height;
-        if (pose.ParentModelIndex >= 0)
-            return pose with { LookAt = pose.LookAt + new Vector3(-dx, dy, 0) * unitsPerPixel };
-        var forward = Vector3.Normalize(camera.Target - camera.Eye);
-        var right = Vector3.Normalize(Vector3.Cross(camera.Up, forward));
-        var up = Vector3.Normalize(Vector3.Cross(forward, right));
-        return pose with { LookAt = pose.LookAt + (-dx * right + dy * up) * unitsPerPixel };
+        const float unitsPerPixel = .05f;
+        float scale = unitsPerPixel * EditorPreferences.NormalizeCameraSensitivity(sensitivity);
+        var offset = new Vector2(invertX ? dx : -dx, invertY ? -dy : dy) * scale;
+        // Fold just the drag delta into the interest using the PMM camera axes.
+        // A parented pose already stores the eye in camera space.
+        var lookAt = pose.ParentModelIndex >= 0
+            ? pose.LookAt + new Vector3(offset, 0)
+            : (pose with { ViewOffset = offset }).ToKeyframePose().LookAt;
+        return pose with { LookAt = lookAt };
     }
 
     internal static PmmCameraPose ZoomCameraWithPreferences(PmmCameraPose pose, int delta, bool invertZoom, float sensitivity)
     {
-        float scale = EditorPreferences.NormalizeCameraSensitivity(sensitivity);
-        float effectiveDelta = (invertZoom ? -(float)delta : (float)delta) * scale;
-        return ZoomCameraCore(pose, effectiveDelta);
+        const float wheelDelta = 120f;
+        const float unitsPerNotch = 6f;
+        float notches = delta / wheelDelta * EditorPreferences.NormalizeCameraSensitivity(sensitivity);
+        if (invertZoom) notches = -notches;
+        float depth = pose.CameraDepth;
+        // Imported values outside the navigation range must not snap back on the first tick.
+        float limit = MathF.Max(MaximumNavigationDepth, MathF.Abs(depth));
+        if (pose.Perspective)
+        {
+            // MMD moves the eye along its forward axis, including through zero.
+            depth = Math.Clamp(depth + notches * unitsPerNotch, -limit, limit);
+        }
+        else
+        {
+            // Orthographic extent is proportional to |depth|. Crossing zero would
+            // zoom back out, so keep a fixed magnification ratio and the original side.
+            const float extentPerNotch = .9f;
+            float extent = MathF.Max(MinimumProjectionDepth, MathF.Abs(depth));
+            float next = Math.Clamp(extent * MathF.Pow(extentPerNotch, notches), MinimumProjectionDepth, limit);
+            if (next == extent) return pose;
+            depth = depth > 0 ? next : -next;
+        }
+        return WithCameraDepth(pose, depth);
     }
 
-    private static PmmCameraPose ZoomCamera(PmmCameraPose pose, int delta) => ZoomCameraCore(pose, delta);
-
-    private static PmmCameraPose ZoomCameraCore(PmmCameraPose pose, float effectiveDelta)
-    {
-        float depth = Math.Clamp(MathF.Abs(pose.CameraDepth) * MathF.Pow(.9f, effectiveDelta / 120f), .05f, 1_000_000);
-        depth = pose.CameraDepth > 0 ? depth : -depth;
-        return pose.ParentModelIndex >= 0 ? pose with { LookAt = pose.LookAt with { Z = depth } }
+    private static PmmCameraPose WithCameraDepth(PmmCameraPose pose, float depth)
+        => pose.ParentModelIndex >= 0 ? pose with { LookAt = pose.LookAt with { Z = depth } }
             : pose with { Distance = depth };
-    }
 
     private PmmCameraPose EditableLocalCamera()
     {
@@ -169,19 +180,27 @@ public sealed partial class EditorViewportHost
         dragCamera = ActiveNavigationCamera();
     }
 
-    internal void ApplyOrbitDrag(float dx, float dy)
-        => ChangeCamera(OrbitCamera(dragCamera, dx, dy, InvertCameraOrbitX, InvertCameraOrbitY, CameraOrbitSensitivity));
+    // Pointer deltas are relative to mouse-down, but the wheel can move the eye mid-drag.
+    private PmmCameraPose DragPose() => WithCameraDepth(dragCamera, ActiveNavigationCamera().CameraDepth);
 
-    internal void ApplyPanDrag(float dx, float dy, float height)
-        => ChangeCamera(PanCameraWithPreferences(dragCamera, dx, dy, height, InvertCameraPanX, InvertCameraPanY, CameraPanSensitivity));
+    internal void ApplyOrbitDrag(float dx, float dy)
+        => ChangeCamera(OrbitCamera(DragPose(), dx, dy, InvertCameraOrbitX, InvertCameraOrbitY, CameraOrbitSensitivity));
+
+    internal void ApplyPanDrag(float dx, float dy)
+        => ChangeCamera(PanCameraWithPreferences(DragPose(), dx, dy, InvertCameraPanX, InvertCameraPanY, CameraPanSensitivity));
 
     internal void ApplyZoomWheel(int delta)
-        => ChangeCamera(ZoomCameraWithPreferences(ActiveNavigationCamera(), delta, InvertCameraZoom, CameraZoomSensitivity));
+    {
+        if (delta == 0) return;
+        var pose = ActiveNavigationCamera();
+        var zoomed = ZoomCameraWithPreferences(pose, delta, InvertCameraZoom, CameraZoomSensitivity);
+        if (zoomed != pose) ChangeCamera(zoomed);
+    }
 
     private void PanViewport(Avalonia.Vector delta)
     {
         if (Bounds.Height <= 0 || IsSuspended) return;
-        ApplyPanDrag((float)delta.X, (float)delta.Y, (float)Bounds.Height);
+        ApplyPanDrag((float)delta.X, (float)delta.Y);
     }
 
     private void RevertCameraDrag()

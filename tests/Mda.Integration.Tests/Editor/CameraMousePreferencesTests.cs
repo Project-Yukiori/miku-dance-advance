@@ -473,6 +473,44 @@ public sealed class CameraMousePreferencesTests : IAsyncDisposable
         return true;
     }, TestContext.Current.CancellationToken);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellingPilotDragRestoresThePreviousDraftState(bool hadDraft) => await session.Dispatch(() =>
+    {
+        var window = new EditorWindow(false);
+        var viewport = window.FindControl<EditorViewportHost>("SceneViewport")!;
+        viewport.IsVisible = false;
+        var shell = new EditorShellViewModel();
+        window.DataContext = shell;
+        try
+        {
+            viewport.SetCameraPilotMode(true);
+            var inspector = shell.SceneInspector;
+            if (hadDraft) inspector.SetCameraDraft(inspector.CameraPose with { Distance = -.05f });
+            var pose = inspector.CameraPose;
+            var manual = viewport.ManualCameraPose;
+            Assert.Equal(hadDraft, inspector.HasCameraDraft);
+            typeof(EditorViewportHost).GetMethod("BeginCameraDrag", Hidden)!.Invoke(viewport, null);
+            viewport.ApplyPanDrag(20, -10);
+            viewport.ApplyZoomWheel(120);
+            Assert.True(inspector.HasCameraDraft);
+            Assert.NotEqual(pose, inspector.CameraPose);
+            typeof(EditorViewportHost).GetMethod("RevertCameraDrag", Hidden)!.Invoke(viewport, null);
+            Assert.Equal(hadDraft, inspector.HasCameraDraft);
+            Assert.Equal(pose, inspector.CameraPose);
+            Assert.Equal(manual, viewport.ManualCameraPose);
+            Assert.False(shell.Workspace.IsDirty);
+            return true;
+        }
+        finally
+        {
+            typeof(EditorWindow).GetField("_closingConfirmed", Hidden)!.SetValue(window, true);
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }, TestContext.Current.CancellationToken);
+
     [Fact]
     public async Task RightClickContextMenuAndRightDragPanBindingsRemainUnchanged() => await session.Dispatch(() =>
     {

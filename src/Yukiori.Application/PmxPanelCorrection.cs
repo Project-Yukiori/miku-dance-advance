@@ -25,6 +25,8 @@ public sealed record PanelCorrectionStep(IReadOnlyDictionary<int, Vector3> Posit
 /// Assumes a short swing about the proximal joint, no twist, and linear
 /// cloth motion in the hip frame. Only tests outward triangles on this side
 /// clear of the capsule at both ends. Boxes use only skinned support.
+/// Uniformly reversed, isolated sheets may be reoriented once in bind space.
+/// Folds, conflicting normals and possible outer layers can prevent recovery.
 /// No body, joint or animation data is written.</summary>
 public sealed class PmxPanelCorrection
 {
@@ -56,6 +58,17 @@ public sealed class PmxPanelCorrection
             var f = model.Faces[i];
             return new(f.A, f.B, f.C);
         }
+        var center = .5 * (Point(model.Bones[hip].Position) + Point(model.Bones[otherHip].Position));
+        IEnumerable<Face> Surroundings(PanelRegion region)
+        {
+            var excluded = region.Faces.ToHashSet();
+            foreach (var limb in mapping.Contacts)
+                if (limb.Shape.Location is { Confidence: LimbConfidence.High, Evidence: { } support })
+                    excluded.UnionWith(support.SupportFaces);
+            for (int i = 0; i < model.Faces.Count; i++)
+                if (!excluded.Contains(i)) yield return Triangle(i);
+        }
+
         foreach (var region in mapping.Regions)
         {
             if (region.Rejection != PanelRejection.None) continue;
@@ -76,7 +89,9 @@ public sealed class PmxPanelCorrection
                 parts.Add(part);
             }
             if (surfaces.Count == 0) continue;
-            var panel = new LocalPanel(region.Faces.Select(Triangle).ToArray(), region.Transition,
+            var sheet = ProjectedContacts.OrientSheet(region.Faces.Select(Triangle).ToArray(), center,
+                i => Point(model.Vertices[i].Position), i => Point(model.Vertices[i].Normal), Surroundings(region));
+            var panel = new LocalPanel(sheet, region.Transition,
                 LimitOverThigh * evidence.Length, surfaces.ToArray());
             panels.Add((first, panel, parts.ToArray()));
         }

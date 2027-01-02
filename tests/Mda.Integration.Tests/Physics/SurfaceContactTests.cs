@@ -23,6 +23,60 @@ public sealed class SurfaceContactTests
     ];
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(-1, false)]
+    [InlineData(1, true)]
+    [InlineData(-1, true)]
+    public void MirroredSheetUsesBindOrientationAndKeepsSupportDirection(int sign, bool reverse)
+    {
+        var outward = new Point3(0, 0, sign);
+        var bind = Pose(0, sign * .05);
+        var cloth = (sign > 0) != reverse ? new Face(0, 1, 2) : new Face(0, 2, 1);
+        var body = sign > 0 ? new Face(3, 4, 5) : new Face(3, 5, 4);
+        Face[] sheet = ProjectedContacts.OrientSheet([cloth], default, i => bind[i], _ => outward, []);
+        System.Numerics.Vector3[] pose =
+        [
+            new(0, 0, sign * .05f), new(1, 0, sign * .05f), new(0, 1, sign * .05f),
+            new(0, 0, sign * .20f), new(1, 0, sign * -.10f), new(0, 1, sign * -.10f)
+        ];
+        Dictionary<int, System.Numerics.Vector3> changes = [];
+        int Crossings(Face support)
+        {
+            var panel = new LocalPanel(sheet, [], .125, [new(Side.Inside, [support], [0], [0, 1, 2])]);
+            var step = panel.Step(pose, default, outward, new(new(0, -1, 0), new(0, 2, 0)), changes);
+            Assert.False(step.Skipped);
+            return step.Witnesses[0];
+        }
+        Assert.Equal(0, Crossings(new(body.A, body.C, body.B)));
+        Assert.Empty(changes);
+        Assert.Equal(4, Crossings(body));
+        Assert.Single(changes);
+        Assert.InRange(sign * changes[0].Z, MathF.BitIncrement(.05f), .175f);
+        changes.Clear();
+        pose[2].Z = sign * -.02f;
+        Assert.Equal(0, Crossings(body));
+        Assert.Empty(changes);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void ReversedInnerOrAmbiguousSheetKeepsItsWinding(int sign)
+    {
+        var outward = new Point3(0, 0, sign);
+        Face[] sheet = [sign > 0 ? new(0, 2, 1) : new(0, 1, 2)];
+        var bind = Pose(sign * .1, sign * .05);
+        Face[] Orient(Point3 normal, params Face[] other) =>
+            ProjectedContacts.OrientSheet(sheet, default, i => bind[i], _ => normal, other);
+        Assert.Equal(sheet, Orient(outward, new Face(3, 4, 5)));
+        bind = Pose(sign * .05, sign * .05);
+        Assert.Equal(sheet, Orient(outward, new Face(3, 5, 4)));
+        Assert.Equal(sheet, Orient(-1 * outward));
+        Assert.Equal(sheet, Orient(X));
+        Assert.Equal(sheet, Orient(default));
+    }
+
+    [Theory]
     [InlineData(1, false, false)]
     [InlineData(-1, false, false)]
     [InlineData(1, false, true)]

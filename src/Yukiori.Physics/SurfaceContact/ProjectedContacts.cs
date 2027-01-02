@@ -33,10 +33,69 @@ internal static class ProjectedContacts
         public Point3 Weights(Point3 p, double det) => new(Orient(B, C, p) / det, Orient(C, A, p) / det, Orient(A, B, p) / det);
         public Box Bounds => new(new(A.X, B.X, C.X), new(A.Y, B.Y, C.Y));
     }
-    private readonly record struct Box(Point3 X, Point3 Y)
+    private readonly record struct Box(double Left, double Right, double Bottom, double Top)
     {
-        public bool Overlaps(Box cloth) =>
-            cloth.X.Min <= X.Max && cloth.X.Max >= X.Min && cloth.Y.Min <= Y.Max && cloth.Y.Max >= Y.Min;
+        public Box(Point3 x, Point3 y) : this(x.Min, x.Max, y.Min, y.Max) { }
+        public Box Union(Box other) => new(Math.Min(Left, other.Left), Math.Max(Right, other.Right),
+            Math.Min(Bottom, other.Bottom), Math.Max(Top, other.Top));
+        public bool Overlaps(Box other) =>
+            other.Left <= Right && other.Right >= Left && other.Bottom <= Top && other.Top >= Bottom;
+    }
+
+    // Establish one winding for the connected sheet, never per frame or per
+    // triangle. Keep face indices and use the same corner order for clipping,
+    // sweep witnesses, hinge limits and writeback. Support winding is independent.
+    internal static Face[] OrientSheet(Face[] sheet, Point3 center, Func<int, Point3> position,
+        Func<int, Point3> normal, IEnumerable<Face> surroundings)
+    {
+        Point3 outward = default;
+        foreach (var face in sheet)
+        {
+            var a = position(face.A);
+            var b = position(face.B);
+            var c = position(face.C);
+            var area = (b - a).Cross(c - a);
+            var horizontal = area with { Y = 0 };
+            // Require inward geometry about the upright hip axis, contradicted
+            // by the authored normals at every corner. Tangents are ambiguous.
+            if (horizontal.Dot(a + b + c - 3 * center) >= 0) return sheet;
+            foreach (int i in face.Ids)
+            {
+                var n = normal(i);
+                if (!n.IsFinite || n.Dot(area) >= -MinArea || n.Dot(horizontal) >= -MinArea)
+                    return sheet;
+            }
+            outward -= horizontal;
+        }
+        if (outward.Length() <= MinArea) return sheet;
+        var frame = new HipFrame(center, outward.Unit());
+        Triangle Project(Face f) => new(frame.Project(position(f.A)),
+            frame.Project(position(f.B)), frame.Project(position(f.C)));
+        if (!Exposed(sheet, surroundings, Project)) return sheet;
+        return Array.ConvertAll(sheet, f => new Face(f.A, f.C, f.B));
+    }
+
+    // Conservatively veto possible outer layers and coincident back copies,
+    // even when those surfaces have no permission to move. A folded sheet
+    // without a common outward projection also keeps its authored winding.
+    private static bool Exposed(Face[] sheet, IEnumerable<Face> surroundings, Func<Face, Triangle> project)
+    {
+        var bounds = project(sheet[0]).Bounds;
+        double near = double.PositiveInfinity;
+        foreach (var face in sheet)
+        {
+            var t = project(face);
+            if (t.Det >= -MinArea) return false;
+            bounds = bounds.Union(t.Bounds);
+            near = Math.Min(near, t.Heights.Min);
+        }
+        if (near <= DepthTolerance) return false;
+        foreach (var face in surroundings)
+        {
+            var t = project(face);
+            if (t.Heights.Max >= near - DepthTolerance && bounds.Overlaps(t.Bounds)) return false;
+        }
+        return true;
     }
 
     public static List<Hit> Collect(Panel mesh, Point3[] points, Surface[] surfaces)

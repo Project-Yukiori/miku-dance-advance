@@ -139,7 +139,8 @@ public sealed class PmxPanelRecognitionTests
 
     // Five rows, four joints per column and an independent thigh triangle.
     internal static PmxModel Grid(string anchors = Full, string kind = "still", float scale = 1,
-        bool anonymous = false, string? seam = null, bool allow = true, bool soft = false, bool arm = false)
+        bool anonymous = false, string? seam = null, bool allow = true, bool soft = false, bool arm = false,
+        Vector3? sheetNormal = null, bool reverseSheet = false)
     {
         var bones = new List<PmxBone>();
         int Joint(string name, Vector3 p, int parent = -1, int source = -1)
@@ -187,9 +188,9 @@ public sealed class PmxPanelRecognitionTests
                 bodies.Add(Body(parent, 1, 1));
             }
         }
-        void Vertex(Vector3 p, int bone, float share = 0) => vertices.Add(new()
+        void Vertex(Vector3 p, int bone, float share = 0, Vector3? normal = null) => vertices.Add(new()
         {
-            Position = scale * p, Normal = Vector3.UnitZ, Uv = default, AdditionalUvs = [],
+            Position = scale * p, Normal = normal ?? Vector3.UnitZ, Uv = default, AdditionalUvs = [],
             WeightType = PmxVertexWeightType.Bdef4, BoneIndices = new[] { bone, torso, -1, -1 },
             BoneWeights = new[] { 1 - share, share, 0, 0 }, EdgeScale = 1
         });
@@ -200,7 +201,8 @@ public sealed class PmxPanelRecognitionTests
             if (kind == "pants") bone = col < 3 ? 4 : 7;
             if (kind == "missing") bone = -1;
             int i = vertices.Count;
-            Vertex(Position(row, col), bone, row == 0 && anchors[col] == '1' ? seam == null ? .65f : .15f : 0);
+            Vertex(Position(row, col), bone,
+                row == 0 && anchors[col] == '1' ? seam == null ? .65f : .15f : 0, sheetNormal);
             if (kind == "invalidTotal") ((float[])vertices[i].BoneWeights)[0] *= .99f;
             if (kind == "interiorPin" && row == 1 && col == 1)
             {
@@ -212,6 +214,12 @@ public sealed class PmxPanelRecognitionTests
             faces.Add(new(i - Columns - 1, i - Columns, i));
             faces.Add(new(i - Columns - 1, i, i - 1));
         }
+        if (reverseSheet)
+            for (int i = 0; i < faces.Count; i++)
+            {
+                var (a, b, c) = faces[i];
+                faces[i] = new(a, c, b);
+            }
         if (kind == "shared") faces.Add(new(34, 0, 3));
         if (kind == "winding") faces[0] = new(0, 8, 1);
         if (kind == "flat") vertices[8] = vertices[1];

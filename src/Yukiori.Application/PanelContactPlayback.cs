@@ -31,8 +31,8 @@ public interface IPanelContactConsumer
     void Consume(PanelContactFrame frame, ReadOnlySpan<SceneVertex> vertices);
 }
 
-internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCorrection left,
-    IPanelContactConsumer[] consumers)
+internal sealed partial class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCorrection left,
+    IPanelContactConsumer[] consumers, Physics.SurfaceContact.PanelNormals? normals)
 {
     private long version;
     private (Matrix4x4[] Bones, MorphPose? Morphs, PanelCorrectionStep Right, PanelCorrectionStep Left)? committed;
@@ -44,7 +44,7 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
     public PanelContactPlayback Restart(Formats.PmxModel model)
     {
         var pair = CreatePair(model);
-        return new(pair.Right, pair.Left, consumers) { version = version };
+        return new(pair.Right, pair.Left, consumers, normals) { version = version, displayVersion = displayVersion };
     }
 
     private (PmxPanelCorrection Right, PmxPanelCorrection Left) CreatePair(Formats.PmxModel model)
@@ -57,6 +57,7 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
 
     private void ClearHistory()
     {
+        cutDisplayHistory = true;
         right.Reset();
         left.Reset();
         committed = null;
@@ -115,6 +116,12 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
 
         // A draft is a replacement display, not another endpoint of the sweep. Evaluate it
         // statically with the same permissions. Never decay or overwrite the live history.
+        Publish(pose, vertices, EvaluateDisplay(model, pose, origin, vertices), preview: true);
+    }
+
+    private (PanelCorrectionStep Right, PanelCorrectionStep Left) EvaluateDisplay(
+        Formats.PmxModel model, CharacterSample pose, CharacterSample? origin, SceneVertex[]? vertices)
+    {
         var pair = draft ??= CreatePair(model);
         // A fractional display can differ from the last tick even after undo. Hold
         // release at its current age, but reapply limits on the actual displayed sheet.
@@ -126,7 +133,7 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
         var result = Evaluate(pose, vertices, pair.Right, pair.Left);
         pair.Right.Reset();
         pair.Left.Reset();
-        Publish(pose, vertices, result, preview: true);
+        return result;
     }
 
     private SceneVertex[]? ResolveVertices(CharacterSample pose)
@@ -153,6 +160,7 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
         (PanelCorrectionStep Right, PanelCorrectionStep Left) result, bool preview)
     {
         var frame = new PanelContactFrame(++version, pose.Deformation, result.Right, result.Left) { IsPreview = preview };
+        if (WritesPreview) visible = (pose, result.Right, result.Left);
         HasPreview = preview;
         foreach (var consumer in consumers) consumer.Consume(frame, vertices);
     }
@@ -217,7 +225,7 @@ public sealed partial class SceneAnimationSession
     {
         for (int i = 0; i < entries.Length; i++)
             if (entries[i].Controller?.PanelContacts is { } contacts)
-                candidate.entries[i].Controller!.BindPanelContacts(contacts.Restart(entries[i].Motion!.Model));
+                candidate.BindContacts(i, contacts.Restart(entries[i].Motion!.Model));
     }
 
     /// <summary>Mark a discontinuous change of the bound actor's local pose before the next
@@ -240,17 +248,22 @@ public sealed partial class SceneAnimationSession
     /// without rebinding to preserve history. This pass does not edit the rendered scene.</summary>
     public void SetPanelContactConsumers(Guid objectId, IEnumerable<IPanelContactConsumer> consumers,
         ContactMode mode = ContactMode.Off, string? modelSha256 = null, LimbProfile? profile = null)
+        => SetContacts(objectId, consumers, mode, modelSha256, profile, writePreview: false);
+
+    private void SetContacts(Guid objectId, IEnumerable<IPanelContactConsumer> consumers, ContactMode mode,
+        string? modelSha256, LimbProfile? profile, bool writePreview)
     {
         RequireHealthy();
         ArgumentNullException.ThrowIfNull(consumers);
         var targets = consumers.ToArray();
         if (targets.Any(c => c is null)) throw new ArgumentException("Null contact consumer.", nameof(consumers));
-        var entry = entries[Index(objectId)];
-        if (entry.Controller is not { SupportsPhysics: true, PhysicsEnabled: true } controller)
+        int index = Index(objectId);
+        var entry = entries[index];
+        if (entry.Controller is not { SupportsPhysics: true, PhysicsEnabled: true })
             throw new InvalidOperationException("Panel playback requires an active rigid actor.");
-        if (targets.Length == 0)
+        if (targets.Length == 0 && (!writePreview || mode == ContactMode.Off))
         {
-            controller.BindPanelContacts(null);
+            BindContacts(index, null);
             return;
         }
         var model = entry.Motion!.Model;
@@ -258,6 +271,8 @@ public sealed partial class SceneAnimationSession
             : PmxContacts.PrepareAutomatic(model, LimbSide.Right, mode,
                 modelSha256 ?? throw new ArgumentNullException(nameof(modelSha256)), profile);
         var left = new PmxPanelCorrection(model, LimbSide.Left, mode, right.Mapping);
-        controller.BindPanelContacts(new(right, left, targets));
+        var normals = writePreview && (right.HasPanels || left.HasPanels)
+            ? PrepareNormals(model, right.Mapping) : null;
+        BindContacts(index, new(right, left, targets, normals));
     }
 }

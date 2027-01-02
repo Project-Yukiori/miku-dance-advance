@@ -86,6 +86,7 @@ public sealed class YukioriThreeEBoundaryTests
         "MmdMorphMotionAdapter.cs",
         "ModelTexturePath.cs",
         "PanelContactPlayback.cs",
+        "PanelContactPreview.cs",
         "PanelSkin.cs",
         "PlaybackStepPlan.cs",
         "PmxCharacterLoader.cs",

@@ -20,6 +20,21 @@ public sealed partial class SceneProjectSession
         animation.SetPanelContactConsumers(objectId, consumers, mode, modelSha256, profile);
     }
 
+    /// <inheritdoc cref="SceneAnimationSession.GetPanelPreviewHistory"/>
+    public PanelPreviewHistory? GetPanelPreviewHistory(Guid objectId)
+    {
+        RequireIdle();
+        return animation.GetPanelPreviewHistory(objectId);
+    }
+
+    /// <inheritdoc cref="SceneAnimationSession.SetPanelContactPreview"/>
+    public void SetPanelContactPreview(Guid objectId, ContactMode mode = ContactMode.Off,
+        IEnumerable<IPanelContactConsumer>? consumers = null, string? modelSha256 = null, LimbProfile? profile = null)
+    {
+        RequireIdle();
+        animation.SetPanelContactPreview(objectId, mode, consumers, modelSha256, profile);
+    }
+
     /// <inheritdoc cref="SceneAnimationSession.MarkPanelContactTeleport"/>
     public void MarkPanelContactTeleport(Guid objectId)
     {

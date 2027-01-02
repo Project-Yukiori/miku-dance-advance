@@ -37,13 +37,13 @@ internal static class PanelRebound
     // A saturated contact can spend its entire budget in one step
     // when a blocking limb moves away. Limit only the rise under continued
     // one-sided pressure, leaving release, pinches and sweeps to their solvers.
-    internal static void LimitRise(Panel mesh, List<Hit> hits, double[] caps, int sign,
+    internal static bool LimitRise(Panel mesh, List<Hit> hits, double[] caps, int sign,
         double[] demand, double[]? previous, double[] current)
     {
         double[]? excess = null;
         foreach (var hit in hits)
         {
-            if (hit.Sign != sign || hit.IsSwept) return;
+            if (hit.Sign != sign || hit.IsSwept) return false;
             var face = mesh.Faces[hit.Face];
             double reach = hit.Weights.Dot(face.Sample(caps));
             double remaining = hit.Depth - reach;
@@ -55,10 +55,11 @@ internal static class PanelRebound
             excess[face.B] = Math.Max(excess[face.B], remaining);
             excess[face.C] = Math.Max(excess[face.C], remaining);
         }
-        if (excess == null) return;
+        if (excess == null) return false;
 
         // Include the incident hinges. Allow one budget per step scaled
         // by the fraction of the local demand that can actually be met.
+        bool changed = false;
         var near = mesh.OneRingMaximum(excess);
         for (int i = 0; i < current.Length; i++)
         {
@@ -66,11 +67,15 @@ internal static class PanelRebound
             if (near[i] == 0 || sign * start < 0) continue;
             double rise = caps[i] * (caps[i] / (caps[i] + near[i]));
             if (sign * (current[i] - start) > rise)
+            {
                 current[i] = start + sign * rise;
+                changed = true;
+            }
         }
+        return changed;
     }
 
-    internal static void ReserveClearance(Panel mesh, List<Hit> hits, double[] current, double[] target)
+    internal static bool ReserveClearance(Panel mesh, List<Hit> hits, double[] current, double[] target)
     {
         // Reserve clearance per witness, counting only changes toward its surface.
         // A later bound can remove a helpful contribution. Take minima against the
@@ -93,7 +98,13 @@ internal static class PanelRebound
             if (b > 0) factors[face.B] = Math.Min(factors[face.B], scale);
             if (c > 0) factors[face.C] = Math.Min(factors[face.C], scale);
         }
+        bool changed = false;
         for (int i = 0; i < target.Length; i++)
-            if (factors[i] < 1) target[i] = current[i] + factors[i] * (target[i] - current[i]);
+        {
+            if (factors[i] >= 1) continue;
+            target[i] = current[i] + factors[i] * (target[i] - current[i]);
+            changed = true;
+        }
+        return changed;
     }
 }

@@ -46,6 +46,8 @@ public sealed partial class SceneAnimationSession : IDisposable
     private sealed record Entry(RuntimeSceneObject Object, SceneActorMotion? Motion, CharacterAnimationController? Controller,
         ICharacterPhysicsBackend? Backend, OriginalFrameScene LocalFrame, ActorClock? Clock = null, EditableSceneObject? EditorObject = null)
     {
+        public OriginalFrameScene? PanelFrame { get; init; }
+
         public double MotionFrame(double sceneFrame) =>
             Math.Clamp(Clock?.At(sceneFrame) ?? sceneFrame, 0, Controller!.DurationFrames);
     }
@@ -778,6 +780,7 @@ public sealed partial class SceneAnimationSession : IDisposable
 
     private OriginalFrameScene Compose(Entry[] input, OriginalFrameScene? baseline)
     {
+        ApplyPanelPreviews(input);
         var resolvedLighting = ResolveLighting(input, lighting);
         int visibleCount = 0;
         for (int i = 0; i < input.Length; i++)

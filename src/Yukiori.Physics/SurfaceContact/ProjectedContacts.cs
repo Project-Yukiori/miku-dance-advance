@@ -197,21 +197,22 @@ internal static class ProjectedContacts
             {
                 if (!bounds.Overlaps(box)) continue;
                 bool mixed = cloth.Heights.Min <= 0;
-                bool active = mixed ? Crosses(cloth, body) : crossing;
+                bool active = facing == sign && (mixed ? Crosses(cloth, body) : crossing);
                 // Only the expected side can drive motion. A separated
                 // limb behind the sheet can still block a push or a tail
                 // into its near wall, irrespective of the limb's role.
-                if (active && facing != sign) continue;
                 if (!active && (body.Heights.Min > cloth.Heights.Max + reach ||
                     cloth.Heights.Min > body.Heights.Max + reach)) continue;
                 Intersect(index, cloth, face, body, det, facing, surface.Axis, active ? hits : separated, mixed);
             }
         }
+        // A strict crossing with only a back wall has no driving pressure.
+        // Keep its distance bound through tangency and changes in tilt. When
+        // this limb is driving, its own far wall must not stop the correction.
+        bool driving = hits.Any(h => h.Depth > DepthTolerance);
         foreach (var hit in separated)
         {
-            // A back wall can pass through zero gap without an activating
-            // crossing. Bound the push by its distance on either side of
-            // tangency so a tiny oscillation cannot toggle the entire load.
+            if (hit.Sign != sign && driving) continue;
             double depth = hit.Sign == sign ? hit.Depth : -Math.Abs(hit.Depth);
             if (depth <= 0 && depth >= -reach) clearances.Add(hit with { Depth = depth });
         }

@@ -348,9 +348,10 @@ public sealed class SurfaceContactTests
             new(0, 0, 1 + sign * .5f), new(1, 0, 1 - sign * .125f), new(0, 1, 1 - sign * .125f),
             new(0, 0, 1), new(1, 0, 1), new(0, 1, 1)
         ];
-        float Step(float gap)
+        float Step(float gap, bool tilt = false)
         {
             for (int i = 6; i < 9; i++) pose[i].Z = 1 + sign * gap;
+            if (tilt) pose[6].Z = 1 - sign * gap;
             Dictionary<int, System.Numerics.Vector3> changes = [];
             var step = panel.Step(pose, default, new(0, 0, 1), axis, changes);
             Assert.True(step.Witnesses[0] > 0);
@@ -362,6 +363,10 @@ public sealed class SurfaceContactTests
         const float tiny = 1f / 65536;
         for (int i = 0; i < 8; i++)
             Assert.InRange(Step(i % 2 == 0 ? tiny : -tiny), 0, tiny);
+        // Tilting one corner across the cloth creates a strict crossing,
+        // but the back wall still cannot supply a driving witness.
+        for (int i = 0; i < 8; i++)
+            Assert.InRange(Step(tiny, tilt: i % 2 != 0), 0, tiny);
         Assert.Equal(0, Step(0));
         Assert.InRange(Step(1), MathF.BitIncrement(0), MathF.BitDecrement(.125f));
 
@@ -378,6 +383,16 @@ public sealed class SurfaceContactTests
         Assert.Equal(.125f, next);
         panel.Reset();
         Assert.Equal(.125f, Step(1));
+
+        // With both triangles on a single driving limb the back wall
+        // must not block the pressure from its own forward face.
+        panel = new LocalPanel(Triangle, [], .125,
+            [new((Side)sign, [Oriented(3), new(blocker.A, blocker.C, blocker.B)], [0], [0, 1, 2])]);
+        for (int i = 6; i < 9; i++) pose[i].Z = 1 - sign * tiny;
+        Dictionary<int, System.Numerics.Vector3> changes = [];
+        var combined = panel.Step(pose, default, new(0, 0, 1), axis, changes);
+        Assert.True(Assert.Single(combined.Witnesses) > 0);
+        Assert.Equal(.125f, sign * (changes[0].Z - 1));
     }
 
     [Theory]

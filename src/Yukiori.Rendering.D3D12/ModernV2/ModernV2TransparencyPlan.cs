@@ -160,7 +160,7 @@ internal sealed class ModernV2TransparencyPlan(int width, int height, int sample
         foreach (var range in scene.DeformationRanges)
         {
             var deformation = range.Deformation;
-            if (range.Start != end || deformation.Morphs is { Indices.Length: > 0 })
+            if (range.Start != end || deformation.Morphs is { Indices.Length: > 0 } || deformation.Corrections != null)
                 return double.PositiveInfinity;
             end += range.Count;
             foreach (var b in deformation.Model.Bindings)

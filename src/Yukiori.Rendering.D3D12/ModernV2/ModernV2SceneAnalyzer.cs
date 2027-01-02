@@ -2227,6 +2227,11 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         var range = ranges[r];
         int index = vertex - range.Start;
         var deformation = range.Deformation;
+        if (TryGetCorrection(deformation, index, out var correction))
+        {
+            var absolute = Vector3.Abs(correction.Position);
+            return Math.Max(1, Math.Max(absolute.X, Math.Max(absolute.Y, absolute.Z))) * ModernV2TransparencyPlan.Norm(range.World);
+        }
         var binding = deformation.Model.Bindings[index];
         int slots = binding.Kind switch
         {
@@ -2620,6 +2625,26 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         return -1;
     }
 
+    private readonly record struct CorrectionIndex(int Index) : IComparable<SceneVertexCorrection>
+    {
+        public int CompareTo(SceneVertexCorrection other) => Index.CompareTo(other.Index);
+    }
+
+    private static bool TryGetCorrection(SceneDeformation pose, int index, out SceneVertexCorrection value)
+    {
+        if (pose.Corrections is { } corrections)
+        {
+            int slot = corrections.Changes.BinarySearch(new CorrectionIndex(index));
+            if (slot >= 0)
+            {
+                value = corrections.Changes[slot];
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
     private static (Vector3 Pos, Vector3 Normal) SkinDeferredVertexWorld(
         int vertex,
         IReadOnlyList<SceneDeformationRange> ranges,
@@ -2638,25 +2663,17 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
 
         var range = ranges[rangeIdx];
         int localIdx = vertex - range.Start;
+        // Match the absolute replacement used by the surface and outline shaders.
+        if (TryGetCorrection(range.Deformation, localIdx, out var change))
+            return Place(change.Position, change.Normal);
+
         var model = range.Deformation.Model;
         var restV = model.RestVertices[localIdx];
         Vector3 localPos = restV.Position;
         if (range.Deformation.Morphs is { } morphs)
         {
-            var mIndices = morphs.Indices;
-            int lo = 0, hi = mIndices.Length - 1;
-            while (lo <= hi)
-            {
-                int mid = lo + ((hi - lo) >> 1);
-                int idx = mIndices[mid];
-                if (idx == localIdx)
-                {
-                    localPos += morphs.Positions[mid];
-                    break;
-                }
-                if (idx < localIdx) lo = mid + 1;
-                else hi = mid - 1;
-            }
+            int slot = morphs.Indices.BinarySearch(localIdx);
+            if (slot >= 0) localPos += morphs.Positions[slot];
         }
 
         var bind = model.Bindings[localIdx];
@@ -2755,13 +2772,18 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         if (skinnedNormal.LengthSquared() <= 1e-12f)
             skinnedNormal = restV.Normal;
 
-        var combinedWorld = range.World * sceneWorld;
-        Matrix4x4 combinedNormalWorld = Matrix4x4.Invert(combinedWorld, out var invCombined)
-            ? Matrix4x4.Transpose(invCombined)
-            : sceneNormalWorld;
-        return (
-            Vector3.Transform(skinnedPos, combinedWorld),
-            SafeNormalizeOrZero(Vector3.TransformNormal(skinnedNormal, combinedNormalWorld)));
+        return Place(skinnedPos, skinnedNormal);
+
+        (Vector3 Pos, Vector3 Normal) Place(Vector3 position, Vector3 normal)
+        {
+            var combinedWorld = range.World * sceneWorld;
+            Matrix4x4 combinedNormalWorld = Matrix4x4.Invert(combinedWorld, out var invCombined)
+                ? Matrix4x4.Transpose(invCombined)
+                : sceneNormalWorld;
+            return (
+                Vector3.Transform(position, combinedWorld),
+                SafeNormalizeOrZero(Vector3.TransformNormal(normal, combinedNormalWorld)));
+        }
     }
 
     internal static (Vector3 Center, Vector3 Forward, Vector3 Right) ComputeFaceBasisWorld(

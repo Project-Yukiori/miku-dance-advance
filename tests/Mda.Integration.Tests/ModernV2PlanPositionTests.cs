@@ -45,6 +45,38 @@ public sealed class ModernV2PlanPositionTests
     }
 
     [Fact]
+    public void TransparencyUsesPlacedReplacementsForCoverageAndDepthWithoutReapplyingSkin()
+    {
+        var mesh = D3D12OriginalFrameTests.Alpha(false, 0, .25f).Surface.Snapshot;
+        var binding = new SceneSkinBinding(SceneSkinKind.Bdef1, 0, -1, -1, -1, Vector4.UnitX);
+        var model = new SceneSkinningModel(mesh.Vertices[4..], [binding, binding, binding, binding], [], 1);
+        var raw = new SceneDeformation(model, [Matrix4x4.CreateTranslation(0, 0, 1)], [], [], [], null,
+            () => throw new InvalidOperationException());
+        var shift = Matrix4x4.CreateTranslation(0, 0, .5f);
+        var analyzer = new ModernV2SceneAnalyzer(null!, null!);
+        var replacement = new SceneVertexCorrections(4,
+            [new(0, new(-1, -1, -4), -Vector3.UnitZ), new(2, new(1, 1, -4), -Vector3.UnitZ)]);
+        var contact = new SceneDeformation(raw, replacement);
+        foreach (var pose in new[] { raw, contact, raw })
+        {
+            var scene = mesh.WithDeferredRanges([new(4, pose, shift)]);
+            var corrected = pose == contact;
+            Plan(analyzer, scene, [0, 1], Matrix4x4.Identity, 64, 64, 1, null);
+            var positions = Positions(analyzer);
+            Assert.Equal(corrected ? -3.5f : 1.75f, positions[4].Z);
+            Assert.Equal(1.75f, positions[5].Z);
+            Assert.Equal(positions[4].Z, positions[6].Z);
+            List<int> color = [0, 1];
+            analyzer.BuildSortedTranslucentDraws(scene, mesh.Camera, color, out _, out _, out _, out _, editorDepth: false);
+            Assert.Equal(corrected ? new[] { 0, 1 } : new[] { 1, 0 }, color);
+            List<int> depth = [0, 1];
+            analyzer.BuildSortedTranslucentDraws(scene, mesh.Camera, depth, out _, out _, out _, out _, editorDepth: true);
+            Assert.Equal(color, depth);
+            Assert.False(pose.IsMaterialized);
+        }
+    }
+
+    [Fact]
     public void FailedFirstFillLeavesNoPlaceholderAndTheSameKeyCanRecover()
     {
         var analyzer = new ModernV2SceneAnalyzer(null!, null!);

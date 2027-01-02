@@ -209,12 +209,27 @@ public sealed class SurfaceContactTests
     [InlineData(-1, false, true)]
     [InlineData(1, true, true)]
     [InlineData(-1, true, true)]
-    public void LocalClearanceBoundsBothContactAndRelease(int sign, bool release, bool history)
+    public void LocalClearanceBoundsBothContactAndRelease(int sign, bool release, bool history) =>
+        CheckClearance(sign, release, history, behind: false);
+
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(-1, false, false)]
+    [InlineData(1, true, true)]
+    [InlineData(-1, true, true)]
+    public void SeparatedLimbBehindTheSheetStillBoundsTravel(int sign, bool release, bool history) =>
+        CheckClearance(sign, release, history, behind: true);
+
+    private static void CheckClearance(int sign, bool release, bool history, bool behind)
     {
         var axis = new Segment(new(0, -1, 0), new(0, 2, 0));
         LocalSurface Surface(int direction, int i) => new((Side)direction,
             [direction > 0 ? new(i, i + 1, i + 2) : new(i, i + 2, i + 1)], [0], [0, 1, 2]);
-        var panel = new LocalPanel(Triangle, [], .25, [Surface(sign, 3), Surface(-sign, 6)]);
+        // A second limb may already be behind the sheet. Its far side
+        // cannot trigger pressure, but the near wall still blocks travel.
+        var blocker = Surface(-sign, 6);
+        if (behind) blocker = blocker with { Side = (Side)sign };
+        var panel = new LocalPanel(Triangle, [], .25, [Surface(sign, 3), blocker]);
         System.Numerics.Vector3[] pose =
         [
             new(0, 0, 1), new(1, 0, 1), new(0, 1, 1),
@@ -314,6 +329,63 @@ public sealed class SurfaceContactTests
         double height = (1 - (u + v) / 4) * q[0].Z + u / 4 * q[1].Z + v / 4 * q[2].Z;
         Assert.Equal(sign * .05, height, 12);
         Assert.Equal(p[3..7], q[3..7]);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void SustainedOverloadResumesWithoutASnapWhenClearanceOpens(int sign)
+    {
+        var axis = new Segment(new(0, -1, 0), new(0, 2, 0));
+        Face Oriented(int i) => sign > 0 ? new(i, i + 1, i + 2) : new(i, i + 2, i + 1);
+        var blocker = Oriented(6);
+        var panel = new LocalPanel(Triangle, [], .125,
+            [new((Side)sign, [Oriented(3)], [0], [0, 1, 2]),
+             new((Side)sign, [new(blocker.A, blocker.C, blocker.B)], [0], [0, 1, 2])]);
+        System.Numerics.Vector3[] pose =
+        [
+            new(0, 0, 1), new(1, 0, 1), new(0, 1, 1),
+            new(0, 0, 1 + sign * .5f), new(1, 0, 1 - sign * .125f), new(0, 1, 1 - sign * .125f),
+            new(0, 0, 1), new(1, 0, 1), new(0, 1, 1)
+        ];
+        float Step(float gap)
+        {
+            for (int i = 6; i < 9; i++) pose[i].Z = 1 + sign * gap;
+            Dictionary<int, System.Numerics.Vector3> changes = [];
+            var step = panel.Step(pose, default, new(0, 0, 1), axis, changes);
+            Assert.True(step.Witnesses[0] > 0);
+            Assert.Equal(0, step.Witnesses[1]);
+            return sign * (changes[0].Z - 1);
+        }
+        Assert.Equal(.03125f, Step(.03125f));
+        float next = Step(1);
+        Assert.InRange(next, MathF.BitIncrement(.03125f), MathF.BitDecrement(.125f));
+        for (int i = 0; i < 4; i++)
+        {
+            float prior = next;
+            next = Step(1);
+            Assert.InRange(next, prior, .125f);
+        }
+        Assert.Equal(.125f, next);
+        panel.Reset();
+        Assert.Equal(.125f, Step(1));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void SaturatedEdgeDoesNotBendItsNeighborsAtTheExpenseOfContact(int sign)
+    {
+        // The load is at the midpoint of a shared edge. Both endpoints
+        // can travel .03 without bending either wing by ten degrees.
+        Point3[] p = [default, X, Y, new(0, -1, 0), new(.5, 0, sign * .5), new(.6, .1, 0), new(.4, .1, 0)];
+        var sheet = new Panel([new(0, 1, 2), new(1, 0, 3)]);
+        var solver = new SurfaceContactSolver(sheet, [.03, .03, .3, .3]);
+        var body = sign > 0 ? new Face(4, 5, 6) : new Face(4, 6, 5);
+        var result = solver.Solve(p, X, Y, [new((Side)sign, [body])]);
+        double depth = sign * (p[4].Z - (result.Positions[0].Z + result.Positions[1].Z) / 2);
+        Assert.Equal(.47, depth, 12);
+        Assert.True(new Panel.Snapshot(sheet, p).Allows(result.Positions));
     }
 
     [Fact]

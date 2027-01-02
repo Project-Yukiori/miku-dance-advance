@@ -34,6 +34,41 @@ internal static class PanelRebound
         return target;
     }
 
+    // A saturated contact can spend its entire budget in one step
+    // when a blocking limb moves away. Limit only the rise under continued
+    // one-sided pressure, leaving release, pinches and sweeps to their solvers.
+    internal static void LimitRise(Panel mesh, List<Hit> hits, double[] caps, int sign,
+        double[] previous, double[] current)
+    {
+        double[]? excess = null;
+        foreach (var hit in hits)
+        {
+            if (hit.Sign != sign || hit.IsSwept) return;
+            var face = mesh.Faces[hit.Face];
+            double reach = hit.Weights.Dot(face.Sample(caps));
+            double remaining = hit.Depth - reach;
+            if (reach <= 0 || remaining <= ProjectedContacts.DepthTolerance) continue;
+            // History elsewhere on the panel must not delay a new impact.
+            if ((sign * face.Sample(previous)).Max <= 0) continue;
+            excess ??= new double[mesh.Count];
+            excess[face.A] = Math.Max(excess[face.A], remaining);
+            excess[face.B] = Math.Max(excess[face.B], remaining);
+            excess[face.C] = Math.Max(excess[face.C], remaining);
+        }
+        if (excess == null) return;
+
+        // Include the incident hinges. Allow one budget per step scaled
+        // by the fraction of the local demand that can actually be met.
+        var near = mesh.OneRingMaximum(excess);
+        for (int i = 0; i < current.Length; i++)
+        {
+            if (near[i] == 0 || sign * previous[i] < 0) continue;
+            double rise = caps[i] * (caps[i] / (caps[i] + near[i]));
+            if (sign * (current[i] - previous[i]) > rise)
+                current[i] = previous[i] + sign * rise;
+        }
+    }
+
     internal static void ReserveClearance(Panel mesh, List<Hit> hits, double[] current, double[] target)
     {
         // Reserve clearance per witness, counting only changes toward its surface.

@@ -13,32 +13,39 @@ namespace Yukiori.Physics.SurfaceContact;
 /// rejection here. Keep touching boxes and apply permissions separately per source.</summary>
 internal sealed class PanelContactIndex
 {
-    private readonly record struct Node(Box Bounds, int Left, int Right, int Face);
-    private readonly record struct Source(Box[] Support, bool[] Allowed);
-    private readonly Source[] sources;
-    private readonly Node[] tree;
-    private readonly Box[] direct;
+    private readonly record struct Node(int Left, int Right, int Face);
+    private sealed record Bounds(Box[] Panel, Box[][] Support);
 
-    public PanelContactIndex(Face[] sheet, LocalSurface[] surfaces, Func<int, Point3> project)
+    private readonly Face[] sheet;
+    private readonly LocalSurface[] sources;
+    private readonly bool[][] allowed;
+    private readonly Node[] tree;
+    private readonly Bounds bind, current;
+    private bool hasPose;
+
+    public PanelContactIndex(Face[] sheet, LocalSurface[] surfaces, Point3[] projected)
     {
-        Box Bounds(Face f) => new(project(f.A), project(f.B), project(f.C));
-        sources = Array.ConvertAll(surfaces, surface =>
+        this.sheet = sheet;
+        sources = surfaces;
+        allowed = Array.ConvertAll(surfaces, surface =>
         {
-            var allowed = new bool[sheet.Length];
-            foreach (int i in surface.AllowedFaces) allowed[i] = true;
-            return new Source(Array.ConvertAll(surface.Support, Bounds), allowed);
+            var mask = new bool[sheet.Length];
+            foreach (int i in surface.AllowedFaces) mask[i] = true;
+            return mask;
         });
 
-        var boxes = Array.ConvertAll(sheet, Bounds);
-        if (sheet.Length <= 1 || sources.Sum(s => s.Support.Length) <= 1)
-        {
-            direct = boxes;
-            tree = [];
-            return;
-        }
+        bool direct = sheet.Length <= 1 || sources.Sum(s => s.Support.Length) <= 1;
+        tree = direct ? [] : new Node[checked(2 * sheet.Length - 1)];
+        Bounds Allocate() => new(new Box[direct ? sheet.Length : tree.Length],
+            Array.ConvertAll(surfaces, s => new Box[s.Support.Length]));
+        bind = Allocate();
+        current = Allocate();
+        if (!direct) BuildTree(Array.ConvertAll(sheet, f => ProjectedBox(f, projected)));
+        Refit(bind, projected);
+    }
 
-        direct = [];
-        tree = new Node[checked(2 * boxes.Length - 1)];
+    private void BuildTree(Box[] boxes)
+    {
         var order = Enumerable.Range(0, boxes.Length).ToArray();
         var byX = ByCenter(box => box.Left + box.Right);
         var byY = ByCenter(box => box.Bottom + box.Top);
@@ -58,7 +65,7 @@ internal sealed class PanelContactIndex
             if (count == 1)
             {
                 int face = order[start];
-                tree[next] = new(boxes[face], -1, -1, face);
+                tree[next] = new(-1, -1, face);
                 return next++;
             }
 
@@ -70,7 +77,7 @@ internal sealed class PanelContactIndex
 
             int half = count / 2;
             int left = Build(start, half), right = Build(start + half, count - half);
-            tree[next] = new(tree[left].Bounds.Union(tree[right].Bounds), left, right, -1);
+            tree[next] = new(left, right, -1);
             return next++;
         }
     }
@@ -81,41 +88,76 @@ internal sealed class PanelContactIndex
         return new(x, x, y, y);
     }
 
-    public IEnumerable<(int Source, int Support, int Sheet)> Query()
+    private static Box ProjectedBox(Face f, Point3[] p) => new(p[f.A], p[f.B], p[f.C]);
+
+    // Topology and permissions are fixed at import. Children precede their
+    // parent, so a single forward pass replaces all bounds even after a jump.
+    private void Refit(Bounds bounds, Point3[] projected)
     {
+        var panel = bounds.Panel;
+        if (tree.Length == 0)
+        {
+            for (int i = 0; i < sheet.Length; i++) panel[i] = ProjectedBox(sheet[i], projected);
+        }
+        for (int i = 0; i < tree.Length; i++)
+        {
+            ref readonly var node = ref tree[i];
+            panel[i] = node.Face >= 0 ? ProjectedBox(sheet[node.Face], projected)
+                : panel[node.Left].Union(panel[node.Right]);
+        }
+        for (int i = 0; i < sources.Length; i++)
+        {
+            var support = sources[i].Support;
+            for (int j = 0; j < support.Length; j++)
+                bounds.Support[i][j] = ProjectedBox(support[j], projected);
+        }
+    }
+
+    public void Update(Point3[] projected)
+    {
+        Refit(current, projected);
+        hasPose = true;
+    }
+
+    public void Reset() => hasPose = false;
+
+    public IEnumerable<(int Source, int Support, int Sheet)> Candidates(bool current)
+    {
+        if (current && !hasPose) yield break;
+        var bounds = current ? this.current : bind;
         // Scratch belongs to the enumeration. Queries can be nested or stopped early.
         List<int> matches = [];
         for (int i = 0; i < sources.Length; i++)
         {
-            var source = sources[i];
-            for (int j = 0; j < source.Support.Length; j++)
+            var support = bounds.Support[i];
+            for (int j = 0; j < support.Length; j++)
             {
-                var body = source.Support[j];
+                var body = support[j];
                 if (tree.Length == 0)
                 {
-                    for (int k = 0; k < direct.Length; k++)
-                        if (source.Allowed[k] && body.Overlaps(direct[k])) yield return (i, j, k);
+                    for (int k = 0; k < sheet.Length; k++)
+                        if (allowed[i][k] && body.Overlaps(bounds.Panel[k])) yield return (i, j, k);
                     continue;
                 }
 
                 matches.Clear();
-                Visit(tree.Length - 1, body, source.Allowed, matches);
+                Visit(tree.Length - 1, bounds.Panel, body, allowed[i], matches);
                 matches.Sort();
                 foreach (int face in matches) yield return (i, j, face);
             }
         }
     }
 
-    private void Visit(int index, in Box body, bool[] allowed, List<int> matches)
+    private void Visit(int index, Box[] panel, in Box body, bool[] mask, List<int> matches)
     {
         ref readonly var node = ref tree[index];
-        if (!body.Overlaps(node.Bounds)) return;
+        if (!body.Overlaps(panel[index])) return;
         if (node.Face >= 0)
         {
-            if (allowed[node.Face]) matches.Add(node.Face);
+            if (mask[node.Face]) matches.Add(node.Face);
             return;
         }
-        Visit(node.Left, body, allowed, matches);
-        Visit(node.Right, body, allowed, matches);
+        Visit(node.Left, panel, body, mask, matches);
+        Visit(node.Right, panel, body, mask, matches);
     }
 }

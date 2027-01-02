@@ -2227,7 +2227,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         var range = ranges[r];
         int index = vertex - range.Start;
         var deformation = range.Deformation;
-        if (TryGetCorrection(deformation, index, out var correction))
+        if (D3D12DeferredVertex.TryGetCorrection(deformation, index, out var correction))
         {
             var absolute = Vector3.Abs(correction.Position);
             return Math.Max(1, Math.Max(absolute.X, Math.Max(absolute.Y, absolute.Z))) * ModernV2TransparencyPlan.Norm(range.World);
@@ -2625,26 +2625,6 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         return -1;
     }
 
-    private readonly record struct CorrectionIndex(int Index) : IComparable<SceneVertexCorrection>
-    {
-        public int CompareTo(SceneVertexCorrection other) => Index.CompareTo(other.Index);
-    }
-
-    private static bool TryGetCorrection(SceneDeformation pose, int index, out SceneVertexCorrection value)
-    {
-        if (pose.Corrections is { } corrections)
-        {
-            int slot = corrections.Changes.BinarySearch(new CorrectionIndex(index));
-            if (slot >= 0)
-            {
-                value = corrections.Changes[slot];
-                return true;
-            }
-        }
-        value = default;
-        return false;
-    }
-
     private static (Vector3 Pos, Vector3 Normal) SkinDeferredVertexWorld(
         int vertex,
         IReadOnlyList<SceneDeformationRange> ranges,
@@ -2662,128 +2642,14 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         }
 
         var range = ranges[rangeIdx];
-        int localIdx = vertex - range.Start;
-        // Match the absolute replacement used by the surface and outline shaders.
-        if (TryGetCorrection(range.Deformation, localIdx, out var change))
-            return Place(change.Position, change.Normal);
-
-        var model = range.Deformation.Model;
-        var restV = model.RestVertices[localIdx];
-        Vector3 localPos = restV.Position;
-        if (range.Deformation.Morphs is { } morphs)
-        {
-            int slot = morphs.Indices.BinarySearch(localIdx);
-            if (slot >= 0) localPos += morphs.Positions[slot];
-        }
-
-        var bind = model.Bindings[localIdx];
-        var skin = range.Deformation.SkinMatrices;
-        Vector3 skinnedPos = Vector3.Zero;
-        Vector3 skinnedNormal = Vector3.Zero;
-        if (bind.Kind == SceneSkinKind.Qdef)
-        {
-            var qdefReal = range.Deformation.QdefReal;
-            var qdefDual = range.Deformation.QdefDual;
-            Quaternion refQ = default, bReal = default, bDual = default;
-            bool hasRef = false;
-            for (int s = 0; s < 4; s++)
-            {
-                float w = s switch { 0 => bind.Weights.X, 1 => bind.Weights.Y, 2 => bind.Weights.Z, _ => bind.Weights.W };
-                int bone = s switch { 0 => bind.Bone0, 1 => bind.Bone1, 2 => bind.Bone2, _ => bind.Bone3 };
-                if (w == 0f || (uint)bone >= (uint)qdefReal.Length || (uint)bone >= (uint)qdefDual.Length)
-                    continue;
-                var qr = qdefReal[bone];
-                var qd = qdefDual[bone];
-                if (!hasRef)
-                {
-                    refQ = qr;
-                    hasRef = true;
-                }
-                if (Quaternion.Dot(refQ, qr) < 0f)
-                    w = -w;
-                bReal += qr * w;
-                bDual += qd * w;
-            }
-            float normSq = bReal.LengthSquared();
-            if (normSq > 1e-12f)
-            {
-                float inv = 1f / MathF.Sqrt(normSq);
-                bReal *= inv;
-                bDual *= inv;
-                bDual -= bReal * Quaternion.Dot(bReal, bDual);
-                var tq = (bDual * Quaternion.Conjugate(bReal)) * 2f;
-                skinnedPos = Vector3.Transform(localPos, bReal) + new Vector3(tq.X, tq.Y, tq.Z);
-                skinnedNormal = Vector3.Transform(restV.Normal, bReal);
-            }
-            else
-            {
-                skinnedPos = localPos;
-                skinnedNormal = restV.Normal;
-            }
-        }
-        else if (bind.Kind == SceneSkinKind.Sdef)
-        {
-            var sdefRots = range.Deformation.SdefRotations;
-            var sdefList = model.Sdef;
-            int b0 = bind.Weights.X > 0f ? bind.Bone0 : bind.Bone1;
-            int b1 = bind.Weights.Y > 0f ? bind.Bone1 : bind.Bone0;
-            if ((uint)localIdx < (uint)sdefList.Length
-                && (uint)b0 < (uint)sdefRots.Length && (uint)b1 < (uint)sdefRots.Length
-                && (uint)b0 < (uint)skin.Length && (uint)b1 < (uint)skin.Length)
-            {
-                var rot = Quaternion.Normalize(Quaternion.Slerp(sdefRots[b0], sdefRots[b1], bind.Weights.Y));
-                var sdef = sdefList[localIdx];
-                var offset = Vector3.Transform(sdef.Anchor0, skin[b0]) * bind.Weights.X
-                    + Vector3.Transform(sdef.Anchor1, skin[b1]) * bind.Weights.Y;
-                skinnedPos = Vector3.Transform(localPos - sdef.C, rot) + offset;
-                skinnedNormal = Vector3.Transform(restV.Normal, rot);
-            }
-            else
-            {
-                skinnedPos = localPos;
-                skinnedNormal = restV.Normal;
-            }
-        }
-        else
-        {
-            static void Accum(
-                ReadOnlySpan<Matrix4x4> skinMatrices,
-                int bone,
-                float w,
-                Vector3 p,
-                Vector3 n,
-                ref Vector3 posSum,
-                ref Vector3 normSum)
-            {
-                if (w == 0f || (uint)bone >= (uint)skinMatrices.Length) return;
-                var m = skinMatrices[bone];
-                posSum += Vector3.Transform(p, m) * w;
-                normSum += Vector3.TransformNormal(n, m) * w;
-            }
-
-            Accum(skin, bind.Bone0, bind.Weights.X, localPos, restV.Normal, ref skinnedPos, ref skinnedNormal);
-            if (bind.Kind != SceneSkinKind.Bdef1) Accum(skin, bind.Bone1, bind.Weights.Y, localPos, restV.Normal, ref skinnedPos, ref skinnedNormal);
-            if (bind.Kind == SceneSkinKind.Bdef4)
-            {
-                Accum(skin, bind.Bone2, bind.Weights.Z, localPos, restV.Normal, ref skinnedPos, ref skinnedNormal);
-                Accum(skin, bind.Bone3, bind.Weights.W, localPos, restV.Normal, ref skinnedPos, ref skinnedNormal);
-            }
-        }
-        if (skinnedNormal.LengthSquared() <= 1e-12f)
-            skinnedNormal = restV.Normal;
-
-        return Place(skinnedPos, skinnedNormal);
-
-        (Vector3 Pos, Vector3 Normal) Place(Vector3 position, Vector3 normal)
-        {
-            var combinedWorld = range.World * sceneWorld;
-            Matrix4x4 combinedNormalWorld = Matrix4x4.Invert(combinedWorld, out var invCombined)
-                ? Matrix4x4.Transpose(invCombined)
-                : sceneNormalWorld;
-            return (
-                Vector3.Transform(position, combinedWorld),
-                SafeNormalizeOrZero(Vector3.TransformNormal(normal, combinedNormalWorld)));
-        }
+        var sample = D3D12DeferredVertex.EvaluateLocal(range.Deformation, vertex - range.Start);
+        var combinedWorld = range.World * sceneWorld;
+        var combinedNormalWorld = Matrix4x4.Invert(combinedWorld, out var inverse)
+            ? Matrix4x4.Transpose(inverse)
+            : sceneNormalWorld;
+        return (
+            Vector3.Transform(sample.Position, combinedWorld),
+            SafeNormalizeOrZero(Vector3.TransformNormal(sample.Normal, combinedNormalWorld)));
     }
 
     internal static (Vector3 Center, Vector3 Forward, Vector3 Right) ComputeFaceBasisWorld(

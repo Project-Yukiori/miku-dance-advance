@@ -145,7 +145,7 @@ internal static class PanelCorrection
     }
 
     public static Correction Solve(Panel mesh, Point3[] p, Point3 normal, List<Hit> hits, double[] caps,
-        double[]? previous, bool rebound, LocalWriteback? writeback = null)
+        double[]? previous, bool rebound, LocalWriteback? writeback = null, bool holdRelease = false)
     {
         int sign = hits.Find(h => h.Depth > ProjectedContacts.DepthTolerance).Sign;
         bool release = rebound && previous != null && previous.Any(d => d != 0);
@@ -154,7 +154,7 @@ internal static class PanelCorrection
         var original = new Panel.Snapshot(mesh, p);
         var current = sign == 0 ? new Correction(p, new double[p.Length], 1) :
             Contact(mesh, original, p, normal, hits, caps, previous, sign, rebound);
-        if (release && PanelRebound.Target(mesh, hits, caps, current.Offsets, previous!) is { } target)
+        if (release && PanelRebound.Target(mesh, hits, caps, current.Offsets, previous!, holdRelease) is { } target)
             current = Limit(original, p, normal, target, current);
         if (writeback == null) return current;
         bool changed = false;

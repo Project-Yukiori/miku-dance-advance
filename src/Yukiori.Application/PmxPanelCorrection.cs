@@ -150,6 +150,13 @@ public sealed class PmxPanelCorrection
                 yield return new(item.Faces[0], item.Parts[source], item.Support[source][support], item.Faces[sheet]);
     }
 
+    // The preview pair and the live pair share one immutable mapping and panel order.
+    internal void HoldReleaseFrom(PmxPanelCorrection live)
+    {
+        for (int i = 0; i < panels.Count; i++)
+            panels[i].Panel.HoldReleaseFrom(live.panels[i].Panel);
+    }
+
     public void Reset()
     {
         foreach (var item in panels) item.Panel.Reset();

@@ -71,17 +71,20 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
         return result;
     }
 
-    public void Preview(Formats.PmxModel model, CharacterSample pose, CharacterSample? bindingOrigin = null)
+    private static bool SameInputs(CharacterSample pose, Matrix4x4[] bones, MorphPose? morphs)
+        => ReferenceEquals(morphs, pose.SkinMorphs)
+            && MemoryMarshal.AsBytes(bones.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(pose.BoneWorldMatrices.AsSpan()));
+
+    public void Preview(Formats.PmxModel model, CharacterSample pose, CharacterSample? origin, bool binding = false)
     {
         var vertices = ResolveVertices(pose);
         // A new mode needs the same starting history it would have received before the
         // edit. Only the visible draft is delivered. Never demand a full hidden skin.
-        if (bindingOrigin != null)
-            Commit(bindingOrigin, bindingOrigin.Deformation is { IsMaterialized: false } ? null
-                : bindingOrigin.Deformation?.Materialize() ?? bindingOrigin.Vertices);
+        if (binding && origin != null)
+            Commit(origin, origin.Deformation is { IsMaterialized: false } ? null
+                : origin.Deformation?.Materialize() ?? origin.Vertices);
 
-        if (committed is { } prior && ReferenceEquals(prior.Morphs, pose.SkinMorphs)
-            && MemoryMarshal.AsBytes(prior.Bones.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(pose.BoneWorldMatrices.AsSpan())))
+        if (committed is { } prior && SameInputs(pose, prior.Bones, prior.Morphs))
         {
             // Undoing the draft also restores any release in progress, at exactly its old age.
             Publish(pose, vertices, (prior.Right, prior.Left), preview: true);
@@ -91,6 +94,13 @@ internal sealed class PanelContactPlayback(PmxPanelCorrection right, PmxPanelCor
         // A draft is a replacement display, not another endpoint of the sweep. Evaluate it
         // statically with the same permissions. Never decay or overwrite the live history.
         var pair = draft ??= CreatePair(model);
+        // A fractional display can differ from the last tick even after undo. Hold
+        // release at its current age, but reapply limits on the actual displayed sheet.
+        if (origin == null || SameInputs(pose, origin.BoneWorldMatrices, origin.SkinMorphs))
+        {
+            pair.Right.HoldReleaseFrom(right);
+            pair.Left.HoldReleaseFrom(left);
+        }
         var result = Evaluate(pose, vertices, pair.Right, pair.Left);
         pair.Right.Reset();
         pair.Left.Reset();
@@ -147,7 +157,7 @@ public sealed partial class CharacterAnimationController
         if (playback != null)
         {
             var pose = MatchDisplayedSkin(sampledPose ?? throw new InvalidOperationException("A completed pose is required."));
-            if (draftOrigin != null) playback.Preview(model, pose, draftOrigin);
+            if (draftOrigin != null) playback.Preview(model, pose, draftOrigin, binding: true);
             else playback.Step(pose);
         }
         PanelContacts = playback;
@@ -161,14 +171,14 @@ public sealed partial class CharacterAnimationController
     internal void PreviewPanelContacts(CharacterSample? origin)
     {
         draftOrigin = origin;
-        PanelContacts?.Preview(model, MatchDisplayedSkin(sampledPose!));
+        PanelContacts?.Preview(model, MatchDisplayedSkin(sampledPose!), origin);
     }
 
     // Resuming with less than a tick can replace the draft before the next Step.
     internal void RefreshPanelPreview()
     {
         if (PanelContacts is { HasPreview: true } contacts)
-            contacts.Preview(model, MatchDisplayedSkin(sampledPose!));
+            contacts.Preview(model, MatchDisplayedSkin(sampledPose!), origin: null);
     }
 
     internal void ResetPanelContacts() => PanelContacts?.Reset(MatchDisplayedSkin(sampledPose!));

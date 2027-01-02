@@ -70,6 +70,7 @@ public sealed partial class CharacterAnimationController
         // all normal morph, visibility, scene and cache publication, just as full completion.
         var sample = deferred.ContactSample ?? animator.SkinCompletedPhysicsWorlds(deferred.Worlds, deferred.Prepared.Pose);
         var result = Store(sample, deferred.Frame, deferred.Ik, deferred.Morphs, deferred.Prepared);
+        RefreshPanelPreview();
         deferredRigidPose = null;
         return result;
     }

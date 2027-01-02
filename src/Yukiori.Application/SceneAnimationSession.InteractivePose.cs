@@ -113,7 +113,7 @@ public sealed partial class SceneAnimationSession
                     interactiveObjectId: objectId, localBoneOverrides: overrides, activeActors: active,
                     deferRigidSkinning: step + 1 < steps, boundaryGraph: graph);
             if (steps == 0)
-                EvaluateSharedBoundary(next, sharedWorld!, new(CurrentFrame, CurrentFrame, BoundaryAction.Reflect), token,
+                EvaluateSharedBoundary(next, sharedWorld!, new(CurrentFrame, CurrentFrame, BoundaryAction.Draft), token,
                     interactiveObjectId: objectId, localBoneOverrides: overrides, activeActors: active, boundaryGraph: graph);
             OriginalFrameScene composed;
             using (PoseEvaluationMetrics.Measure("interactive.compose")) composed = Compose(next, published);

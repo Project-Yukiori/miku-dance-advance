@@ -114,13 +114,13 @@ internal readonly record struct PlaybackStepPlan(int Steps, int Discarded, doubl
 }
 
 internal enum PlaybackTiming { Editor, Realtime, ExplicitFrame }
-internal enum BoundaryAction { Reset, Step, Reflect, Display, CompleteEnd }
+internal enum BoundaryAction { Reset, Step, Reflect, Display, CompleteEnd, Draft }
 
 internal readonly record struct BoundaryClock(double Frame, double Prior, BoundaryAction Action)
 {
     public bool Reset => Action == BoundaryAction.Reset;
     public bool Step => Action == BoundaryAction.Step;
-    public bool DisplayOnly => Action is BoundaryAction.Display or BoundaryAction.CompleteEnd;
+    public bool DisplayOnly => Action is BoundaryAction.Display or BoundaryAction.CompleteEnd or BoundaryAction.Draft;
     public bool Intermediate { get; init; }
 
     // A display may have reached the end while a real tick still owes its last

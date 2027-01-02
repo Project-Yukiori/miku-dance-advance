@@ -164,7 +164,8 @@ public sealed class CharacterPhysicsSession : IDisposable
         => Advance(elapsedSeconds, animatedBoneWorlds, impulses, beforeStep, null);
 
     internal Matrix4x4[] Advance(double elapsedSeconds, ReadOnlySpan<Matrix4x4> animatedBoneWorlds,
-        ReadOnlySpan<CharacterBodyImpulse> impulses, Action? beforeStep, Action<Matrix4x4[]>? intermediate)
+        ReadOnlySpan<CharacterBodyImpulse> impulses, Action? beforeStep, Action<Matrix4x4[]>? intermediate,
+        bool correctWithoutStep = true)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (!double.IsFinite(elapsedSeconds) || elapsedSeconds < 0 || elapsedSeconds > 86400) throw new ArgumentOutOfRangeException(nameof(elapsedSeconds));
@@ -172,7 +173,7 @@ public sealed class CharacterPhysicsSession : IDisposable
         ValidateImpulses(impulses);
         BeginAdvance(elapsedSeconds);
         Simulate(LastStepCount, animatedBoneWorlds, impulses, beforeStep, interpolate: true, intermediate);
-        return Reflect(animatedBoneWorlds);
+        return Reflect(animatedBoneWorlds, correctJoints: correctWithoutStep || LastStepCount > 0);
     }
 
     // Charge the whole interval once, whether the caller supplies one end pose or a pose per tick.

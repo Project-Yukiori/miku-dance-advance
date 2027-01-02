@@ -1036,6 +1036,8 @@ public sealed partial class SceneAnimationSession
         var pose = item.Pose.Complete(boneWorlds, softRigidWorlds, clock.SoftElapsed(item.Physics.Frozen), afterParents);
         if (clock.Reset) entry.Controller.ResetPanelContacts();
         else if (clock.Step && !item.Physics.Frozen) entry.Controller.PublishPanelContacts();
+        else if (clock.Action == BoundaryAction.Draft) entry.Controller.PreviewPanelContacts();
+        else entry.Controller.RefreshPanelPreview();
         return SharedLocalFrame(entry, pose);
     }
 

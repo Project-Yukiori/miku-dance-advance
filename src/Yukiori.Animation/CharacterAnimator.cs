@@ -30,6 +30,8 @@ public sealed record CharacterSample
     /// <summary>Distinct vertices evaluated locally on this sample, excluding full CPU skinning.</summary>
     public int SparseVertexCount => LocalSkin?.Count ?? 0;
     internal CharacterAnimator.SparseSkin? LocalSkin { get; }
+    // Preserve the immutable input identity across CPU and deferred evaluations.
+    internal MorphPose? SkinMorphs { get; init; }
     public CharacterSample(SceneVertex[] Vertices, Matrix4x4[] BoneWorldMatrices, Matrix4x4[] SkinMatrices)
     { vertices = Vertices; this.BoneWorldMatrices = BoneWorldMatrices; this.SkinMatrices = SkinMatrices; }
     internal CharacterSample(SceneDeformation deformation, Matrix4x4[] boneWorldMatrices, Matrix4x4[] skinMatrices,
@@ -422,7 +424,7 @@ public sealed class CharacterAnimator
 
     private CharacterSample Skin(Matrix4x4[] world, Matrix4x4[] skin, MorphPose? morphs)
         => deferVertexSkinning ? Defer(world, skin, morphs)
-            : new CharacterSample(SkinVertices(skin, SdefWorldRotations(world), morphs), world, skin);
+            : new CharacterSample(SkinVertices(skin, SdefWorldRotations(world), morphs), world, skin) { SkinMorphs = morphs };
 
     // The palettes are the reference skinning's own derived inputs. QDEF bones are validated now, in
     // the reference order, so a non-rigid QDEF palette still fails at the sample instead of at render.
@@ -441,7 +443,7 @@ public sealed class CharacterAnimator
         var rotations = model.HasSdef ? SdefWorldRotations(world) : [];
         var local = new SparseSkin(this, ownedSkin, rotations, morphs);
         var deformation = new SceneDeformation(model, skin, rotations, real, dual, deltas, local.Full);
-        return new(deformation, world, skin, local);
+        return new(deformation, world, skin, local) { SkinMorphs = morphs };
     }
 
     // Scoped to the same private palette as the lazy full reference. Adjacent panels
